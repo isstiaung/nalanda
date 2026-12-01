@@ -109,6 +109,20 @@ its routes 404; with it on, each page carries what its switch is for and nothing
   switch is for, and its text on Shared links says so. Never on a gift list. Entry ids are the review's own
   (`…/reviews#review-<id>`), so a rename changes none. Cached with the share pages (an hour per isolate; the admin's
   Save empties the handling isolate's cache, as for the other switches).
+- **A link's Reading now page** (ARCH.md §16 #114) — `/share/:token/now` — exists only while an admin has
+  `site_settings.now_on_shares` on, **off for every instance, new or upgraded**. Off, the route answers exactly as
+  an unknown path under the token does, the listing has no link to it, and every other byte is what it was. On, it
+  says what no share page said before — **that a book is being read now** — for the books inside that link
+  (`shareNow()`, filtered by the link's `shareFilters()`) with a read still open: the read's own status, never
+  `items.status`, and only books the household owns, since a Not owned item never claims a read. One line a book
+  and **nobody named** while `names_on_shares` is off (no reader is read); a line per reader, by display name or
+  "A member", while it is on — never a username. A page and percent only while `progress_on_shares` is on as well:
+  the item's latest page with names off — what its own share page shows — each reader's own with names on. The
+  list is in title order, and no start date, no time a page was recorded and no duration is selected, so the page
+  can't say when anything began. Below it, **Recently played**: up to twelve of the link's games and records in the
+  order last played — titles only. The play's date orders the rows and is never served; no count is shown there and
+  nobody is named, whatever the names switch says: what is new is the order alone (the count stays on each item's
+  page, §16 #54). No feed carries any of this. Never on a gift list.
 - **Saved views** (ARCH.md §16 #81) are the shelf's filter bar stored verbatim, so one may hold `q`,
   `readBy` and the decluttering filters (`addedYears`, `unplayedMonths` — `StaleFilter`, outside
   `ItemFilters` like `ReaderFilter`): never a share's source, never a key the publish form carries,

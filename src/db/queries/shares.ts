@@ -1,7 +1,8 @@
 // Share links and their feeds — part of src/db/queries.ts, which re-exports what the app uses (ARCH.md §13).
-import { and, asc, count, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import * as s from '../schema';
 import type { Item, ItemStatus, MediaType, Share } from '../schema';
+import { PLAYABLE_TYPES } from '../../lib/plays';
 import { db } from './core';
 import { type ItemFilters, itemFilterWhere } from './items';
 
@@ -140,4 +141,73 @@ export async function shareReviews(
     })),
     total: totals[0]?.n ?? 0,
   };
+}
+
+// ---------- a share link's Reading now page (ARCH.md §16 #114) ----------
+
+/** How many lines the page's two lists hold: every book a household has open fits the first; the second is "lately". */
+export const SHARE_NOW_READING = 100;
+export const SHARE_NOW_PLAYED = 12;
+
+/**
+ * What a share link's Reading now page shows. `reading`: a line a book — or, with names, a line a reader — with the
+ * page that line may show (null unless progress was asked for). `played`: the link's games and records that have
+ * been played, the most recently played first — the items alone, in that order: no date, no count, nobody.
+ */
+export type ShareNow = { reading: Array<{ item: Item; by: string | null; page: number | null }>; played: Item[] };
+
+/**
+ * The reading still going on among a share link's items, and what was played last, in one D1 call. "Going on" is what
+ * the app's own Now page means (§16 #104): a read whose own status is in progress — one per person per item — never
+ * `items.status`. Only books, only inside the link (itemFilterWhere(), as its listing), and only books the household
+ * owns: a Not owned item never claims a read (§16 #13). Nothing here reads a start date or when a page was recorded,
+ * and the order is by title, so it says nothing of when anything began.
+ * `names` false: one line a book, and neither a reader nor a reader's own page is read — `page` is then the item's
+ * latest, the one its share page shows. `names` true: one line per open read, with its reader's display name (null
+ * for a member without one) and that read's own latest page. `progress` false reads no page at all.
+ * Played: playable items inside the link with any play, ordered by their latest play. The dates order the rows and
+ * are not selected.
+ */
+export async function shareNow(d1: D1Database, libraryId: number | null, f: ItemFilters, opts: { names: boolean; progress: boolean }): Promise<ShareNow> {
+  const dbi = db(d1);
+  const inLink = itemFilterWhere(libraryId, f);
+  const ownedBook = and(inLink, eq(s.items.mediaType, 'book'), gt(s.items.copies, 0));
+  const open = sql`${s.reads.status} = 'in_progress'`;
+  const played = dbi
+    .select()
+    .from(s.items)
+    .where(and(inLink, inArray(s.items.mediaType, [...PLAYABLE_TYPES]), sql`${s.items.id} IN (SELECT ${s.plays.itemId} FROM ${s.plays})`))
+    .orderBy(
+      sql`(SELECT max(${s.plays.playedOn}) FROM ${s.plays} WHERE ${s.plays.itemId} = ${s.items.id}) DESC`,
+      sql`(SELECT max(${s.plays.id}) FROM ${s.plays} WHERE ${s.plays.itemId} = ${s.items.id}) DESC`,
+    )
+    .limit(SHARE_NOW_PLAYED);
+  if (!opts.names) {
+    const [books, games] = await dbi.batch([
+      dbi
+        .select()
+        .from(s.items)
+        .where(and(ownedBook, sql`${s.items.id} IN (SELECT ${s.reads.itemId} FROM ${s.reads} WHERE ${open})`))
+        .orderBy(asc(s.items.title), asc(s.items.id))
+        .limit(SHARE_NOW_READING),
+      played,
+    ]);
+    return { reading: books.map((item) => ({ item, by: null, page: opts.progress ? item.progressPage : null })), played: games };
+  }
+  // each column of the read's under a name of its own: a batch's rows come back keyed by column name
+  const page = opts.progress
+    ? sql<number | null>`(SELECT p.page FROM reading_progress p WHERE p.read_id = ${s.reads.id} ORDER BY p.at DESC, p.id DESC LIMIT 1)`
+    : sql<number | null>`NULL`;
+  const [lines, games] = await dbi.batch([
+    dbi
+      .select({ item: s.items, by: sql<string | null>`${s.users.displayName}`.as('rd_by'), page: page.as('rd_page') })
+      .from(s.reads)
+      .innerJoin(s.items, eq(s.items.id, s.reads.itemId))
+      .leftJoin(s.users, eq(s.users.id, s.reads.readerId))
+      .where(and(ownedBook, open))
+      .orderBy(asc(s.items.title), asc(s.items.id), sql`${s.users.displayName} IS NULL`, asc(s.users.displayName), asc(s.reads.id))
+      .limit(SHARE_NOW_READING),
+    played,
+  ]);
+  return { reading: lines.map((r) => ({ item: r.item, by: r.by || null, page: r.page || null })), played: games };
 }

@@ -1,0 +1,1 @@
+ALTER TABLE `site_settings` ADD `now_on_shares` integer DEFAULT false NOT NULL;

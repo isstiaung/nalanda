@@ -515,6 +515,10 @@ export const siteSettings = sqliteTable('site_settings', {
   // inside the link, dated by the day it was written — signed only while namesOnShares is on. Off for every instance,
   // new or upgraded; off, the routes don't exist and every share page is byte for byte what it was.
   reviewsOnShares: integer('reviews_on_shares', { mode: 'boolean' }).notNull().default(false),
+  // A share link's Reading now page (§16 #114): the books inside the link someone is reading at the moment — which
+  // no share page says otherwise — and its games and records in the order last played, no dates. Off for every
+  // instance, new or upgraded; progress on it only while progressOnShares is on, readers only while namesOnShares is.
+  nowOnShares: integer('now_on_shares', { mode: 'boolean' }).notNull().default(false),
   // The household's currency (§16 #61), an ISO 4217 code an admin sets: what purchase prices are entered in. NULL
   // until one is set — the item form then asks for it rather than guessing. Never leaves the app.
   currency: text('currency'),

@@ -77,7 +77,8 @@ column adds its sentinel there, a new outside surface its crawl.
   `toPublicItem()` or `toConnectionItem()`), loans/borrowers, the `copies` count, a record's
   condition, money, `added_by`, usernames, reads or their dates, whose reads, links into the
   authenticated app, or anything per member unless names are switched on — or, for a member's rating and review alone,
-  unsigned, `reviews_on_shares` is (below). Their language is the
+  unsigned, `reviews_on_shares` is (below). That a book is being read now, and whose read it is, only while
+  `now_on_shares` is on (below). Their language is the
   **household's** (never a member's `users.locale`), and only their own strings are translated
   (§16 #93).
 - Share pages may show only these derived values: `inCollection` ("Not owned"); `readCount` from
@@ -91,6 +92,13 @@ column adds its sentinel there, a new outside surface its crawl.
   the **day** the review was written (`reviewed_at`; a rating alone, `rated_at`) — never a time of day, never a read's
   date. Signed with a display name (or "A member") only while `names_on_shares` is on, else unsigned; never a username.
   Never on a gift list. Off, the routes 404 as an unknown path does and every other served byte is unchanged.
+- **A link's Reading now page** (`/share/:token/now`, §16 #114) exists only while `now_on_shares` is on — **off for every
+  instance, new or upgraded** — and then carries only: the books inside that link with a read still open (the read's own
+  status, never `items.status`; owned books only), a page and percent only while `progress_on_shares` is on too, and a
+  line per reader by display name (or "A member") only while `names_on_shares` is on — else one line a book and nobody;
+  then up to twelve of the link's games and records in the order last played, titles only. Never a start date or how
+  long, never a play's date, count or players there, never a username; no feed; never on a gift list. Off, the route
+  404s as an unknown path does and every other served byte is unchanged.
 - Never capture the **"Read by" filter** (`ReaderFilter`, kept out of `ItemFilters`) or the search
   box `q` (it matches `location`) in a share link or connection view.
 - Share tokens: random 128-bit, one per published view. `itemMatchesShare()` and `shareFilters()`

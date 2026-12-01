@@ -654,6 +654,9 @@ export const en = {
   'share.reviews_count_other': '{count} entries',
   'share.reviews_none': 'No ratings or reviews yet.',
   'feed.reviews': 'Ratings and reviews shared from a Nalanda home library',
+  'share.now': 'Reading now',
+  'share.now_reading_none': 'Nothing is being read right now.',
+  'share.now_played': 'Recently played',
 } as const;
 
 export type StringKey = keyof typeof en;

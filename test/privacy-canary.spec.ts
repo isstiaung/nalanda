@@ -77,12 +77,18 @@ const BY_SWITCH = {
   reviewDay: /2018-02-13|13 Feb 2018/, // the day a review's words were written: the Ratings and reviews page and its feeds
 } as const;
 /** The pages each switch adds under a share link, and what each alone may carry of BY_SWITCH. */
-const SWITCH_PAGES: Array<{ path: RegExp; may: Array<keyof typeof BY_SWITCH> }> = [{ path: /\/reviews(\.atom|\.rss)?$/, may: ['reviewDay'] }];
+const SWITCH_PAGES: Array<{ path: RegExp; may: Array<keyof typeof BY_SWITCH> }> = [
+  { path: /\/reviews(\.atom|\.rss)?$/, may: ['reviewDay'] },
+  { path: /\/now$/, may: [] }, // what it publishes is that a book is being read, and an order of plays: no sentinel of its own
+];
+/** Their paths under a token: each a 404 with its switch off, and on a gift list always. */
+const SWITCHED = ['reviews', 'reviews.atom', 'reviews.rss', 'now'];
 
 /** Never on a share page or its feeds — though a connection may hold them. */
 const NEVER_ON_SHARES = {
   summaryReadBegan: '2019-03-17',
   summaryReadEnded: '2019-04-23',
+  openReadBegan: '2023-06-07', // when the read still going on was started: not even the Reading now page says (§16 #114)
   goalTarget: '4747',
 } as const;
 
@@ -123,7 +129,7 @@ async function household(opts: { extras: boolean } = { extras: true }) {
   )
     .bind(book.id)
     .run();
-  await startRead(env.DB, book.id, new Date().toISOString().slice(0, 10), ravi.id);
+  await startRead(env.DB, book.id, NEVER_ON_SHARES.openReadBegan, ravi.id);
   await addProgress(env.DB, book.id, 40, ravi.id);
   await addQuote(env.DB, book.id, asha.id, { text: NEVER.privateQuote, page: '12', note: NEVER.quoteNote, shared: false });
   await addQuote(env.DB, book.id, asha.id, { text: 'A quote the household shares.', page: '13', note: NEVER.quoteNote, shared: true });
@@ -161,7 +167,7 @@ async function household(opts: { extras: boolean } = { extras: true }) {
   // (§16 #113), which a test asks for or leaves off, as every instance has them until an admin says otherwise
   await updateSiteSettings(env.DB, {
     progressOnShares: true, progressToConnections: true, namesOnShares: true, namesToConnections: true, goalsToConnections: true,
-    reviewsOnShares: opts.extras,
+    reviewsOnShares: opts.extras, nowOnShares: opts.extras,
   });
 
   const shelfShare = await createShare(env.DB, { token: newShareToken(), name: 'Our fiction', libraryId: shelf.id });
@@ -212,7 +218,7 @@ describe('the canaries', () => {
     expect(paths.filter((p) => /feed\.(atom|rss)$/.test(p))).toHaveLength(2);
     expect(paths).toHaveLength(Object.values(h.items).length + 3);
     // the switched pages don't exist: each answers as an unknown path does, with the sentinels as absent as anywhere
-    for (const extra of ['reviews', 'reviews.atom', 'reviews.rss']) {
+    for (const extra of SWITCHED) {
       const res = await as(null, `/share/${h.shelfShare.token}/${extra}`);
       expect(res.status, extra).toBe(404);
       pages.set(`/share/${h.shelfShare.token}/${extra}`, await res.text());
@@ -238,7 +244,7 @@ describe('the canaries', () => {
     const pages = await crawl(h.shelfShare.token);
     const paths = [...pages.keys()];
     // the crawl found the new pages from the listing, as a visitor or a feed reader would
-    for (const extra of ['reviews', 'reviews.atom', 'reviews.rss']) expect(paths).toContain(`/share/${h.shelfShare.token}/${extra}`);
+    for (const extra of SWITCHED) expect(paths).toContain(`/share/${h.shelfShare.token}/${extra}`);
     for (const i of Object.values(h.items)) expect(paths).toContain(`/share/${h.shelfShare.token}/items/${i.id}`);
 
     for (const [path, body] of pages) {
@@ -257,6 +263,13 @@ describe('the canaries', () => {
       expect(body, extra).toContain('A public review.');
       expect(body, extra).toContain('Asha of the Hill'); // names are on: the display name went, so the username had its chance
     }
+    // Reading now: the book being read, its reader — without a display name, "A member" — and their page, since
+    // progress and names are on; then the record and the game in the order played. No date of any of it, nobody at a
+    // play, and never a book the household doesn't own.
+    const now = pages.get(`/share/${h.shelfShare.token}/now`)!;
+    expect(now).toMatch(/Canary Book[\s\S]*A member[\s\S]*p\. 40[\s\S]*Recently played/);
+    expect(now.slice(now.indexOf('Recently played'))).toMatch(/Canary (Record|Game)[\s\S]*Canary (Record|Game)/);
+    expect(now).not.toMatch(/Canary Wanted|Canary Borrowed|Asha of the Hill|\d{4}-\d{2}-\d{2}/);
   });
 
   it('never reach a gift list — which shows the shop link and nothing else of the item’s', async () => {
@@ -270,7 +283,7 @@ describe('the canaries', () => {
       expect(misses(body, { ...NEVER, ...NEVER_ON_SHARES, ...BY_SWITCH, sharedField: SHARED_FIELD.value, sharedFieldName: SHARED_FIELD.name }), path).toEqual([]);
     }
     // every switched page is on, and a gift list has none of them
-    for (const extra of ['reviews', 'reviews.atom', 'reviews.rss']) {
+    for (const extra of SWITCHED) {
       expect((await as(null, `/share/${h.giftShare.token}/${extra}`)).status, extra).toBe(404);
       expect([...pages.keys()].some((p) => p.endsWith(`/${extra}`)), extra).toBe(false);
     }

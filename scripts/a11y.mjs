@@ -476,6 +476,7 @@ async function furnish(admin, member) {
   await post(admin, '/shares/settings', { setting: 'names', namesOnShares: 'on' });
   // and each page a share link has only by its own switch (§16 #113), so it exists to be audited
   await post(admin, '/shares/settings', { setting: 'reviews', reviewsOnShares: 'on' });
+  await post(admin, '/shares/settings', { setting: 'now', nowOnShares: 'on' });
   await post(admin, '/shares', { libraryId: String(shelves.books), name: 'Everything on the book shelf', sort: 'title' });
   await post(admin, '/shares', { libraryId: String(shelves.games), name: 'Our games', sort: 'title' });
   await post(admin, '/shares', { tag: 'favourites', name: 'Favourites' });
@@ -622,6 +623,7 @@ function pageList(ids) {
   // the pages a shelf's link has by a switch of their own (§16 #113), on the first shelf link — a gift list has none
   const shelfToken = ids.shares.find((token) => token !== ids.giftToken);
   list.push(['Share: ratings and reviews', `/share/${shelfToken}/reviews`]);
+  list.push(['Share: reading now', `/share/${shelfToken}/now`]);
   list.push(['Share: not found', '/share/not-a-real-token', 404]);
   return list;
 }

@@ -1364,6 +1364,14 @@ details.read-add { margin-top: 0.7rem; }
 .share-reviews { max-width: 46rem; }
 .share-review-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; margin: 0 0 0.2rem; min-width: 0; }
 .share-review-item a { font-weight: 600; overflow-wrap: anywhere; }
+/* what is being read now, and what was played last (§16 #114): one line a book, a reader or a title */
+.share-now { list-style: none; padding: 0; margin: 0 0 1.75rem; max-width: 46rem; border-top: 1px solid var(--line); }
+.share-now > li { padding: 0.55rem 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.share-now .share-review-item, .share-now .review-by { margin: 0; }
+.share-now .progress-track { margin-top: 0.35rem; max-width: 22rem; }
+.share-played { counter-reset: played; }
+.share-played > li { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr); align-items: baseline; }
+.share-played > li::before { counter-increment: played; content: counter(played); font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
 /* a review's own form: rating, text, Save — stacked, since the text wants the width */
 .review-form { display: grid; gap: 0.45rem; max-width: 560px; }
 .review-form select { width: auto; margin: 0; justify-self: start; }

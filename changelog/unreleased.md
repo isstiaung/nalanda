@@ -13,6 +13,8 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 - `npm run backup` now backs up `play_players` as well.
 - **Migration 0064** adds one column, `site_settings.reviews_on_shares`, off. It changes no existing data and nothing
   any share link serves: the new page and feeds exist only once an admin turns them on under **Shared links**.
+- **Migration 0065** adds one column, `site_settings.now_on_shares`, off, in the same way: nothing changes until an
+  admin turns it on.
 
 ### Changed
 
@@ -34,6 +36,12 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   display name, or "A member". Never a username, a time of day, or when a book was read; never on a gift list. Off —
   as every instance starts, new or upgraded — the pages don't exist and share links serve exactly what they did
   (ARCH.md §16 #113).
+- **Reading now on a share link — off until you turn it on.** A second switch under **Shared links** gives every shelf
+  and tag link a Reading now page (`/share/…/now`): the books inside that link someone is reading at the moment, and
+  below it up to twelve of its games and records in the order they were last played. A book shows how far along it
+  is only while reading progress is on for share pages, and names its readers — by display name, or "A member" —
+  only while names are; otherwise one line a book and nobody. Never a start date, how long a book has taken, a play's
+  date or who played; never a book you don't own; no feed; never on a gift list (ARCH.md §16 #114).
 - **Who played, and who won.** A board game's play can name its players — members of the household, and guests typed
   by hand — and tick whoever won (several, for a tie or a co-op win). It is optional: **Played** is still one tap, with
   "Who played?" folded beside it, and each play has a **Players** link to fill in or fix later, which anyone in the

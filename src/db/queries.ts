@@ -110,6 +110,10 @@ export {
   wantFeedItems,
   type ShareReview,
   shareReviews,
+  SHARE_NOW_READING,
+  SHARE_NOW_PLAYED,
+  type ShareNow,
+  shareNow,
 } from './queries/shares';
 export {
   PAGE_SIZE,

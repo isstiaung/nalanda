@@ -643,5 +643,8 @@ export const hi: Pack = {
     'share.reviews_count_other': '{count} प्रविष्टियाँ',
     'share.reviews_none': 'अभी कोई रेटिंग या समीक्षा नहीं।',
     'feed.reviews': 'एक नालंदा घरेलू पुस्तकालय से साझा रेटिंग और समीक्षाएँ',
+    'share.now': 'अभी पढ़ा जा रहा है',
+    'share.now_reading_none': 'अभी कुछ नहीं पढ़ा जा रहा है।',
+    'share.now_played': 'हाल में खेले या बजाए गए',
   },
 };

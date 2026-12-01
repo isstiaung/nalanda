@@ -16,6 +16,7 @@ import {
   feedItems,
   wantFeedItems,
   shareReviews,
+  shareNow,
   type ShareReview,
   type SiteSettings,
 } from '../db/queries';
@@ -25,6 +26,7 @@ import { ledgerDate } from '../lib/dates';
 import { atomFeed, entryHtml, FEED_ENTRIES, rfc3339, rssFeed, xmlEscape, type FeedEntry } from '../lib/feeds';
 import { formatSeriesNumber } from '../lib/series';
 import { isRecord } from '../lib/condition';
+import { progressPercent } from '../lib/progress';
 import {
   isWantListShare,
   itemMatchesShare,
@@ -39,7 +41,7 @@ import {
 import { BggCredit, fromBgg } from '../views/attribution';
 import { languageName } from '../lib/language';
 import { BuyLinks, CustomProps, DetailsList, FormatPills, MEDIA_ICON, NotOwnedPill, Pagination, RecordDetails, stars, WantedPill } from '../views/components';
-import { I18n, lengthUnit, mediaLabel, useI18n } from '../views/i18n';
+import { I18n, lengthUnit, mediaCount, mediaLabel, useI18n } from '../views/i18n';
 import { HouseholdFace, i18nOf } from '../views/layout';
 import { resolveLocale, translator, type Translator } from '../i18n';
 
@@ -95,10 +97,10 @@ const shareFor = async (c: Context<AppEnv>, token: string): Promise<Share | null
  * listing carries no link and no `rel="alternate"` to any of them — its bytes are what they were — and each route
  * answers as an unknown path under the token does.
  */
-type Extras = { reviews: boolean };
+type Extras = { reviews: boolean; now: boolean };
 const extrasOf = (view: Share, settings: SiteSettings): Extras => {
   const shelf = !isWantListShare(view);
-  return { reviews: shelf && settings.reviewsOnShares };
+  return { reviews: shelf && settings.reviewsOnShares, now: shelf && settings.nowOnShares };
 };
 
 /**
@@ -459,10 +461,11 @@ export async function shareNotFound(c: Context<AppEnv>) {
 /** The listing's links to the pages switched on for it (§16 #113); nothing at all — not an empty element — with none. */
 const MoreLinks: FC<{ token: string; extras: Extras }> = ({ token, extras }) => {
   const { t } = useI18n();
-  if (!extras.reviews) return null;
+  if (!extras.reviews && !extras.now) return null;
   return (
     <nav class="share-more" aria-label={t('share.more')}>
       {extras.reviews ? <a href={`/share/${token}/reviews`}>{t('share.ratings_reviews')}</a> : null}
+      {extras.now ? <a href={`/share/${token}/now`}>{t('share.now')}</a> : null}
     </nav>
   );
 };
@@ -673,6 +676,116 @@ async function reviewsFeed(c: Context<AppEnv>, token: string, kind: 'atom' | 'rs
 
 share.get('/:token/reviews.atom', (c) => reviewsFeed(c, c.req.param('token'), 'atom'));
 share.get('/:token/reviews.rss', (c) => reviewsFeed(c, c.req.param('token'), 'rss'));
+
+// ---------- what a link's household is reading now, and played last (ARCH.md §16 #114) ----------
+
+/**
+ * A link's Reading now page: the books inside it that someone is reading at the moment, and its games and records in
+ * the order last played. Only while an admin has the page switched on; a gift list never has one. A book's page and
+ * bar only while reading progress is on for share pages too, a reader's name only while names are — the display name,
+ * or "A member" as a shared item's page signs someone without one. Never a start date or how long, never a play's
+ * date or who played: the second list is titles, in order.
+ */
+share.get('/:token/now', async (c) => {
+  const token = c.req.param('token');
+  const { view, settings } = await linkFor(c, token);
+  if (!view || !extrasOf(view, settings).now) return c.notFound();
+  const names = settings.namesOnShares;
+  const { reading, played } = await shareNow(c.env.DB, view.libraryId, shareFilters(view), { names, progress: settings.progressOnShares });
+  const i18n = await i18nOf(c);
+  const { t } = i18n;
+  const lines = reading.map((r) => {
+    const item = toPublicItem(r.item);
+    // the whitelist's own rule for progress (owned, a book, a page recorded), for this line's page
+    const page = settings.progressOnShares && item.inCollection && item.mediaType === 'book' && r.page ? r.page : null;
+    return { item, by: names ? (r.by ?? t('share.a_member')) : null, progress: page ? { page, length: item.length, percent: progressPercent(page, item.length) } : null };
+  });
+  const games = played.map((item) => toPublicItem(item));
+  const books = new Set(lines.map((l) => l.item.id)).size;
+  const title = `${t('share.now')} · ${view.name}`;
+  const preview: LinkPreview = {
+    title,
+    description: `${mediaCount(i18n, 'book', books)} · ${t('share.footer')}`,
+    ...firstCover(c, [...lines.map((l) => l.item), ...games]),
+    url: absolute(c, `/share/${token}/now`),
+  };
+  return renderShare(
+    c,
+    title,
+    view.name,
+    <>
+      <section aria-labelledby="now-reading">
+        <h2 class="eyebrow" id="now-reading">
+          {t('share.now')} · {mediaCount(i18n, 'book', books)}
+        </h2>
+        {lines.length ? (
+          <ul class="share-now">
+            {lines.map((l) => (
+              <li>
+                <p class="share-review-item">
+                  <a href={`/share/${token}/items/${l.item.id}`}>{l.item.title}</a>
+                  {l.item.creators ? <small class="muted">{l.item.creators}</small> : null}
+                </p>
+                {l.by !== null || l.progress ? (
+                  <p class="review-by">
+                    {/* a display name or "A member" while names are on; nobody otherwise — never a username */}
+                    {l.by !== null ? <span class="reviewer">{l.by}</span> : null}
+                    {l.progress ? (
+                      <span>
+                        <span class="mono">{t('share.page', { page: l.progress.page })}</span>
+                        {l.progress.length ? (
+                          <>
+                            {` ${t('share.of')} `}
+                            <span class="mono">{l.progress.length}</span>
+                          </>
+                        ) : null}
+                        {l.progress.percent !== null ? (
+                          <>
+                            {' · '}
+                            <span class="mono">{l.progress.percent}%</span>
+                          </>
+                        ) : null}
+                      </span>
+                    ) : null}
+                  </p>
+                ) : null}
+                {l.progress && l.progress.percent !== null ? (
+                  <div class="progress-track" aria-hidden="true">
+                    <div class="progress-fill" style={`width:${l.progress.percent}%`} />
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p class="muted">{t('share.now_reading_none')}</p>
+        )}
+      </section>
+      {games.length ? (
+        <section aria-labelledby="now-played">
+          <h2 class="eyebrow" id="now-played">
+            {t('share.now_played')}
+          </h2>
+          {/* the order is all it says: most recently played first — no date, no count, nobody (§16 #54) */}
+          <ol class="share-now share-played">
+            {games.map((g) => (
+              <li>
+                <p class="share-review-item">
+                  <a href={`/share/${token}/items/${g.id}`}>{g.title}</a>
+                  <small class="muted">{mediaLabel(i18n, g.mediaType)}</small>
+                </p>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
+      <p class="back-link">
+        <a href={`/share/${token}`}>{t('share.back_to', { name: view.name })}</a>
+      </p>
+    </>,
+    { bgg: games.some(fromBgg), mark: shareMark(i18n, view), preview },
+  );
+});
 
 share.get('/:token/items/:id', async (c) => {
   const token = c.req.param('token');

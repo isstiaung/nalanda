@@ -32,6 +32,7 @@ const SHARE_SWITCHES = {
   progress: 'progressOnShares',
   names: 'namesOnShares',
   reviews: 'reviewsOnShares',
+  now: 'nowOnShares',
 } as const satisfies Record<string, keyof SiteSettings>;
 
 /** What a share link's QR image shows until /qr.js draws it: a blank palm-leaf square, nothing fetched. */
@@ -161,8 +162,8 @@ shares.get('/shares', async (c) => {
           <p class="muted">
             Public pages show only whitelisted fields — never private notes, loans and borrowers, copy
             counts, or when you read a book, and never a link back into this app. A book finished more
-            than once says how many times. Reading progress stays off them unless you turn it on below, and so does each
-            link's Ratings and reviews page. A gift
+            than once says how many times. Reading progress stays off them unless you turn it on below, and so do each
+            link's Ratings and reviews page and its Reading now page. A gift
             list shows only what its member wants now — titles, covers and the links pasted under “Where to buy” —
             and is titled “A want list” unless names are on below. Rotating a link issues a new token and kills the old URL; an already-cached
             page can survive up to an hour.
@@ -223,6 +224,27 @@ shares.get('/shares', async (c) => {
             Never a login username, a time of day, or when a book was read. Gift lists get neither page nor feed. Turning it
             off removes the page and the feeds; a copy someone already loaded can take up to an hour to catch up, and a feed
             reader keeps what it has fetched.
+          </p>
+          <button type="submit">Save</button>
+        </form>
+      </section>
+      <section class="settings-section" id="now-on-shares">
+        <p class="eyebrow">Reading now on share links</p>
+        <form method="post" action="/shares/settings" class="switch-form">
+          <input type="hidden" name="setting" value="now" />
+          <label>
+            <input type="checkbox" name="nowOnShares" value="on" checked={settings.nowOnShares} /> Give each shared link a
+            Reading now page
+          </label>
+          <p class="muted">
+            Off by default. When on, every shelf and tag link gets a page, linked from its share page, listing the books
+            inside that link that <strong>someone in the household is reading right now</strong> — which share pages
+            otherwise never say — and, below it, up to twelve of the link's games and records in the order they were last
+            played, most recent first: titles only, never a date or who played. A book shows how far along it is only
+            while reading progress is on above. With names on above, each reader has a line of their own, by display name
+            or “A member”; with names off there is one line per book and nobody is named. Never when a book was started
+            or how long it has taken, never a login username, never a book the household doesn't own. Gift lists get no
+            such page. Turning it off removes the page; a copy someone already loaded can take up to an hour to catch up.
           </p>
           <button type="submit">Save</button>
         </form>
