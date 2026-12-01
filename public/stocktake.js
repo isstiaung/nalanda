@@ -219,6 +219,20 @@ window.nalandaStocktake = (() => {
   const live = document.getElementById('stocktake-live');
   const form = document.getElementById('stocktake-entry');
   const input = document.getElementById('stocktake-code');
+
+  // The bar stays stuck to the top of the view, and what takes focus must stop below it, not under it (WCAG 2.4.11).
+  // Its height changes — the last scan's title wraps — so the page's scroll padding (app.css reads --stocktake-bar)
+  // is measured: where the bar sticks, and how tall it is now.
+  const bar = document.querySelector('.stocktake-bar');
+  if (bar) {
+    const measure = () => {
+      const top = parseFloat(getComputedStyle(bar).top) || 0;
+      document.documentElement.style.setProperty('--stocktake-bar', `${Math.ceil(top + bar.offsetHeight)}px`);
+    };
+    measure();
+    if (typeof ResizeObserver === 'function') new ResizeObserver(measure).observe(bar);
+    window.addEventListener('resize', measure);
+  }
   const box = document.getElementById('stocktake-report');
   const reportButton = document.getElementById('stocktake-report-button');
   const other = document.getElementById('stocktake-other');

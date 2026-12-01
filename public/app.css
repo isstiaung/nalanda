@@ -2175,10 +2175,11 @@ html.js .print-button { display: inline-flex; }
    while the list grows under it: stuck to the top of the view, below the phone's own bar (40px of control, its
    0.4rem of padding twice, its rule, and the notch). */
 .stocktake-scope { margin-bottom: 1rem; }
+.stocktake-scope label { gap: 0.4rem; }
 .stocktake-scope select { max-width: min(100%, 22rem); }
 .stocktake-bar { position: sticky; top: 0; z-index: 15; margin: 0 0 0.9rem; padding: 0.6rem 0.8rem; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--shadow); }
-.stocktake-bar label { gap: 0.4rem; }
-.stocktake-bar input { width: 11.5rem; max-width: 100%; font-family: var(--mono); }
+.stocktake-bar label { gap: 0.4rem; min-width: 0; }
+.stocktake-bar input { width: 11.5rem; max-width: 100%; min-width: 0; font-family: var(--mono); }
 .stocktake-count { margin-left: auto; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
 .stocktake-count strong { font-size: 15px; color: var(--ink); }
 .stocktake-live { margin: 0.4rem 0 0; font-size: 13px; overflow-wrap: anywhere; }
@@ -2187,6 +2188,10 @@ html.js .print-button { display: inline-flex; }
 .stocktake[data-stocktake='other'] .stocktake-actions, .stocktake[data-stocktake='unavailable'] .stocktake-actions { display: none; }
 .stocktake-report:empty { display: none; }
 .stocktake-report { margin: 1rem 0 1.5rem; }
+/* the report's own title over its five groups: a step larger than theirs */
+.stocktake-report h2 { font-size: 17px; margin-bottom: 0.8rem; }
+/* a long label in a longer language wraps inside its button rather than push the page sideways */
+.stocktake-report .btn { white-space: normal; height: auto; min-height: var(--control-h); text-align: left; }
 .stocktake-group { margin-bottom: 1.4rem; }
 .stocktake-group h3 { margin-bottom: 0.15rem; }
 .stocktake-group > p { margin: 0 0 0.5rem; }
@@ -2201,7 +2206,13 @@ html.js .print-button { display: inline-flex; }
 /* a title among other words in its row: underlined, so it is a link by more than its colour (WCAG 1.4.1) */
 .stocktake-rows a { text-decoration: underline; text-underline-offset: 2px; }
 .stocktake-tick { width: 18px; height: 18px; margin: 0; flex: none; }
+/* Whatever takes focus or is scrolled to stops below the bar, not under it (WCAG 2.4.11): stocktake.js measures the
+   bar — its height grows with the last scan's title — and these are the figures until it has. */
+html:has(.stocktake-bar) { scroll-padding-top: calc(var(--stocktake-bar, 6.5rem) + 0.75rem); }
 @media (max-width: 880px) {
   .stocktake-bar { top: calc(40px + 0.8rem + 1px + env(safe-area-inset-top, 0px)); }
-  .stocktake-bar input { width: 9.5rem; font-size: 16px; } /* 16px: iOS doesn't zoom the page into a focused field */
+  /* the field takes the row's width beside its label and Enter, so its example shows whole */
+  .stocktake-bar label { flex: 1 1 12rem; }
+  .stocktake-bar input { flex: 1 1 auto; width: 9.5rem; font-size: 16px; } /* 16px: iOS doesn't zoom the page into a focused field */
+  html:has(.stocktake-bar) { scroll-padding-top: calc(var(--stocktake-bar, 11rem) + 0.75rem); }
 }
