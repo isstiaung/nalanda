@@ -1540,7 +1540,9 @@ async function playsResponse(c: Context<AppEnv>, id: number, error?: string, bac
     return c.body(null, 200);
   }
   if (!item) return c.notFound();
-  return c.html(
+  // in the member's language, as the page it lands in was (§16 #93)
+  return partial(
+    c,
     <PlaysSection item={item} count={plays.count} plays={plays.plays} tally={plays.tally} today={todayOf(c)} viewer={viewerOf(c)} people={people} error={error} />,
   );
 }
@@ -1606,13 +1608,14 @@ items.get('/items/:id/plays/:playId/players', async (c) => {
   if (!hasPlayers(item.mediaType)) return c.text('Players are for a board game’s plays.', 400);
   const back = playsBack(c.req.query('back'));
   const when = ledgerDate(play.playedOn);
+  const { t } = c.get('i18n');
   return page(
     c,
-    `Players · ${item.title}`,
+    `${t('plays.players')} · ${item.title}`,
     <>
       <div class="page-head">
         <div>
-          <h1>Who played</h1>
+          <h1>{t('plays.who')}</h1>
           <span class="sub">
             <a href={`/items/${item.id}`}>{item.title}</a> ·{' '}
             <time class="mono" datetime={play.playedOn}>
@@ -1623,13 +1626,13 @@ items.get('/items/:id/plays/:playId/players', async (c) => {
       </div>
       <form method="post" action={`/items/${item.id}/plays/${play.id}/players`} class="panel form-card players-form">
         {back ? <input type="hidden" name="back" value={back} /> : null}
-        <PlayersFields people={people} players={play.players} />
-        <p class="muted form-note">Tick everyone who won for a tie or a co-operative win. Players and winners stay in the app: share pages only ever say how many times a game was played.</p>
+        <PlayersFields people={people} players={play.players} titled />
+        <p class="muted form-note">{t('plays.players_help')}</p>
         <div class="form-actions">
           <button type="submit" class="btn">
-            Save players
+            {t('plays.save_players')}
           </button>
-          <a href={back ? `/items/${item.id}/${back}` : `/items/${item.id}#plays`}>Cancel</a>
+          <a href={back ? `/items/${item.id}/${back}` : `/items/${item.id}#plays`}>{t('plays.cancel')}</a>
         </div>
       </form>
     </>,

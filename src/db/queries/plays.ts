@@ -213,7 +213,7 @@ const spinBinds = (f: SpinFilters, today: string) => [
 
 /**
  * The records that fit tonight, in random order — at most `limit` of them, or with `pick` one alone, `notId` (the pick
- * just shown) sorted last so "Not this one" repeats it only when nothing else fits — and how many fit in all. With
+ * just shown) sorted last so "Pick another" repeats it only when nothing else fits — and how many fit in all. With
  * `choices`, what the form offers rides in the same batch, so the page's results are one D1 call either way.
  */
 export async function recordsForTonight(
