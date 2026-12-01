@@ -5,6 +5,12 @@ prohibition among them as a terse bullet; this file holds each rule whole, with 
 and the reason. ARCH.md §9 is the share-page design, and §16 the decisions cited here. Read the section
 for a surface before changing anything it shows to someone outside the household.
 
+**The canary test.** `test/privacy-canary.spec.ts` checks these rules from the outside: it fills a household's every
+private field with a sentinel (a location, a note, a price, a borrower, both usernames, a read's dates, an unshared
+quote, a private custom field…), switches everything on, then crawls every page under a share link and a gift list,
+asks every connection endpoint, and searches each answer for each sentinel. A new private column adds its sentinel
+there; a new surface outside the app adds its crawl.
+
 ## Share pages and published views
 
 - `/share/:token` pages render a **field whitelist** via `toPublicItem()` in

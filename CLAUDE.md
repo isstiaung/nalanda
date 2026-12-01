@@ -69,6 +69,8 @@ deployment's shape from this file.
 ## Privacy invariants
 Each is a hard rule. [docs/privacy.md](docs/privacy.md) has every one in full, by surface, with
 the code that enforces it and why — read its section before changing anything a surface shows.
+`test/privacy-canary.spec.ts` crawls every outside surface for a sentinel in every private field: a new private
+column adds its sentinel there, a new outside surface its crawl.
 - **Share pages** (`/share/:token`, `noindex`) render only the `toPublicItem()` whitelist
   (`src/lib/share.ts`); never add a field there without checking ARCH.md §9.
 - Never on share pages: private `notes`, `location` (never published, never a key of
