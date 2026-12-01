@@ -191,7 +191,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const sync = () => {
       const boxes = picks();
       const n = boxes.filter((b) => b.checked).length;
-      count.textContent = n > max ? `${n} selected — too many` : `${n} selected`;
+      // the bar's own sentences, in the page's language (data-msg-*), with the number filled in
+      const say = (text, fallback) => (text || fallback).replace('{n}', String(n));
+      count.textContent = n > max ? say(bulk.dataset.msgTooMany, '{n} selected — too many') : say(bulk.dataset.msgSelected, '{n} selected');
       alls.forEach((a) => {
         a.checked = n > 0 && n === boxes.length;
         a.indeterminate = n > 0 && n < boxes.length;

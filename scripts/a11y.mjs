@@ -1064,15 +1064,15 @@ async function interactions(context, ids, variant) {
       await focusKept(page, where('Overview → Read next → Another'));
     });
 
-    // "What should we spin tonight?" (§16 #107): the filter form swaps #play-results, and "Not this one" draws again
+    // "What should we spin tonight?" (§16 #107): the filter form swaps #play-results, and "Pick another" draws again
     // with focus kept on the button
-    await step('Spin tonight → Show records → Not this one', async () => {
+    await step('Spin tonight → Show records → Pick another', async () => {
       await open(page, '/spin');
       await htmxDone(page, '#play-results', () => page.locator('.play-filters button[name="pick"]').press('Enter'));
       await axe(page, where('Spin tonight → Pick one for us'), variant.name);
       await htmxDone(page, '#play-results', () => page.locator('#play-again').press('Enter'));
-      await axe(page, where('Spin tonight → Not this one'), variant.name);
-      await focusKept(page, where('Spin tonight → Not this one'));
+      await axe(page, where('Spin tonight → Pick another'), variant.name);
+      await focusKept(page, where('Spin tonight → Pick another'));
     });
 
     // A failed htmx request (§16 #65): Another answered 500 by the browser itself, so nothing on the server changes.
@@ -1577,6 +1577,13 @@ async function pairing(admin, variant) {
         await open(phone, asked.approve);
         await axe(phone, 'Pair: approve on the phone', variant.name);
         if (variant.scheme === 'light') await keyboard(phone, 'Pair: approve on the phone', variant.name);
+        // no tick (§16 #122): the browser holds the form back itself, so the box's `required` is taken off to see the
+        // server's refusal — the page again, the request still open, the alert tied to the box
+        await phone.getByLabel('This is my device, and I started this just now').evaluate((box) => box.removeAttribute('required'));
+        await phone.getByLabel('The number shown on that device').fill(asked.digits);
+        await Promise.all([phone.waitForResponse((r) => r.status() === 422), phone.getByRole('button', { name: 'Sign it in', exact: true }).click()]);
+        await reload(phone, 'Pair → no tick (phone)');
+        await phone.getByLabel('This is my device, and I started this just now').check();
         await phone.getByLabel('The number shown on that device').fill(String(((Number(asked.digits) - 10 + 1) % 90) + 10));
         await phone.getByRole('button', { name: 'Sign it in', exact: true }).click();
         await reload(phone, 'Pair → the wrong number (phone)');
@@ -1590,6 +1597,7 @@ async function pairing(admin, variant) {
       const again = await ask();
       await withVariant(admin, variant, async (phone) => {
         await open(phone, again.approve);
+        await phone.getByLabel('This is my device, and I started this just now').check();
         await phone.getByLabel('The number shown on that device').fill(again.digits);
         await phone.getByRole('button', { name: 'Sign it in', exact: true }).click();
         await reload(phone, 'Pair → approved (phone)');

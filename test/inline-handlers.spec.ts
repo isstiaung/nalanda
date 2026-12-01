@@ -23,18 +23,123 @@ declare global {
 // Every source file, as text, at build time — so this guard also catches handlers on pages the rendered
 // checks below don't visit.
 const sources = import.meta.glob('../src/**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+// and the browser's own scripts (never public/vendor/): what they write into the page is held to the same rule
+const scripts = import.meta.glob('../public/*.js', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+
+/**
+ * Names that begin "on" and are no event handler: components' props, a column option, a variable, a few English words
+ * as object keys. Each is named, so a new one is looked at by whoever adds it — a list of the events to refuse (submit,
+ * click, change…) let `onerror`, `ondblclick` and camelCase `onClick` through, which hono/jsx renders as handlers all
+ * the same.
+ */
+const NOT_HANDLERS = new Set(['onLoanIds', 'onLoan', 'onShares', 'onDelete', 'onOurItem', 'onTheirItem', 'onePerson', 'only', 'one', 'ones', 'once']);
+
+/** The one inline handler a page may carry, and only as this constant: a form a script submits, never a browser. */
+const CONSTANT_HANDLERS = new Set(['return false']);
+
+/**
+ * What in a source file could run a string as script: `why: text` for each. The whole file at once — an attribute and
+ * its value can sit on separate lines — and by shape, so it is told apart from nothing: a comment that spells a handler
+ * out is refused too, and is reworded.
+ */
+export function scriptSinks(text: string): string[] {
+  const found: string[] = [];
+  const all = (re: RegExp) => [...text.matchAll(re)];
+  // on<anything>={…} as an attribute, in any case: every one runs its value as script
+  for (const m of all(/(?<![\w$.-])(on[A-Za-z]+)\s*=\s*\{/g)) if (!NOT_HANDLERS.has(m[1]!)) found.push(`a handler built from an expression: ${m[0]}`);
+  // on<anything>="…" written out: only the constant
+  for (const m of all(/(?<![\w$.-])(on[A-Za-z]+)\s*=\s*(["'`])([\s\S]*?)\2/g)) {
+    if (!NOT_HANDLERS.has(m[1]!) && !CONSTANT_HANDLERS.has(m[3]!)) found.push(`an inline handler: ${m[0]}`);
+  }
+  // { onsubmit: … } or { 'onclick': … }: a handler by way of a spread
+  for (const m of all(/(?<![\w$.-])['"]?(on[A-Za-z]+)['"]?\??\s*:/g)) if (!NOT_HANDLERS.has(m[1]!)) found.push(`a handler as an object's key: ${m[0]}`);
+  // htmx evaluates these: hx-on always, hx-vals/hx-vars/hx-headers from "js:", an hx-trigger's [filter]
+  for (const m of all(/hx-on\b[\w:-]*|hx-(?:vals|vars|headers)\b/g)) found.push(`an htmx attribute that runs script: ${m[0]}`);
+  for (const m of all(/hx-trigger['"]?\s*(?:=\s*\{|:)/g)) found.push(`an hx-trigger built from an expression: ${m[0]}`);
+  for (const m of all(/hx-trigger\s*=\s*(["'])([^"']*\[[^"']*)\1/g)) found.push(`an hx-trigger with a filter htmx evaluates: ${m[0]}`);
+  // markup that is not escaped, a document in an attribute, a submit target that is a URL
+  for (const m of all(/\bsrcdoc\b|\bformaction\b|['"]hono\/html['"]/gi)) found.push(`unescaped or scripted markup: ${m[0]}`);
+  return found;
+}
+
+/** What in a browser script could run a string as script, or write unescaped markup into the page. */
+export function scriptWrites(text: string): string[] {
+  const found: string[] = [];
+  const all = (re: RegExp) => [...text.matchAll(re)];
+  for (const m of all(/setAttribute\(\s*['"`]on\w*/gi)) found.push(`a handler set as an attribute: ${m[0]}`);
+  for (const m of all(/\.on[a-z]+\s*=\s*['"`]/g)) found.push(`a handler set as a string: ${m[0]}`);
+  for (const m of all(/\beval\s*\(|\bnew\s+Function\b|\bdocument\.write\w*\s*\(|javascript:/g)) found.push(`a string run as script: ${m[0]}`);
+  for (const m of all(/\.(?:innerHTML|outerHTML)\s*\+?=|\binsertAdjacentHTML\s*\(|\bcreateContextualFragment\s*\(/g)) found.push(`markup written unescaped: ${m[0]}`);
+  return found;
+}
+
+const named = (files: Record<string, string>, find: (text: string) => string[]) =>
+  Object.entries(files).flatMap(([file, text]) => find(text).map((what) => `${file.replace('../', '')} — ${what}`));
 
 describe('inline event handlers', () => {
   it('are never built from an expression anywhere in src/', () => {
     expect(Object.keys(sources).length).toBeGreaterThan(20); // the glob really found the source tree
-    const offenders = Object.entries(sources).flatMap(([file, text]) =>
-      text
-        .split('\n')
-        .map((line, i) => ({ file, line: i + 1, text: line.trim() }))
-        // on<event>={…}, and htmx's hx-on:<event>={…} — both run their value as script
-        .filter((l) => /\bon(submit|click|change|input|load|focus|blur|keydown|keyup|mouseover)=\{|\bhx-on[:-][\w:-]*=\{/.test(l.text)),
-    );
-    expect(offenders).toEqual([]);
+    expect(named(sources, scriptSinks)).toEqual([]);
+  });
+
+  it('are written out only as the one constant, on the two forms a script submits', () => {
+    const written = Object.entries(sources).flatMap(([file, text]) => [...text.matchAll(/\bon[a-z]+="[^"]*"/g)].map((m) => `${file.replace('../', '')} ${m[0]}`));
+    expect(written).toEqual(['src/routes/importexport.tsx onsubmit="return false"', 'src/routes/importexport.tsx onsubmit="return false"']);
+  });
+
+  it('have no way round them: unescaped markup is the layout’s three constants, and no script writes any but two', () => {
+    const raw = Object.entries(sources).flatMap(([file, text]) => [...text.matchAll(/dangerouslySetInnerHTML/g)].map(() => file.replace('../', '')));
+    // two constant scripts and the display font's rule, which takes a UUID-checked key and a format (§16 #96)
+    expect(raw).toEqual(['src/views/layout.tsx', 'src/views/layout.tsx', 'src/views/layout.tsx']);
+    expect(Object.keys(scripts).length).toBeGreaterThan(8); // the glob really found the scripts
+    // each parses this server's own escaped partial into a <template>, and nothing else
+    expect(named(scripts, scriptWrites)).toEqual([
+      'public/scan-review.js — markup written unescaped: .innerHTML =',
+      'public/stocktake.js — markup written unescaped: .innerHTML =',
+    ]);
+  });
+
+  // Each of the first eighteen passed the guard while it was a list of ten events, read a line at a time, over src/
+  // alone; hono/jsx renders every one as an attribute the browser, or htmx, runs.
+  it('are found however they are spelled', () => {
+    for (const hidden of [
+      "<img src={cover} onerror={`report('${name}')`} />",
+      "<td ondblclick={`edit('${name}')`}>",
+      "<button onClick={`go('${name}')`}>",
+      "<form onsubmit=\n  {`return confirm('${name}')`}>",
+      "<form {...{ onsubmit: `return confirm('${name}')` }} />",
+      "<form {...{ 'onsubmit': `return confirm('${name}')` }} />",
+      '<form onsubmit="return confirm(\'Delete?\')">',
+      "<div hx-on:click={`go('${name}')`}>",
+      "<div hx-on--after-swap={`go('${name}')`}>",
+      "<div {...{ 'hx-on:click': `go('${name}')` }}>",
+      '<form hx-vals={`js:{a: ${name}}`}>',
+      "<form hx-headers='js:{a: 1}'>",
+      '<input hx-trigger={`keyup[${name}]`} />',
+      '<input hx-trigger="keyup[ctrlKey&&alert(1)]" />',
+      "<div {...{ 'hx-trigger': `keyup[${name}]` }}>",
+      '<iframe srcdoc={stored} />',
+      '<button formaction={stored}>',
+      "import { raw } from 'hono/html';",
+    ]) {
+      expect(scriptSinks(hidden), hidden).not.toEqual([]);
+    }
+    for (const fine of [
+      '<ItemTable items={items} onLoanIds={onLoanIds} />',
+      '<form onsubmit="return false" id="import-form">',
+      'const view = { onShares: true, once: 1, only: 2 };',
+      '<input hx-get="/palette" hx-trigger="input delay:200ms" />',
+      '<form hx-post={`/pair/scan/status?r=${request}`} hx-trigger="every 2s" hx-swap="outerHTML">',
+      "references(() => users.id, { onDelete: 'cascade' })",
+    ]) {
+      expect(scriptSinks(fine), fine).toEqual([]);
+    }
+    for (const hidden of ["el.setAttribute('onclick', text)", 'el.onclick = "go()"', 'list.innerHTML = html', 'list.innerHTML += html', "el.insertAdjacentHTML('beforeend', html)", 'eval(text)', "a.href = 'javascript:void 0'"]) {
+      expect(scriptWrites(hidden), hidden).not.toEqual([]);
+    }
+    for (const fine of ['request.onsuccess = function () {}', "htmx.ajax('GET', url, { target: '#scan-results', swap: 'innerHTML' })", 'el.textContent = text']) {
+      expect(scriptWrites(fine), fine).toEqual([]);
+    }
   });
 });
 
@@ -50,7 +155,8 @@ async function get(path: string, userId: number, bindings: Bindings = env) {
 
 /** Every inline handler attribute on the page, decoded the way a browser would before running it. */
 function handlers(html: string): string[] {
-  return [...html.matchAll(/\son[a-z]+="([^"]*)"/g)].map((m) => m[1]!.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+  // in any case: HTML reads onClick= as onclick=
+  return [...html.matchAll(/\son[a-z]+="([^"]*)"/gi)].map((m) => m[1]!.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
 }
 
 describe('names that reach a confirmation prompt', () => {

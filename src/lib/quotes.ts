@@ -27,7 +27,9 @@ const SQL_DATETIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 /** Text as a quote keeps it: line breaks kept, trailing space dropped, bounded; null when nothing is left. */
 export function quoteText(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
-  const t = raw.replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').trim();
+  // the lookbehind starts a run of blanks only at its first one: without it the pattern starts over at every blank of a
+  // run that no line break ends, and "a", forty thousand spaces and "b" cost seconds — before the cut to MAX_QUOTE_TEXT
+  const t = raw.replace(/\r\n?/g, '\n').replace(/(?<![ \t])[ \t]+\n/g, '\n').trim();
   return t ? t.slice(0, MAX_QUOTE_TEXT) : null;
 }
 

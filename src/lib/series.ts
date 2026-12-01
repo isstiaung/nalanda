@@ -7,8 +7,8 @@ export const MAX_SERIES_NAME = 200;
 /** Highest number or total accepted. Past it a number is a typo, and a gap list would be a wall of numbers. */
 export const MAX_SERIES_NUMBER = 9999;
 
-/** Longest title parseTitleSeries() looks into. */
-const MAX_TITLE_PARSED = 500;
+/** Longest title parseTitleSeries() looks into — and as much of one as title matching and a provider's query read. */
+export const MAX_TITLE_PARSED = 500;
 
 /** A series as a form, a provider or a file gives it: a name, and the item's number in it if known. */
 export type SeriesDraft = { name: string; number: number | null; total?: number | null };

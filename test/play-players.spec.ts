@@ -234,7 +234,8 @@ describe('a play’s players page', () => {
 
     const form = await html(mira, `/items/${game.id}/plays/${playId}/players`);
     expect(form).toContain('<h1>Who played</h1>');
-    expect(form).toContain('<legend>Who played</legend>');
+    // the page's heading already says it: the fields' legend is a screen reader's alone here, and in sight on the log form
+    expect(form).toContain('<legend class="sr-only">Who played</legend>');
     expect(form).toContain(`name="player" value="${asha.id}" checked="" aria-label="asha played"`);
     expect(form).toContain(`name="winner" value="${asha.id}" checked="" aria-label="asha won"`);
     expect(form).toContain(`name="player" value="${ravi.id}" aria-label="ravi played"`);

@@ -18,7 +18,13 @@ const COVER_MIN_BYTES = 500;
  * A host name as DNS reads it, for every host check here: lower case, and without the trailing dot of a fully
  * qualified name — `i.discogs.com.` is `i.discogs.com`, and a check that compared the spelling let it through.
  */
-const normalHost = (hostname: string): string => hostname.toLowerCase().replace(/\.+$/, '');
+const normalHost = (hostname: string): string => {
+  // walked, not matched: `/\.+$/` re-tries from every dot of a long run that doesn't reach the end — quadratic on a
+  // host a member typed
+  let end = hostname.length;
+  while (end > 0 && hostname[end - 1] === '.') end--;
+  return hostname.slice(0, end).toLowerCase();
+};
 
 const hostOf = (url: string): string | null => {
   try {

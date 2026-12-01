@@ -134,10 +134,10 @@ async function household() {
   await createPairCode(env.DB, { id: asha.id, sessionKey: asha.sessionKey, sessionGeneration: 0 }, await hashLinkToken('CRAWLCODE'), 5);
   const poll = newLinkToken();
   const approve = newLinkToken();
-  await createPairScan(env.DB, { pollHash: await hashLinkToken(poll), approveHash: await hashLinkToken(approve), matchDigits: '42', device: 'Firefox · Linux' }, 5);
+  await createPairScan(env.DB, { pollHash: await hashLinkToken(poll), approveHash: await hashLinkToken(approve), matchDigits: '42', device: 'Firefox · Linux', place: null, country: null }, 5);
   // …and one the phone has approved: the new device's poll is what claims it
   const approvedPoll = newLinkToken();
-  await createPairScan(env.DB, { pollHash: await hashLinkToken(approvedPoll), approveHash: await hashLinkToken(newLinkToken()), matchDigits: '17', device: 'Safari · iOS' }, 5);
+  await createPairScan(env.DB, { pollHash: await hashLinkToken(approvedPoll), approveHash: await hashLinkToken(newLinkToken()), matchDigits: '17', device: 'Safari · iOS', place: null, country: null }, 5);
   await env.DB.prepare("UPDATE device_pairings SET user_id = ?1, session_key = ?2, generation = 0, approved_at = datetime('now') WHERE poll_hash = ?3")
     .bind(ravi.id, ravi.sessionKey, await hashLinkToken(approvedPoll))
     .run();

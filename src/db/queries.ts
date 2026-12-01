@@ -49,6 +49,7 @@ export {
   redeemPairCode,
   createPairScan,
   pairScanFor,
+  type PairScanAsking,
   answerPairScan,
   pairScanStatus,
   claimPairScan,
@@ -73,7 +74,10 @@ export {
   apiItems,
   LOGIN_ATTEMPT_LIMIT,
   LOGIN_ATTEMPT_WINDOW_MINUTES,
+  LOGIN_ATTEMPT_CEILING,
+  LOGIN_THROTTLE_SQL,
   type LoginAttempt,
+  type PastCeiling,
   recordLoginAttempt,
   forgetLoginAttempt,
 } from './queries/accounts';

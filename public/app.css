@@ -648,9 +648,13 @@ html[data-hide-cols~="acc"] .col-acc { display: none; }
   padding: 0.12rem 0.55rem;
   margin: 0 0.3rem 0.3rem 0;
   text-decoration: none;
-  white-space: nowrap; /* a two-word tag is one chip, never two lines inside one */
+  /* A two-word tag is one chip: an inline-block moves to the next line whole before its words part. Only a tag
+     wider than the line it sits on breaks inside the chip — the page never scrolls sideways for one. */
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 a.tag:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+.data-table .tag { white-space: nowrap; } /* in a table's column a chip stays one line: the table scrolls in its own frame */
 .tag-cloud { line-height: 2.1; }
 
 .acc-no { font-family: var(--mono); font-size: 11px; color: var(--ink-3); letter-spacing: 0.04em; white-space: nowrap; }
@@ -687,28 +691,32 @@ a.tag:hover { border-color: var(--accent); color: var(--accent); text-decoration
    vermilion or gold, which mean something — each pair above 4.5:1 in both themes
    (test/spines.spec.ts works them out), until public/spines.js sets the pair from the item's own cover. */
 .spine-shelf {
-  --spine-row: 212px; --spine-board: 6px; --spine-gap: 18px;
+  /* --spine-head: the room above the tallest spine, where a spine's marks stand (two lines of them) */
+  --spine-row: 212px; --spine-head: 30px; --spine-board: 6px; --spine-gap: 18px;
+  --spine-top: calc(var(--spine-row) + var(--spine-head));
   list-style: none; margin: 0 0 0.6rem; padding: 0; display: flex; flex-wrap: wrap; align-items: flex-end; row-gap: var(--spine-gap);
-  background: repeating-linear-gradient(to bottom, transparent 0 var(--spine-row), var(--line-strong) var(--spine-row) calc(var(--spine-row) + var(--spine-board)), transparent calc(var(--spine-row) + var(--spine-board)) calc(var(--spine-row) + var(--spine-board) + var(--spine-gap)));
+  background: repeating-linear-gradient(to bottom, transparent 0 var(--spine-top), var(--line-strong) var(--spine-top) calc(var(--spine-top) + var(--spine-board)), transparent calc(var(--spine-top) + var(--spine-board)) calc(var(--spine-top) + var(--spine-board) + var(--spine-gap)));
 }
-.spine-slot { display: flex; align-items: flex-end; height: calc(var(--spine-row) + var(--spine-board)); padding: 0 1px; border-bottom: var(--spine-board) solid var(--line-strong); }
+.spine-slot { display: flex; align-items: flex-end; height: calc(var(--spine-top) + var(--spine-board)); padding: 0 1px; border-bottom: var(--spine-board) solid var(--line-strong); }
 .spine {
   --spine-w: 32px;
   --spine-h: var(--spine-row);
-  display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 4px;
-  width: var(--spine-w); height: var(--spine-h); padding: 8px 0 5px;
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 4px;
+  width: var(--spine-w); height: var(--spine-h); padding: 8px 0 6px;
   background: var(--spine-bg); color: var(--spine-ink);
   border: 1px solid transparent; /* drawn in forced colours, where a background is not */
   border-radius: 2px 2px 0 0;
   box-shadow: inset 2px 0 0 rgba(255, 255, 255, 0.1), inset -2px 0 0 rgba(0, 0, 0, 0.16);
-  text-decoration: none; overflow: hidden;
+  text-decoration: none;
   transition: transform 120ms ease, background-color 200ms ease, color 200ms ease;
 }
 .spine:hover, .spine:focus-visible { color: var(--spine-ink); text-decoration: none; transform: translateY(-4px); }
 /* a ring in two colours, so it shows against any spine and any neighbour: ink, then paper outside it */
-.spine:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; box-shadow: 0 0 0 5px var(--paper); position: relative; z-index: 1; }
+.spine:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; box-shadow: 0 0 0 5px var(--paper); z-index: 1; }
 .spine-title { flex: 1 1 auto; min-height: 0; max-height: 100%; writing-mode: vertical-rl; text-orientation: sideways; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; line-height: 1.25; letter-spacing: 0.01em; }
-.spine-marks { flex: none; display: flex; flex-direction: column; align-items: center; font-family: var(--mono); font-size: 12px; line-height: 1.15; }
+/* The marks stand on top of the spine, like a slip left in the book — in the page's ink, on the wall — so the title
+   keeps the spine's whole length: a mark never costs it a letter. Side by side, a second line above for a third. */
+.spine-marks { position: absolute; left: 50%; bottom: calc(100% + 2px); translate: -50% 0; width: max(100%, 26px); display: flex; flex-wrap: wrap-reverse; justify-content: center; gap: 0 3px; font-family: var(--mono); font-size: 12px; line-height: 1.15; color: var(--ink-2); }
 /* not on the shelf: a dashed edge in the spine's own ink, beside its ○ mark and the words in its name */
 .spine-ghost { border: 1px dashed var(--spine-ink); box-shadow: none; }
 
@@ -732,7 +740,6 @@ a.tag:hover { border-color: var(--accent); color: var(--accent); text-decoration
 .spine-boardgame.spine-h3, .spine-boardgame.spine-h4 { --spine-h: calc(var(--spine-row) * 0.5); }
 .spine-boardgame.spine-h5 { --spine-h: calc(var(--spine-row) * 0.58); }
 .spine-boardgame .spine-title { writing-mode: horizontal-tb; white-space: normal; text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; flex: 0 1 auto; margin-block: auto; }
-.spine-boardgame .spine-marks { flex-direction: row; gap: 4px; }
 
 .spine-tone1 { --spine-bg: var(--accent); --spine-ink: var(--accent-ink); }
 .spine-tone2 { --spine-bg: var(--ink); --spine-ink: var(--paper); }
@@ -876,7 +883,7 @@ html.js .toolbar-filters:not(.open) { display: none; }
 /* Columns and the view toggle: pushed to the row's end, and onto the next line together when the row wraps */
 .toolbar-end { margin-left: auto; display: inline-flex; align-items: center; gap: 0.5rem; }
 
-.view-toggle { display: inline-flex; height: var(--control-h); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); overflow: hidden; }
+.view-toggle { display: inline-flex; max-width: 100%; height: var(--control-h); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); overflow: hidden; }
 .view-toggle a { display: inline-flex; align-items: center; line-height: normal; padding: 0 0.7rem; font-family: var(--mono); font-size: var(--control-text); text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-2); background: var(--surface); text-decoration: none; }
 /* the toggles clip to their rounded frame, so their focus ring is drawn inside */
 .view-toggle a:focus-visible, .tab-bar .tab:focus-visible { outline-offset: -3px; }
@@ -907,7 +914,10 @@ html.js .toolbar-filters:not(.open) { display: none; }
 .item-tags { margin: 0.1rem 0 0.4rem; }
 /* the title, in the item page's head or a share page's body */
 :is(.item-head, .item-detail-body) hgroup { margin-bottom: 0.5rem; }
-:is(.item-head, .item-detail-body) hgroup h1 { font-size: 30px; line-height: 1.15; margin-bottom: 0.35rem; overflow-wrap: break-word; }
+:is(.item-head, .item-detail-body) hgroup h1 { font-size: 30px; line-height: 1.15; margin-bottom: 0.35rem; }
+/* a title or a name with nowhere to break (one long word, a URL) breaks where it must: `anywhere`, so the grid's
+   column can shrink to the screen too */
+:is(.item-head, .item-detail-body) hgroup :is(h1, p) { overflow-wrap: anywhere; }
 :is(.item-head, .item-detail-body) hgroup p { color: var(--ink-2); font-size: 14.5px; margin: 0.15rem 0 0; }
 
 .props { display: grid; grid-template-columns: 130px minmax(0, 1fr); border-top: 1px solid var(--line); margin: 1rem 0; }
@@ -1070,6 +1080,16 @@ html.js .toolbar-filters:not(.open) { display: none; }
 .pair-digits-label + .pair-digits { margin-top: 0.25rem; }
 .pair-type { font-size: 1.5rem; max-width: 6rem; letter-spacing: 0.12em; }
 .pair-answers { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 0.5rem; }
+/* the approve page (§16 #122): the device asking, then this one, as two lists; what differs in words under them */
+.pair-asking h2 { margin: 1rem 0 0; }
+.pair-asking h2:first-child { font-size: 16px; margin-top: 0.5rem; }
+.pair-asking .props { margin: 0.4rem 0 0.75rem; }
+.pair-asking .props dd { font-size: 14px; overflow-wrap: anywhere; }
+.pair-asking h2:first-child + .props dd { font-weight: 600; }
+.pair-differs { border-left: 3px solid var(--stamp); padding: 0.35rem 0 0.35rem 0.7rem; margin: 0 0 0.6rem; font-size: 13.5px; }
+.pair-location-note { font-size: 12.5px; margin: 0 0 1rem; }
+.pair-mine { display: flex; align-items: flex-start; gap: 0.55rem; font-weight: 600; margin-bottom: 0.9rem; }
+.pair-mine input { flex: none; width: 1.15rem; height: 1.15rem; margin: 0.15rem 0 0; }
 .pair-waiting { margin-top: 0.75rem; }
 /* an admin's recovery code (§16 #100), the once it is shown: selected whole with one tap, wrapping between its fours */
 .recovery-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; margin: 0 0 0.25rem; }
@@ -1623,7 +1643,8 @@ button.bulk-clear { height: 24px; padding: 0 0.45rem; font-weight: 400; }
 .play-players { flex: 1 1 12rem; min-width: 0; font-size: 12.5px; color: var(--ink-2); overflow-wrap: anywhere; }
 .play-players strong { color: var(--ink); font-weight: 600; }
 .play-won { font-family: var(--mono); font-size: 11px; color: var(--ink-2); }
-.play-edit { font-size: 11.5px; color: var(--ink-3); }
+/* Players and Remove keep the row's right edge, on the date's line or under a long list of names */
+.play-edit { margin-left: auto; font-size: 11.5px; color: var(--ink-3); }
 .play-edit:hover { color: var(--accent); }
 .play-who { flex: 1 1 100%; margin-top: 0.3rem; font-size: 13px; }
 .play-who > summary { cursor: pointer; width: fit-content; color: var(--ink-2); font-size: 12.5px; }
@@ -1638,7 +1659,11 @@ button.bulk-clear { height: 24px; padding: 0 0.45rem; font-weight: 400; }
 .player-name { min-width: 0; overflow-wrap: anywhere; }
 .players-form { max-width: 34rem; }
 .play-tally { margin-top: 0.8rem; max-width: 26rem; }
-.play-tally .num { text-align: right; }
+/* the figures take what they need and the name the rest, wrapping: Wins is in sight at any width, with nothing to scroll */
+.play-tally .num { text-align: right; width: 1%; }
+/* a person's name, as typed — not a column heading's small capitals */
+.play-tally tbody th { font-family: inherit; font-size: 13px; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--ink); white-space: normal; overflow-wrap: anywhere; background: none; }
+.play-tally tbody tr:last-child th { border-bottom: none; }
 .players-form .form-note { margin: 0.8rem 0 0; }
 .players-form .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: 0.9rem; }
 
@@ -1957,7 +1982,8 @@ a.want-note { text-decoration: underline; text-underline-offset: 2px; }
   .toolbar-filters { grid-template-columns: minmax(0, 1fr); gap: 1rem; padding: 0.85rem 0.85rem 0.9rem; }
   .filter-fields { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.75rem; }
   .filter-actions button[type='submit'] { flex: 1 1 auto; }
-  .toolbar-end { flex: 1 1 100%; margin-left: 0; }
+  /* Columns and the view toggle share a row while they fit; three views in a longer language take a row of their own */
+  .toolbar-end { flex: 1 1 100%; margin-left: 0; flex-wrap: wrap; }
   .toolbar-end .view-toggle { margin-left: auto; }
   /* a saved view's name and Save view: their own row, the field taking what's left of it */
   .views .inline-form { flex: 1 1 100%; min-width: 0; margin-left: 0; }
@@ -2088,7 +2114,8 @@ button.mobile-action { padding: 0; border: 0; background: none; }
 .palette-title, .palette-sub, .palette-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette-title { font-size: 13.5px; }
 .palette-sub { font-size: 12px; color: var(--ink-2); }
-.palette-meta { flex: 0 1 auto; max-width: 45%; font-family: var(--mono); font-size: 11px; color: var(--ink-2); }
+/* the kind and the shelf show whole: a long title gives way to them, not they to it */
+.palette-meta { flex: none; max-width: 45%; font-family: var(--mono); font-size: 11px; color: var(--ink-2); }
 .palette-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; padding: 0.45rem 0.7rem; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--ink-2); }
 .palette-foot p { margin: 0; }
 .palette-status { font-family: var(--mono); }
@@ -2136,12 +2163,14 @@ html.js .print-button { display: inline-flex; }
 .cat-props { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.6mm 4mm; margin: auto 0 0; padding-top: 2mm; font-family: var(--mono); font-size: 11px; line-height: 1.4; }
 .cat-props dt { color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; }
 .cat-props dd { margin: 0; overflow-wrap: anywhere; }
-.card-sheet { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 82mm), 1fr)); gap: 5mm; }
+/* each card its own height: a long one doesn't stretch the short one beside it into a blank */
+.card-sheet { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 82mm), 1fr)); gap: 5mm; align-items: start; }
 .card-sheet .cat-card { width: auto; min-height: 58mm; }
 
 /* bookplates: two or three across; each count's height fills an A4 or a Letter sheet */
 .plate-form { align-items: flex-end; }
 .plate-form small { flex-basis: 100%; }
+.plate-form .filter-field input { margin: 0; } /* as its select: the two labels then sit on one line */
 .plate-sheet { display: grid; gap: 5mm; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .plates-9, .plates-12 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .plate { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3mm; min-width: 0; height: 78mm; padding: 6mm 5mm; text-align: center; background: var(--surface); color: var(--ink); border: 3px double var(--ink-2); outline: 1px solid var(--line-strong); outline-offset: -3mm; break-inside: avoid; }
@@ -2157,6 +2186,9 @@ html.js .print-button { display: inline-flex; }
 @media screen and (max-width: 640px) {
   /* a phone's preview of three across is two: the paper still takes three */
   .plates-9, .plates-12 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* and its narrower plates set the name smaller, so a long word breaks where the paper's does — at its hyphen */
+  .plate-name { font-size: 16px; }
+  .plates-9 .plate-name, .plates-12 .plate-name { font-size: 12.5px; }
 }
 
 @media print {
@@ -2182,10 +2214,11 @@ html.js .print-button { display: inline-flex; }
    while the list grows under it: stuck to the top of the view, below the phone's own bar (40px of control, its
    0.4rem of padding twice, its rule, and the notch). */
 .stocktake-scope { margin-bottom: 1rem; }
+.stocktake-scope label { gap: 0.4rem; }
 .stocktake-scope select { max-width: min(100%, 22rem); }
 .stocktake-bar { position: sticky; top: 0; z-index: 15; margin: 0 0 0.9rem; padding: 0.6rem 0.8rem; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--shadow); }
-.stocktake-bar label { gap: 0.4rem; }
-.stocktake-bar input { width: 11.5rem; max-width: 100%; font-family: var(--mono); }
+.stocktake-bar label { gap: 0.4rem; min-width: 0; }
+.stocktake-bar input { width: 11.5rem; max-width: 100%; min-width: 0; font-family: var(--mono); }
 .stocktake-count { margin-left: auto; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
 .stocktake-count strong { font-size: 15px; color: var(--ink); }
 .stocktake-live { margin: 0.4rem 0 0; font-size: 13px; overflow-wrap: anywhere; }
@@ -2194,6 +2227,10 @@ html.js .print-button { display: inline-flex; }
 .stocktake[data-stocktake='other'] .stocktake-actions, .stocktake[data-stocktake='unavailable'] .stocktake-actions { display: none; }
 .stocktake-report:empty { display: none; }
 .stocktake-report { margin: 1rem 0 1.5rem; }
+/* the report's own title over its five groups: a step larger than theirs */
+.stocktake-report h2 { font-size: 17px; margin-bottom: 0.8rem; }
+/* a long label in a longer language wraps inside its button rather than push the page sideways */
+.stocktake-report .btn { white-space: normal; height: auto; min-height: var(--control-h); text-align: left; }
 .stocktake-group { margin-bottom: 1.4rem; }
 .stocktake-group h3 { margin-bottom: 0.15rem; }
 .stocktake-group > p { margin: 0 0 0.5rem; }
@@ -2208,7 +2245,13 @@ html.js .print-button { display: inline-flex; }
 /* a title among other words in its row: underlined, so it is a link by more than its colour (WCAG 1.4.1) */
 .stocktake-rows a { text-decoration: underline; text-underline-offset: 2px; }
 .stocktake-tick { width: 18px; height: 18px; margin: 0; flex: none; }
+/* Whatever takes focus or is scrolled to stops below the bar, not under it (WCAG 2.4.11): stocktake.js measures the
+   bar — its height grows with the last scan's title — and these are the figures until it has. */
+html:has(.stocktake-bar) { scroll-padding-top: calc(var(--stocktake-bar, 6.5rem) + 0.75rem); }
 @media (max-width: 880px) {
   .stocktake-bar { top: calc(40px + 0.8rem + 1px + env(safe-area-inset-top, 0px)); }
-  .stocktake-bar input { width: 9.5rem; font-size: 16px; } /* 16px: iOS doesn't zoom the page into a focused field */
+  /* the field takes the row's width beside its label and Enter, so its example shows whole */
+  .stocktake-bar label { flex: 1 1 12rem; }
+  .stocktake-bar input { flex: 1 1 auto; width: 9.5rem; font-size: 16px; } /* 16px: iOS doesn't zoom the page into a focused field */
+  html:has(.stocktake-bar) { scroll-padding-top: calc(var(--stocktake-bar, 11rem) + 0.75rem); }
 }
