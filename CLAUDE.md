@@ -78,7 +78,8 @@ column adds its sentinel there, a new outside surface its crawl.
   condition, money, `added_by`, usernames, reads or their dates, whose reads, links into the
   authenticated app, or anything per member unless names are switched on — or, for a member's rating and review alone,
   unsigned, `reviews_on_shares` is (below). That a book is being read now, and whose read it is, only while
-  `now_on_shares` is on (below). Their language is the
+  `now_on_shares` is on; how many books were finished in each month of a year, only while `year_on_shares` is (both
+  below). Their language is the
   **household's** (never a member's `users.locale`), and only their own strings are translated
   (§16 #93).
 - Share pages may show only these derived values: `inCollection` ("Not owned"); `readCount` from
@@ -99,6 +100,15 @@ column adds its sentinel there, a new outside surface its crawl.
   then up to twelve of the link's games and records in the order last played, titles only. Never a start date or how
   long, never a play's date, count or players there, never a username; no feed; never on a gift list. Off, the route
   404s as an unknown path does and every other served byte is unchanged.
+- **A link's Year in review** (`/share/:token/year`, `/year/:year`, §16 #115) exists only while `year_on_shares` is on —
+  **off for every instance, new or upgraded** — and then carries only the household's year counted over the items inside
+  that link: `shareYear()`, the app's own `yearStatements()` with the link's `shareFilters()` added (`itemIdsSql()`) —
+  never a second counter — and owned books only for reading. Books finished and pages; a **count of finishes for each
+  month**, the one thing a share page says about when anything was read (never a day, never a title against a month);
+  authors; the link's items' tags; average and highest rated; longest and shortest as a page count; plays and the most
+  played. Never a member's own figure or a name (but a goal's, below), never the fastest read or the undated count. Only
+  a year with something inside the link has a page; the pages never ask what today is. Never on a gift list. Off, the
+  routes 404 as an unknown path does and every other served byte is unchanged.
 - Never capture the **"Read by" filter** (`ReaderFilter`, kept out of `ItemFilters`) or the search
   box `q` (it matches `location`) in a share link or connection view.
 - Share tokens: random 128-bit, one per published view. `itemMatchesShare()` and `shareFilters()`
@@ -113,7 +123,11 @@ column adds its sentinel there, a new outside surface its crawl.
   backfilled, never dated by a read's dates. Renames, removals and moves re-key them.
 - Comments, borrow requests and recommendations are signed with `outwardName()` — the display
   name or "A member", never the username.
-- **Reading goals** never reach a share page. To connections only while `names_to_connections` and
+- **Reading goals** reach a share page only while `goals_on_shares`, `year_on_shares` and `names_on_shares` are all on
+  (the first two off for every instance until an admin says, §16 #115), and then only on a link's Year in review page
+  for the goal's year, only on a link that can hold books, only for a member with a display name (never "A member",
+  never a username): the name, the target, and the `goalCountSql()` count — the member's whole year, the one figure
+  there not scoped to the link, as the switch and the page say. To connections only while `names_to_connections` and
   `goals_to_connections` are both on, only for a member with a display name (never "A member"),
   never with an `item` (the only item-less kinds); never backfilled or dated by a read. What counts
   is `goalCountSql()`.

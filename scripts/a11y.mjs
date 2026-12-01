@@ -477,6 +477,8 @@ async function furnish(admin, member) {
   // and each page a share link has only by its own switch (§16 #113), so it exists to be audited
   await post(admin, '/shares/settings', { setting: 'reviews', reviewsOnShares: 'on' });
   await post(admin, '/shares/settings', { setting: 'now', nowOnShares: 'on' });
+  await post(admin, '/shares/settings', { setting: 'year', yearOnShares: 'on' });
+  await post(admin, '/shares/settings', { setting: 'goals', goalsOnShares: 'on' });
   await post(admin, '/shares', { libraryId: String(shelves.books), name: 'Everything on the book shelf', sort: 'title' });
   await post(admin, '/shares', { libraryId: String(shelves.games), name: 'Our games', sort: 'title' });
   await post(admin, '/shares', { tag: 'favourites', name: 'Favourites' });
@@ -624,6 +626,7 @@ function pageList(ids) {
   const shelfToken = ids.shares.find((token) => token !== ids.giftToken);
   list.push(['Share: ratings and reviews', `/share/${shelfToken}/reviews`]);
   list.push(['Share: reading now', `/share/${shelfToken}/now`]);
+  list.push(['Share: year in review', `/share/${shelfToken}/year`]); // the newest year the link has anything for, or its empty page
   list.push(['Share: not found', '/share/not-a-real-token', 404]);
   return list;
 }

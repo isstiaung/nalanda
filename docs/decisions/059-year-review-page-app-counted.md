@@ -2,6 +2,8 @@
 
 **Decided:** 2026-09-30 (year in review). **Amended 2026-10-02:** #62 (2026-09-30) moved the page's link to the sidebar's Reading section; the "Catalog group" in the "chosen without asking" line below is where it first sat; and since #69 "this year" and the picker's current year are the device's day's (`todayOf(c)`), not UTC's. Cited as `ARCH.md §16 #59`; "§N" is a section of [ARCH.md](../../ARCH.md), "#N" another decision here.
 
+**Amended 2026-12-02:** "never on share pages" below now has one exception, by a switch that is off for every instance: a share link's Year in review, the household's column over that link's items alone (#115).
+
 The owner decided the shape: `/year-in-review`, a
 labelled year picker, and four groups of figures for the chosen year — books finished (re-reads count)
 and pages read, with a month-by-month bar chart; most-read authors and most-used tags; the average

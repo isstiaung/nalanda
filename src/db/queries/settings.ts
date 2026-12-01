@@ -185,6 +185,8 @@ export type SiteSettings = {
   goalsToConnections: boolean; // §16 #49 — members' reading goals as per-person entries; only while namesToConnections
   reviewsOnShares: boolean; // §16 #113 — a share link's Ratings and reviews page and feeds; off for every instance until an admin says
   nowOnShares: boolean; // §16 #114 — a share link's Reading now page; off for every instance until an admin says
+  yearOnShares: boolean; // §16 #115 — a share link's Year in review pages; off likewise
+  goalsOnShares: boolean; // §16 #115 — members' reading goals on them, by display name; only while yearOnShares and namesOnShares
   currency: string | null; // §16 #61 — the household's ISO 4217 code, what purchase prices are entered in; null until an admin sets it
   language: string; // §16 #76 — the household's default language, ISO 639-1: what an added item takes unless told otherwise
 };
@@ -203,6 +205,8 @@ export const SITE_DEFAULTS: SiteSettings = {
   goalsToConnections: true,
   reviewsOnShares: false,
   nowOnShares: false,
+  yearOnShares: false,
+  goalsOnShares: false,
   currency: null,
   language: DEFAULT_LANGUAGE,
 };
@@ -227,6 +231,8 @@ export function settingsOf(row: typeof s.siteSettings.$inferSelect | undefined):
         goalsToConnections: row.goalsToConnections,
         reviewsOnShares: row.reviewsOnShares,
         nowOnShares: row.nowOnShares,
+        yearOnShares: row.yearOnShares,
+        goalsOnShares: row.goalsOnShares,
         currency: row.currency,
         language: isLanguageCode(row.language) ? row.language : DEFAULT_LANGUAGE,
       }

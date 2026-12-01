@@ -463,6 +463,13 @@
       "when": 1796157132203,
       "tag": "0065_share-now",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "6",
+      "when": 1796157551582,
+      "tag": "0066_share-year",
+      "breakpoints": true
     }
   ]
 }

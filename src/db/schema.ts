@@ -519,6 +519,13 @@ export const siteSettings = sqliteTable('site_settings', {
   // no share page says otherwise — and its games and records in the order last played, no dates. Off for every
   // instance, new or upgraded; progress on it only while progressOnShares is on, readers only while namesOnShares is.
   nowOnShares: integer('now_on_shares', { mode: 'boolean' }).notNull().default(false),
+  // A share link's Year in review pages (§16 #115): the household's year counted over the link's items alone, with
+  // how many books were finished in each month — the one thing about when reading happened a share page says. Off
+  // for every instance, new or upgraded.
+  yearOnShares: integer('year_on_shares', { mode: 'boolean' }).notNull().default(false),
+  // Members' reading goals on those pages (§16 #115) — "Asha: 14 of 24", by display name only. Takes effect only
+  // while yearOnShares and namesOnShares are both on; never for a member without a display name. Off likewise.
+  goalsOnShares: integer('goals_on_shares', { mode: 'boolean' }).notNull().default(false),
   // The household's currency (§16 #61), an ISO 4217 code an admin sets: what purchase prices are entered in. NULL
   // until one is set — the item form then asks for it rather than guessing. Never leaves the app.
   currency: text('currency'),

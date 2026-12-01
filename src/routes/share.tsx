@@ -1,5 +1,8 @@
 // PUBLIC routes — no session. Every field rendered here must come through
 // toPublicItem() (src/lib/share.ts). See ARCH.md §9 and CLAUDE.md privacy invariants.
+// The pages a link has only by a household switch, each off until an admin says (§16 #113–#115) — its ratings and
+// reviews, what is being read now, its year in review — show an item through that same whitelist, and beyond it
+// exactly what their decision lists: nothing joins one of them without its decision and docs/privacy.md saying so.
 import { Hono, type Context } from 'hono';
 import type { Child, FC, PropsWithChildren } from 'hono/jsx';
 import {
@@ -17,6 +20,8 @@ import {
   wantFeedItems,
   shareReviews,
   shareNow,
+  shareYear,
+  shareYears,
   type ShareReview,
   type SiteSettings,
 } from '../db/queries';
@@ -27,6 +32,8 @@ import { atomFeed, entryHtml, FEED_ENTRIES, rfc3339, rssFeed, xmlEscape, type Fe
 import { formatSeriesNumber } from '../lib/series';
 import { isRecord } from '../lib/condition';
 import { progressPercent } from '../lib/progress';
+import { parseYear } from '../lib/yearreview';
+import { ShareYearBody, YearLinks } from '../views/share-year';
 import {
   isWantListShare,
   itemMatchesShare,
@@ -97,10 +104,10 @@ const shareFor = async (c: Context<AppEnv>, token: string): Promise<Share | null
  * listing carries no link and no `rel="alternate"` to any of them — its bytes are what they were — and each route
  * answers as an unknown path under the token does.
  */
-type Extras = { reviews: boolean; now: boolean };
+type Extras = { reviews: boolean; now: boolean; year: boolean };
 const extrasOf = (view: Share, settings: SiteSettings): Extras => {
   const shelf = !isWantListShare(view);
-  return { reviews: shelf && settings.reviewsOnShares, now: shelf && settings.nowOnShares };
+  return { reviews: shelf && settings.reviewsOnShares, now: shelf && settings.nowOnShares, year: shelf && settings.yearOnShares };
 };
 
 /**
@@ -461,11 +468,12 @@ export async function shareNotFound(c: Context<AppEnv>) {
 /** The listing's links to the pages switched on for it (§16 #113); nothing at all — not an empty element — with none. */
 const MoreLinks: FC<{ token: string; extras: Extras }> = ({ token, extras }) => {
   const { t } = useI18n();
-  if (!extras.reviews && !extras.now) return null;
+  if (!extras.reviews && !extras.now && !extras.year) return null;
   return (
     <nav class="share-more" aria-label={t('share.more')}>
       {extras.reviews ? <a href={`/share/${token}/reviews`}>{t('share.ratings_reviews')}</a> : null}
       {extras.now ? <a href={`/share/${token}/now`}>{t('share.now')}</a> : null}
+      {extras.year ? <a href={`/share/${token}/year`}>{t('share.year')}</a> : null}
     </nav>
   );
 };
@@ -786,6 +794,73 @@ share.get('/:token/now', async (c) => {
     { bgg: games.some(fromBgg), mark: shareMark(i18n, view), preview },
   );
 });
+
+// ---------- a link's year in review, and its members' goals (ARCH.md §16 #115) ----------
+
+/**
+ * A link's Year in review: the household's year counted over the items inside the link alone. `/year` is the newest
+ * year the link has anything for; `/year/<year>` that year — and only a year with a dated finish or a play inside the
+ * link exists at all, so a year with nothing (next year; this year on 1 January) answers as any unknown path does and
+ * the cache never holds a page per number someone tried. Nothing here knows what today is.
+ * Reading goals join it only while `goals_on_shares` and `names_on_shares` are both on, and only on a link that can
+ * hold books — as a goal goes only to a connection's views that can (§16 #49).
+ */
+async function yearPage(c: Context<AppEnv>, token: string, raw?: string) {
+  const { view, settings } = await linkFor(c, token);
+  if (!view || !extrasOf(view, settings).year) return c.notFound();
+  const filters = shareFilters(view);
+  const i18n = await i18nOf(c);
+  const { t, n } = i18n;
+  let year = raw === undefined ? null : parseYear(raw);
+  if (raw !== undefined && year === null) return c.notFound();
+  if (year === null) {
+    year = (await shareYears(c.env.DB, view.libraryId, filters))[0] ?? null;
+    // nothing dated inside the link at all: the page the listing links to still exists, and says so
+    if (year === null) {
+      const title = `${t('share.year')} · ${view.name}`;
+      return renderShare(
+        c,
+        title,
+        view.name,
+        <>
+          <p class="muted">{t('share.year_nothing')}</p>
+          <p class="back-link">
+            <a href={`/share/${token}`}>{t('share.back_to', { name: view.name })}</a>
+          </p>
+        </>,
+        { mark: shareMark(i18n, view) },
+      );
+    }
+  }
+  const goals = settings.goalsOnShares && settings.namesOnShares && (view.mediaType === null || view.mediaType === 'book');
+  const review = await shareYear(c.env.DB, view.libraryId, filters, year, { goals });
+  if (!review.years.includes(year)) return c.notFound();
+  // the card a pasted link draws (§16 #71): the year and how many books — what the page's first figure says
+  const headline = review.stats.books ? n('share.year_preview', review.stats.books, { year }) : t('share.year_preview_plays', { year });
+  const preview: LinkPreview = {
+    title: headline,
+    description: `${view.name} · ${t('share.footer')}`,
+    image: null,
+    imageAlt: null,
+    url: absolute(c, `/share/${token}/year/${year}`),
+  };
+  const games = review.plays.boardgame.plays > 0;
+  return renderShare(
+    c,
+    `${year} · ${t('share.year')} · ${view.name}`,
+    view.name,
+    <>
+      <ShareYearBody review={review} token={token} />
+      <p class="back-link">
+        <a href={`/share/${token}`}>{t('share.back_to', { name: view.name })}</a>
+      </p>
+    </>,
+    { bgg: games, mark: shareMark(i18n, view), preview },
+  );
+}
+
+share.get('/:token/year', (c) => yearPage(c, c.req.param('token')));
+share.get('/:token/year/:year', (c) => yearPage(c, c.req.param('token'), c.req.param('year')));
 
 share.get('/:token/items/:id', async (c) => {
   const token = c.req.param('token');

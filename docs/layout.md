@@ -80,7 +80,8 @@ src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's devi
                    display only; public/scan-review.js writes a scan's time the same way — and today
                    where the device is, from its `tz` cookie: `todayOf(c)` in views/layout.tsx, ARCH.md §16 #69),
                    yearreview.ts (the Year in review page's shapes and arithmetic; its one batch is
-                   yearInReview() in queries.ts, its page routes/yearreview.tsx — ARCH.md §16 #59)
+                   yearInReview() in queries.ts, its page routes/yearreview.tsx — ARCH.md §16 #59; a share
+                   link's twin is shareYear(), drawn by views/share-year.tsx from routes/share.tsx — §16 #115)
                    games.ts (a board game's weight bands, the play-tonight filters, and what "Refresh
                    from BGG" may fill; the filtering SQL is gamesForTonight in queries.ts, the page
                    routes/play.tsx, ARCH.md §16 #60),

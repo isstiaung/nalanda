@@ -21,7 +21,11 @@ its routes 404; with it on, each page carries what its switch is for and nothing
   never published, and never a key of `toPublicItem()` or `toConnectionItem()`), loans/borrowers, the `copies` count,
   a record's condition (`media_condition`, `sleeve_condition`, §16 #55), `added_by`, usernames, reads or their
   dates, whose reads, or links into the authenticated
-  app — and nothing per member unless names are switched on (next bullet). (The derived boolean
+  app — and nothing per member unless names are switched on (next bullet). Four switches of their own, each **off
+  for every instance until an admin says**, publish one thing from this list on pages of their own and nowhere else:
+  each member's rating and review, unsigned, with the day it was written (§16 #113); that a book is being read now,
+  and with names on by whom (§16 #114); how many books were finished in each month of a year (§16 #115); a named
+  member's reading goal (§16 #115). Each has its bullet below, and with all four off this list is absolute. (The derived boolean
   `inCollection` — `copies > 0` — *is* whitelisted; it powers the "Not owned" badge. So is
   `readCount`, the household's finishes, only from two on — "Read N times", ARCH.md §16 #41 —
   and only of an item the household owns: **a Not owned item never claims a read** (§16 #13),
@@ -123,6 +127,23 @@ its routes 404; with it on, each page carries what its switch is for and nothing
   order last played — titles only. The play's date orders the rows and is never served; no count is shown there and
   nobody is named, whatever the names switch says: what is new is the order alone (the count stays on each item's
   page, §16 #54). No feed carries any of this. Never on a gift list.
+- **A link's Year in review** (ARCH.md §16 #115) — `/share/:token/year/:year`, and `/share/:token/year` for the
+  newest year the link has anything for — exists only while an admin has `site_settings.year_on_shares` on, **off
+  for every instance, new or upgraded**. Off, the routes answer exactly as an unknown path under the token does, the
+  listing has no link to them, and every other byte is what it was. On, it is the **household's** year counted
+  **over the items inside that link alone**: `shareYear()` runs the statements the app's own Year in review runs
+  (`yearStatements()`) with the link's filter added to each — `itemIdsSql()`, which is `itemFilterWhere()` with the
+  link's `shareFilters()` — so no figure can count, and no list can name, an item the link doesn't already expose;
+  and reading counts **owned books only**, since a Not owned item never claims a read. It shows books finished and
+  pages read, most-read authors, the most-used tags of the link's own items (as text — their share pages show
+  them), the average rating and the highest rated, the longest and shortest book as a page count each, and records
+  spun and games played with the most played. Its chart is **how many books were finished in each month** — the
+  one thing any share page says about when reading happened, and what the switch is for; never a day, never a
+  title against a month (though a book named as highest rated, longest or shortest was finished that year). It
+  never shows a member's own figure, a name, the fastest read (two dates: not queried), the undated count or how
+  many members there are. Only a year with a dated finish or a play inside the link has a page — the rest 404 — and
+  the pages never ask what today is. Its link preview (§16 #71) says the year and how many books, with no picture.
+  Never on a gift list.
 - **Saved views** (ARCH.md §16 #81) are the shelf's filter bar stored verbatim, so one may hold `q`,
   `readBy` and the decluttering filters (`addedYears`, `unplayedMonths` — `StaleFilter`, outside
   `ItemFilters` like `ReaderFilter`): never a share's source, never a key the publish form carries,
@@ -204,7 +225,8 @@ its routes 404; with it on, each page carries what its switch is for and nothing
   `names_to_connections`: the feed serves one entry per person with `by` (a display name),
   including kind `started`, and an item page adds `reviews`. Resolve names when serving,
   never when recording — `member_activity` rows point at a read, review, page or goal, never a person.
-  **With both off, every served byte stays as before**: no `reviews` or `by` key at all, the
+  **With both off, every served byte stays as before** (the pages that are a switch of their own, §16 #113–#115,
+  aside — each says what it shows with names off): no `reviews` or `by` key at all, the
   household's `activity_log` stream and ids untouched; tests compare with and without display
   names. Named feed entries go out with ids past `MEMBER_ACTIVITY_BASE`; one stream is valid at a
   time, so named ids fail the removal check once names are off and household ids while they're on.
@@ -226,7 +248,17 @@ its routes 404; with it on, each page carries what its switch is for and nothing
 
 ## Reading goals
 
-- **Reading goals** (ARCH.md §16 #49) never reach a share page. To connections they are per-person
+- **Reading goals** (ARCH.md §16 #49) reach a share page only by a switch (§16 #115):
+  `site_settings.goals_on_shares`, off for every instance, new or upgraded, greyed out on Shared links while names
+  are off. It takes effect only while `year_on_shares` and `names_on_shares` are on too, and then a link's Year in
+  review page for a year lists each goal set for that year by a member **with a display name** — the name, the
+  target, the count — on a link that can hold books (no media type captured, or books). Never "A member": the
+  statement requires a display name, so a member without one, and a member removed, has no line; never a username.
+  The count is `goalCountSql()`, exactly what the member's own goal page shows — **every book they finished that
+  year, on any shelf, owned or not: the one figure on a share page that isn't scoped to its link**, which the
+  switch's text and a note beside the goals both say. Names are read when serving: a rename, a removal and either
+  switch show at the next uncached render. Nowhere else on a share page, never on a feed or a gift list.
+  To connections they are per-person
   entries — `goal_set`, `goal_halfway`, `goal_reached`, each `{ by, year, target, count }` and **no
   `item`** — served only while `names_to_connections` *and* `goals_to_connections` are on (the second
   greyed out on Connections while the first is off), and only for a member with a display name: never

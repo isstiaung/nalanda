@@ -47,6 +47,7 @@ const NEVER = {
   lenderNote: 'CANARY-LENDNOTE',
   usernameAdmin: 'canaryadminlogin',
   usernameMember: 'canarymemberlogin',
+  namelessGoal: /\b3[,.\s]?838\b/, // the goal of a member with no display name (§16 #115): not even with every switch on
   otherReadBegan: '2011-02-03', // a read that isn't the household's summary: its dates are nobody's business
   otherReadEnded: '2011-03-04',
   playedOn: '2017-05-06',
@@ -75,21 +76,24 @@ const NEVER = {
  */
 const BY_SWITCH = {
   reviewDay: /2018-02-13|13 Feb 2018/, // the day a review's words were written: the Ratings and reviews page and its feeds
+  goalTarget: /\b4[,.\s]?747\b/, // (whole numbers: a share token is hex, and may hold the digits) a member's reading goal, in any grouping: the Year in review page of its year (§16 #115)
 } as const;
 /** The pages each switch adds under a share link, and what each alone may carry of BY_SWITCH. */
 const SWITCH_PAGES: Array<{ path: RegExp; may: Array<keyof typeof BY_SWITCH> }> = [
   { path: /\/reviews(\.atom|\.rss)?$/, may: ['reviewDay'] },
   { path: /\/now$/, may: [] }, // what it publishes is that a book is being read, and an order of plays: no sentinel of its own
+  { path: /\/year(\/\d{4})?$/, may: ['goalTarget'] }, // and the months finishes fell in, as counts: no sentinel either
 ];
+/** The year the household's summary read ended in, where its goal is set so a year page has both. */
+const GOAL_YEAR = 2019;
 /** Their paths under a token: each a 404 with its switch off, and on a gift list always. */
-const SWITCHED = ['reviews', 'reviews.atom', 'reviews.rss', 'now'];
+const SWITCHED = ['reviews', 'reviews.atom', 'reviews.rss', 'now', 'year', `year/${GOAL_YEAR}`];
 
 /** Never on a share page or its feeds — though a connection may hold them. */
 const NEVER_ON_SHARES = {
   summaryReadBegan: '2019-03-17',
   summaryReadEnded: '2019-04-23',
   openReadBegan: '2023-06-07', // when the read still going on was started: not even the Reading now page says (§16 #114)
-  goalTarget: '4747',
 } as const;
 
 /** Never to a connection or on a shelf's share page — a gift list alone publishes a purchase link. */
@@ -162,12 +166,13 @@ async function household(opts: { extras: boolean } = { extras: true }) {
   ).toBe(true);
 
   await saveView(env.DB, { libraryId: shelf.id, name: NEVER.savedView, params: `q=${NEVER.location}`, createdBy: asha.id });
-  await setGoal(env.DB, asha.id, new Date().getUTCFullYear(), Number(NEVER_ON_SHARES.goalTarget), actor(asha));
+  await setGoal(env.DB, asha.id, GOAL_YEAR, 4747, actor(asha));
+  await setGoal(env.DB, ravi.id, GOAL_YEAR, 3838, actor(ravi)); // no display name: his goal is never published at all
   // every switch on: the most a household can publish — but for the pages that are each a switch of their own
   // (§16 #113), which a test asks for or leaves off, as every instance has them until an admin says otherwise
   await updateSiteSettings(env.DB, {
     progressOnShares: true, progressToConnections: true, namesOnShares: true, namesToConnections: true, goalsToConnections: true,
-    reviewsOnShares: opts.extras, nowOnShares: opts.extras,
+    reviewsOnShares: opts.extras, nowOnShares: opts.extras, yearOnShares: opts.extras, goalsOnShares: opts.extras,
   });
 
   const shelfShare = await createShare(env.DB, { token: newShareToken(), name: 'Our fiction', libraryId: shelf.id });
@@ -270,6 +275,15 @@ describe('the canaries', () => {
     expect(now).toMatch(/Canary Book[\s\S]*A member[\s\S]*p\. 40[\s\S]*Recently played/);
     expect(now.slice(now.indexOf('Recently played'))).toMatch(/Canary (Record|Game)[\s\S]*Canary (Record|Game)/);
     expect(now).not.toMatch(/Canary Wanted|Canary Borrowed|Asha of the Hill|\d{4}-\d{2}-\d{2}/);
+    // Year in review: a page for each year the link has something for — the summary read's, the other read's, the
+    // plays' — each a count a month and never a day; the goal on its own year's page alone, by display name
+    for (const year of [2019, 2011, 2017]) expect(paths).toContain(`/share/${h.shelfShare.token}/year/${year}`);
+    const year = pages.get(`/share/${h.shelfShare.token}/year/${GOAL_YEAR}`)!.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    expect(year).toContain('1 Book finished');
+    expect(year).toContain('April 1 300');
+    expect(year).toMatch(/Asha of the Hill 1 of 4,747/);
+    expect(year).not.toMatch(/A member|\d{4}-\d{2}-\d{2}/);
+    expect(pages.get(`/share/${h.shelfShare.token}/year/2011`)).not.toMatch(BY_SWITCH.goalTarget);
   });
 
   it('never reach a gift list — which shows the shop link and nothing else of the item’s', async () => {

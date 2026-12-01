@@ -115,6 +115,7 @@ export {
   type ShareNow,
   shareNow,
 } from './queries/shares';
+export { type ShareGoal, type ShareYear, shareYear, shareYears } from './queries/yearreview';
 export {
   PAGE_SIZE,
   type ItemFilters,

@@ -189,7 +189,7 @@ function mustChangeMayReach(method: string, path: string): boolean {
 app.route('/', dashboardRoutes);
 app.route('/', goalRoutes);
 app.route('/', nowRoutes); // what's being read and played, in the app only (§16 #104)
-app.route('/', yearReviewRoutes); // in the app only: never on share pages or to connections (§16 #59)
+app.route('/', yearReviewRoutes); // the app's own: a share link's is routes/share.tsx's, by its switch (§16 #59, #115)
 app.route('/', playRoutes);
 app.route('/', spinRoutes); // the records' twin of it (§16 #107)
 app.route('/', libraryRoutes);

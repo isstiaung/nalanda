@@ -33,6 +33,8 @@ const SHARE_SWITCHES = {
   names: 'namesOnShares',
   reviews: 'reviewsOnShares',
   now: 'nowOnShares',
+  year: 'yearOnShares',
+  goals: 'goalsOnShares',
 } as const satisfies Record<string, keyof SiteSettings>;
 
 /** What a share link's QR image shows until /qr.js draws it: a blank palm-leaf square, nothing fetched. */
@@ -163,7 +165,7 @@ shares.get('/shares', async (c) => {
             Public pages show only whitelisted fields — never private notes, loans and borrowers, copy
             counts, or when you read a book, and never a link back into this app. A book finished more
             than once says how many times. Reading progress stays off them unless you turn it on below, and so do each
-            link's Ratings and reviews page and its Reading now page. A gift
+            link's Ratings and reviews, Reading now and Year in review pages. A gift
             list shows only what its member wants now — titles, covers and the links pasted under “Where to buy” —
             and is titled “A want list” unless names are on below. Rotating a link issues a new token and kills the old URL; an already-cached
             page can survive up to an hour.
@@ -247,6 +249,51 @@ shares.get('/shares', async (c) => {
             such page. Turning it off removes the page; a copy someone already loaded can take up to an hour to catch up.
           </p>
           <button type="submit">Save</button>
+        </form>
+      </section>
+      <section class="settings-section" id="year-on-shares">
+        <p class="eyebrow">Year in review on share links</p>
+        <form method="post" action="/shares/settings" class="switch-form">
+          <input type="hidden" name="setting" value="year" />
+          <label>
+            <input type="checkbox" name="yearOnShares" value="on" checked={settings.yearOnShares} /> Give each shared link a
+            Year in review page
+          </label>
+          <p class="muted">
+            Off by default. When on, every shelf and tag link gets a page for each year it has something for, linked from
+            its share page: the household's year <strong>counted over the items inside that link only</strong> — books
+            finished and pages read, most-read authors, most-used tags, the average rating and the highest rated, the
+            longest and shortest book, and records spun and games played with the most played. Its chart shows{' '}
+            <strong>how many books were finished in each month</strong>: that is what this switch publishes that nothing
+            else does. Never a day, and never which book in which month — though a book named as highest rated, longest or
+            shortest was finished in that year. The household's figures only: nobody is named and no figure is one
+            member's. Books the household doesn't own are left out. A pasted link previews as “Our 2026 in books — 42
+            finished”. Gift lists get no such page. Turning it off removes the pages; a copy someone already loaded can
+            take up to an hour to catch up.
+          </p>
+          <button type="submit">Save</button>
+        </form>
+        <form method="post" action="/shares/settings" class={settings.namesOnShares ? 'switch-form' : 'switch-form switch-off'} id="goals-on-shares">
+          <input type="hidden" name="setting" value="goals" />
+          <label>
+            <input type="checkbox" name="goalsOnShares" value="on" checked={settings.goalsOnShares} disabled={!settings.namesOnShares} /> Show
+            members' reading goals on the Year in review page
+          </label>
+          <p class="muted">
+            {settings.namesOnShares ? null : (
+              <>
+                <strong>Takes effect only while names are on for share pages</strong> — switch that on first.{' '}
+              </>
+            )}
+            Off by default, and only with the Year in review page on. When on, a link's page for a year lists each reading
+            goal set for that year by a member who has a <strong>display name</strong> — “Asha: 14 of 24” — and nobody
+            else's. <strong>This is the one figure not limited to the link:</strong> a goal counts every book its reader
+            finished that year, on any shelf, exactly as their own Reading goal page counts it. Never which books or when,
+            never a login username, never a member without a display name, and only on links that can hold books.
+          </p>
+          <button type="submit" disabled={!settings.namesOnShares}>
+            Save
+          </button>
         </form>
       </section>
       <script src="/vendor/qrcode.js" defer></script>
