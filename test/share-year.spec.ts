@@ -50,7 +50,7 @@ const text = (body: string) => body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '
 
 /**
  * Asha and Mira have display names, Ravi none. On Fiction, last year: Dune finished twice (Asha, Ravi), Emma and
- * Persuasion once each; a library book the household doesn't own; a game and a record played. Another shelf has its
+ * Persuasion once each; a library book the household doesn't own, finished and rated all the same; a game and a record played. Another shelf has its
  * own reading and playing, which the link must never count. `thisYear` adds one finish on 1 January of this year.
  */
 async function household(opts: { thisYear: boolean } = { thisYear: true }) {
@@ -187,22 +187,24 @@ describe('with the year pages on', () => {
     expect(page.robots).toBe('noindex');
     expect(page.body).toContain('<meta name="robots" content="noindex"/>');
     const said = text(page.body);
-    // four finishes inside the link — Dune twice, Emma, Persuasion — and the pages of those with a length
-    expect(said).toContain('4 Books finished');
-    expect(said).toContain('1,600 Pages read 1 book with no length');
-    // the chart's table: two in February, two in July, none elsewhere — a count a month, and that is all
+    // five finishes inside the link — Dune twice, Emma, Persuasion, and the library book, which counts though the
+    // household doesn't own it, as the app counts it — and the pages of those with a length
+    expect(said).toContain('5 Books finished');
+    expect(said).toContain('2,599 Pages read 1 book with no length');
+    // the chart's table: two in February, one in May, two in July, none elsewhere — a count a month, and that is all
     expect(said).toContain('February 2 1200');
     expect(said).toContain('July 2 400');
-    expect(said).toContain('May 0 0'); // the library book's month: not owned, so not counted
+    expect(said).toContain('May 1 999'); // the library book's month: not owned, and counted
     expect(said).toContain('March 0 0'); // the other shelf's finish
     // authors by books, then finishes; tags on the link's books only
-    expect(said).toMatch(/Most-read authors Jane Austen 2 books Frank Herbert 1 book · 2 finishes/);
+    expect(said).toMatch(/Most-read authors Jane Austen 2 books Frank Herbert 1 book · 2 finishes Ghost Writer 1 book/);
     for (const tag of ['sci-fi', 'desert', 'classics']) expect(page.body).toContain(`<span class="tag yr-name">${tag}</span>`);
-    // ratings: Asha's 10 and Ravi's 8 of Dune, Asha's 6 of Emma — 8 on average; Dune's own average is 9
-    expect(said).toContain('Average rating given ★★★★ 4.0 out of 5 Highest rated'); // the average, not how many ratings made it
+    // ratings: Asha's 10 and Ravi's 8 of Dune, Asha's 6 of Emma and her 10 of the library book — 8.5 on average;
+    // Dune's own average is 9
+    expect(said).toContain('Average rating given ★★★★½ 4.3 out of 5 Highest rated'); // the average, not how many ratings made it
     expect(said).not.toMatch(/from \d+ ratings?/);
-    expect(said).toMatch(/Highest rated Dune .*?4\.5 out of 5 Emma .*?3\.0 out of 5/);
-    expect(said).toContain('Longest Dune 600 pages');
+    expect(said).toMatch(/Highest rated A library book .*?5\.0 out of 5 Dune .*?4\.5 out of 5 Emma .*?3\.0 out of 5/);
+    expect(said).toContain('Longest A library book 999 pages');
     expect(said).toContain('Shortest Emma 400 pages');
     // plays: the link's game and record, counted and named — never the other shelf's nine
     expect(said).toMatch(/Records 1 Spin 1 vinyl Most played Kind of Blue once/);
@@ -210,8 +212,12 @@ describe('with the year pages on', () => {
     // every title links to its own share page, and nothing leads into the app
     expect(page.body).toContain(`<a href="/share/${h.token}/items/${h.items.dune.id}" class="yr-name">Dune</a>`);
     expect(page.body).not.toMatch(/href="\/(items|libraries|tags|login|account|year-in-review)\b/);
-    // outside the link, or not owned: no title, author, tag, rating or page of theirs
-    expect(page.body).not.toMatch(/Outside book|Other Author|secret-tag|Outside game|A library book|Ghost Writer|5,?000|999/);
+    // outside the link: no title, author, tag, rating or page of theirs
+    expect(page.body).not.toMatch(/Outside book|Other Author|secret-tag|Outside game|5,?000/);
+    // the book not owned is named on the year page; its own share page still claims no read — that rule is untouched
+    const notOwned = (await get(`/share/${h.token}/items/${h.items.library.id}`)).body;
+    expect(notOwned).toContain('Not owned');
+    expect(notOwned).not.toMatch(/<dt>Read<\/dt>|progress-track/);
     // nobody: no name, no username, no "You", no goal — the goals switch is off
     expect(page.body).not.toMatch(/Asha of the Hill|Mira|A member|ashalogin|ravilogin|miralogin|\bYou\b|Household|of 24|Reading goals|PRIVATE-/);
     // no day of anything, and no fastest read: a month's count is the nearest it comes to a date
@@ -227,7 +233,7 @@ describe('with the year pages on', () => {
     const h = await household();
     await on();
     const page = (await get(`/share/${h.token}/year/${LAST}`)).body;
-    expect(page).toContain(`<meta property="og:title" content="Our ${LAST} in books — 4 finished"/>`);
+    expect(page).toContain(`<meta property="og:title" content="Our ${LAST} in books — 5 finished"/>`);
     expect(page).toContain('<meta property="og:description" content="Our fiction · Shared read-only from a Nalanda home library"/>');
     expect(page).toContain(`<meta property="og:url" content="${ORIGIN}/share/${h.token}/year/${LAST}"/>`);
     expect(page).not.toContain('og:image');
@@ -298,7 +304,8 @@ describe('with the year pages on', () => {
     const ravi = await member('ravi');
     const shelf = await createLibrary(env.DB, 'Everything');
     for (let i = 1; i <= 9; i++) {
-      const item = await createItem(env.DB, { libraryId: shelf.id, mediaType: 'book', details: '{}', title: `Book ${i}`, creators: i % 2 ? 'Odd Author, Co Author' : 'Le Guin, Ursula K.', length: i === 4 ? null : i * 100 });
+      // every third one a book the household doesn't own: the app counts it, and so does the link
+      const item = await createItem(env.DB, { libraryId: shelf.id, mediaType: 'book', details: '{}', title: `Book ${i}`, creators: i % 2 ? 'Odd Author, Co Author' : 'Le Guin, Ursula K.', length: i === 4 ? null : i * 100, copies: i % 3 ? 1 : 0 });
       await setItemTags(env.DB, item.id, [i % 3 ? 'threes' : 'others']);
       await finished(item.id, i % 2 ? asha : ravi, `${LAST}-${String(i).padStart(2, '0')}-15`);
       if (i > 6) await finished(item.id, ravi, `${LAST}-12-0${i - 6}`);
@@ -316,8 +323,13 @@ describe('with the year pages on', () => {
     // and a tag's link counts only the tag's books, by the same statements
     const tagged = await createShare(env.DB, { token: newShareToken(), name: 'Others', libraryId: null, tag: 'others' });
     const slice = await shareYear(env.DB, tagged.libraryId, shareFilters(tagged), LAST, { goals: false });
-    expect(slice.stats.books).toBe(4); // books 3, 6 and 9, the last finished twice
+    expect(slice.stats.books).toBe(4); // books 3, 6 and 9, the last finished twice — none of them owned
     expect(slice.plays.boardgame.plays).toBe(0);
+    // and a link captured as owned-only counts only what the household owns: the link's filters decide, not the page
+    const ownedOnly = await createShare(env.DB, { token: newShareToken(), name: 'Owned', libraryId: shelf.id, owned: true });
+    const kept = await shareYear(env.DB, ownedOnly.libraryId, shareFilters(ownedOnly), LAST, { goals: false });
+    expect(kept.stats.books).toBe(8); // twelve finishes, less the four of books 3, 6 and 9
+    expect(kept.stats.topRated.map((b) => b.title)).not.toContain('Book 9');
   });
 
   it('costs two D1 calls a year’s page, three at the bare address', async () => {
@@ -359,7 +371,7 @@ describe('reading goals on the year pages', () => {
     expect(await page()).not.toMatch(/Reading goals|of 24|1 of 5\b|of 13|Asha of the Hill|Mira/); // goals off
     await on({ goalsOnShares: true, namesOnShares: true });
     const said = text(await page());
-    // Asha's goal counts her whole year — Dune, Emma, the library book and the other shelf's — not the link's two
+    // Asha's goal counts her whole year — Dune, Emma, the library book and the other shelf's — not the link's three
     expect(said).toContain('Asha of the Hill 4 of 24');
     expect(said).toContain('Mira 1 of 5');
     expect(said).toContain(`A goal counts every book its reader finished in ${LAST} — not only the books on this link.`);
@@ -370,7 +382,7 @@ describe('reading goals on the year pages', () => {
     // only that year's goals; another year's page has none
     expect(text((await get(`/share/${h.token}/year/${OLD}`)).body)).not.toContain('Reading goals');
     // the figures above the goals are still the link's alone
-    expect(said).toContain('4 Books finished');
+    expect(said).toContain('5 Books finished');
   });
 
   it('follow a rename, a member’s removal and the switch at the next render, and never join a link that can’t hold books', async () => {

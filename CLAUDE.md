@@ -86,7 +86,7 @@ column adds its sentinel there, a new outside surface its crawl.
   two on; a game's or record's `playCount` (never a play's date, who logged it, who played or who won — §16 #108); series name and
   number on the item page (never the gaps or anyone's "next up", not on listings or to
   connections); the household rating (average) and latest review, no author; progress only with
-  `progress_on_shares` on and only for a book being read now. A Not owned item never claims a read.
+  `progress_on_shares` on and only for a book being read now. A Not owned item's own page and card never claim a read.
 - **A link's Ratings and reviews page and feeds** (`/share/:token/reviews`, `.atom`, `.rss`, §16 #113) exist only while
   `reviews_on_shares` is on — **off for every instance, new or upgraded** — and then carry only: each member's rating and
   review of an item inside that link (`shareReviews()` over `shareFilters()`), the item through `toPublicItem()`, and
@@ -95,7 +95,9 @@ column adds its sentinel there, a new outside surface its crawl.
   Never on a gift list. Off, the routes 404 as an unknown path does and every other served byte is unchanged.
 - **A link's Reading now page** (`/share/:token/now`, §16 #114) exists only while `now_on_shares` is on — **off for every
   instance, new or upgraded** — and then carries only: the books inside that link with a read still open (the read's own
-  status, never `items.status`; owned books only), a page and percent only while `progress_on_shares` is on too, and a
+  status, never `items.status`; owned or not, a Not owned one badged so), a page and percent only while
+  `progress_on_shares` is on too and only for an owned book — the item page's rule, unchanged: `toPublicItem()` still
+  gives a Not owned item no `readCount` or `progress` — and a
   line per reader by display name (or "A member") only while `names_on_shares` is on — else one line a book and nobody;
   then up to twelve of the link's games and records in the order last played, titles only. Never a start date or how
   long, never a play's date, count or players there, never a username; no feed; never on a gift list. Off, the route
@@ -103,7 +105,8 @@ column adds its sentinel there, a new outside surface its crawl.
 - **A link's Year in review** (`/share/:token/year`, `/year/:year`, §16 #115) exists only while `year_on_shares` is on —
   **off for every instance, new or upgraded** — and then carries only the household's year counted over the items inside
   that link: `shareYear()`, the app's own `yearStatements()` with the link's `shareFilters()` added (`itemIdsSql()`) —
-  never a second counter — and owned books only for reading. Books finished and pages; a **count of finishes for each
+  never a second counter — over every book inside the link, owned or not, as the app's own page counts (the item
+  page's rule is unchanged: a Not owned item's own page still claims no read). Books finished and pages; a **count of finishes for each
   month**, the one thing a share page says about when anything was read (never a day, never a title against a month);
   authors; the link's items' tags; average and highest rated; longest and shortest as a page count; plays and the most
   played. Never a member's own figure or a name (but a goal's, below), never the fastest read or the undated count. Only

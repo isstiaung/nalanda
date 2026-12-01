@@ -557,8 +557,8 @@ portable, and makes share routes trivially public. CF Access remains available l
   admin-only on **Shared links**, off for every instance. On, `/share/:token/year/:year` is the
   household's year counted over the items inside that link alone, by the app's own statements with the
   link's filter added: books and pages, a count of finishes for each month — the one thing a share page
-  says about when anything was read — authors, tags, ratings, the longest and shortest book, plays.
-  Never a member's own figure, a day, or the fastest read; only years with something inside the link
+  says about when anything was read — authors, tags, ratings, the longest and shortest book, plays;
+  a book counts owned or not, as in the app. Never a member's own figure, a day, or the fastest read; only years with something inside the link
   exist. Off, the routes 404 as an unknown path. Not on a gift list.
 - **A link's Ratings and reviews page and feeds are a switch of their own** (§16 #113):
   `site_settings.reviews_on_shares`, admin-only on **Shared links**, off for every instance, new or
@@ -569,7 +569,8 @@ portable, and makes share routes trivially public. CF Access remains available l
   on a gift list.
 - **A link's Reading now page is a switch of its own** (§16 #114): `site_settings.now_on_shares`,
   admin-only on **Shared links**, off for every instance. On, `/share/:token/now` lists the link's
-  owned books with a read still open — a page only while progress is on, a reader's display name only
+  books with a read still open, owned or not — a page only while progress is on and only for an owned
+  book, a reader's display name only
   while names are, never a start date — and up to twelve of its games and records in the order last
   played, titles only. Off, the route 404s as an unknown path. No feed; not on a gift list.
 - **Reading progress is opt-in, household-wide** (`site_settings.progress_on_shares`, off by
@@ -972,8 +973,8 @@ is a section of this document and "#N" another decision.
 | 107 | 2026-12-02 | ["What should we spin tonight?" (`/spin`) is the game picker's twin for records: format, tag, decade and "not played lately" — each from what the catalogue already holds — filter the records that are here, in SQL, in random order, with "Pick one for us" and "Not this one"; it shares `/play`'s list and pick, costs one D1 call, adds no column, and stays in the app](docs/decisions/107-what-should-we-spin-tonight.md) |
 | 108 | 2026-12-02 | [A board game's play may say who played and who won: `play_players`, one row a seat — a member, or a guest's name typed by hand — with `won` on as many as won; optional at logging and editable after by anyone in the household; a game's page tallies each person's plays and wins; a member removed leaves an unnamed seat; the export's `plays` cell carries them after a `|`, the trash snapshot nests them; private — `playCount` stays all that is published](docs/decisions/108-players-and-winners-on-a-play.md) |
 | 113 | 2026-12-02 | [A share link may have a Ratings and reviews page and Atom/RSS feeds: `reviews_on_shares`, an admin's switch, off for every instance new or upgraded; one entry per member's rating or review of an item inside the link, the item through the whitelist, dated by the day it was written — never a time, never a read's date — and signed with a display name only while names are on; off, the routes 404 as an unknown path and every other byte is unchanged; never on a gift list](docs/decisions/113-share-reviews-feed.md) |
-| 114 | 2026-12-02 | [A share link may have a Reading now page: `now_on_shares`, an admin's switch, off for every instance new or upgraded; the link's owned books with a read still open — one line a book, or a reader by display name while names are on; a page only while progress is on; never a start date — and up to twelve of its games and records in the order last played, titles only, no date, count or player; off, the route 404s as an unknown path and every other byte is unchanged; no feed, never on a gift list](docs/decisions/114-share-reading-now.md) |
-| 115 | 2026-12-02 | [A share link may have Year in review pages: `year_on_shares`, off for every instance; the household's year counted over the link's items alone by the app's own statements with the link's filter added — books, pages, finishes by month (the one thing a share page says about when), authors, tags, ratings, longest and shortest, plays; owned books only; no per-member figure, no fastest read; only years with data exist — and, by `goals_on_shares` with names on, each goal of a member with a display name, counted as the app counts, the one figure not scoped to the link; never on a gift list](docs/decisions/115-share-year-in-review.md) |
+| 114 | 2026-12-02 | [A share link may have a Reading now page: `now_on_shares`, an admin's switch, off for every instance new or upgraded; the link's books with a read still open, owned or not — one line a book, or a reader by display name while names are on; a page only while progress is on and only for an owned book; never a start date — and up to twelve of its games and records in the order last played, titles only, no date, count or player; off, the route 404s as an unknown path and every other byte is unchanged; no feed, never on a gift list](docs/decisions/114-share-reading-now.md) |
+| 115 | 2026-12-02 | [A share link may have Year in review pages: `year_on_shares`, off for every instance; the household's year counted over the link's items alone by the app's own statements with the link's filter added — books, pages, finishes by month (the one thing a share page says about when), authors, tags, ratings, longest and shortest, plays; books owned or not, as the app counts; no per-member figure, no fastest read; only years with data exist — and, by `goals_on_shares` with names on, each goal of a member with a display name, counted as the app counts, the one figure not scoped to the link; never on a gift list](docs/decisions/115-share-year-in-review.md) |
 
 ## 17. Appendix: why SSR + htmx and not Next.js / Vite + React
 

@@ -118,7 +118,10 @@ its routes 404; with it on, each page carries what its switch is for and nothing
   an unknown path under the token does, the listing has no link to it, and every other byte is what it was. On, it
   says what no share page said before — **that a book is being read now** — for the books inside that link
   (`shareNow()`, filtered by the link's `shareFilters()`) with a read still open: the read's own status, never
-  `items.status`, and only books the household owns, since a Not owned item never claims a read. One line a book
+  `items.status` — owned or not (the owner's decision of 2026-12-02: e-books are catalogued Not owned, and are
+  read all the same): a book the household doesn't own is listed when it is inside the link, with the Not owned
+  badge a listing gives it, but **never with a page** — its own share page shows no progress, `toPublicItem()` is
+  unchanged, and this page follows it. What is inside the link is the link's filters' to say. One line a book
   and **nobody named** while `names_on_shares` is off (no reader is read); a line per reader, by display name or
   "A member", while it is on — never a username. A page and percent only while `progress_on_shares` is on as well:
   the item's latest page with names off — what its own share page shows — each reader's own with names on. The
@@ -134,7 +137,9 @@ its routes 404; with it on, each page carries what its switch is for and nothing
   **over the items inside that link alone**: `shareYear()` runs the statements the app's own Year in review runs
   (`yearStatements()`) with the link's filter added to each — `itemIdsSql()`, which is `itemFilterWhere()` with the
   link's `shareFilters()` — so no figure can count, and no list can name, an item the link doesn't already expose;
-  and reading counts **owned books only**, since a Not owned item never claims a read. It shows books finished and
+  and reading counts every book inside the link, **owned or not**, exactly as the app's own page counts (the
+  owner's decision of 2026-12-02; a link captured as owned-only still counts only owned books, and a Not owned
+  item's own share page still claims no read — `toPublicItem()` is unchanged). It shows books finished and
   pages read, most-read authors, the most-used tags of the link's own items (as text — their share pages show
   them), the average rating and the highest rated, the longest and shortest book as a page count each, and records
   spun and games played with the most played. Its chart is **how many books were finished in each month** — the

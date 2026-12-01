@@ -245,8 +245,9 @@ shares.get('/shares', async (c) => {
             played, most recent first: titles only, never a date or who played. A book shows how far along it is only
             while reading progress is on above. With names on above, each reader has a line of their own, by display name
             or “A member”; with names off there is one line per book and nobody is named. Never when a book was started
-            or how long it has taken, never a login username, never a book the household doesn't own. Gift lists get no
-            such page. Turning it off removes the page; a copy someone already loaded can take up to an hour to catch up.
+            or how long it has taken, never a login username. A book the household doesn't own is listed too when it is
+            inside the link, marked “Not owned” and without how far along it is: its own share page shows no progress, and
+            this page follows it. Gift lists get no such page. Turning it off removes the page; a copy someone already loaded can take up to an hour to catch up.
           </p>
           <button type="submit">Save</button>
         </form>
@@ -267,7 +268,7 @@ shares.get('/shares', async (c) => {
             <strong>how many books were finished in each month</strong>: that is what this switch publishes that nothing
             else does. Never a day, and never which book in which month — though a book named as highest rated, longest or
             shortest was finished in that year. The household's figures only: nobody is named and no figure is one
-            member's. Books the household doesn't own are left out. A pasted link previews as “Our 2026 in books — 42
+            member's. Books the household doesn't own are counted too when they are inside the link. A pasted link previews as “Our 2026 in books — 42
             finished”. Gift lists get no such page. Turning it off removes the pages; a copy someone already loaded can
             take up to an hour to catch up.
           </p>

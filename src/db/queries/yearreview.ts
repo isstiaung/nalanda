@@ -331,15 +331,16 @@ export async function yearInReview(d1: D1Database, userId: number, year: number)
 
 /**
  * A share link's items as a YearWithin: the items its own filters select (itemIdsSql() — itemFilterWhere(), as its
- * listing), and for reading only those the household owns — a Not owned item never claims a read (§16 #13), so a
- * finish of one counts in no figure and names no title. Plays count whatever the holding, as an item's own share
- * page counts them.
+ * listing) — owned or not, for reading as for plays, exactly as the app's own page counts (the owner's decision of
+ * 2026-12-02: a book read and not owned is still a book read). What is inside the link is the link's filters' to say:
+ * one captured as owned-only counts only owned books. A Not owned item's own share page still claims no read (§16
+ * #13) — that is toPublicItem()'s rule, and it is unchanged.
  */
 const withinLink =
   (d1: D1Database, libraryId: number | null, f: ItemFilters): YearWithin =>
-  (first, counting) => {
+  (first) => {
     const ids = itemIdsSql(d1, libraryId, f, first);
-    return { sql: `${counting === 'reads' ? ' AND i.copies > 0' : ''} AND i.id IN (${ids.sql})`, binds: ids.binds };
+    return { sql: ` AND i.id IN (${ids.sql})`, binds: ids.binds };
   };
 
 /** A member's goal as a share page may show it: the display name, the target, and the count the app shows them. */
@@ -350,7 +351,7 @@ export const SHARE_GOALS_LIMIT = 50;
 
 export type ShareYear = {
   year: number;
-  /** the household's reading, over the link's owned books alone */
+  /** the household's reading, over the link's books alone — owned or not */
   stats: YearStats;
   plays: { vinyl: PlayStats; boardgame: PlayStats };
   /** the years with a finish or a play inside the link, newest first */

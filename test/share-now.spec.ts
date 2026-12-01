@@ -156,12 +156,15 @@ describe('with the switch on', () => {
     expect(page.status).toBe(200);
     expect(page.robots).toBe('noindex');
     expect(page.body).toContain('<meta name="robots" content="noindex"/>');
-    // one book is being read, by two people: one line, and the count says books
-    expect(page.body).toContain('Reading now · 1 book');
-    // the lists, in order: the book; then the record played yesterday, the game last week, the record long ago
-    expect(lines(page.body)).toEqual(['Read by both', 'Record played yesterday', 'Game played last week', 'Record played long ago']);
-    // a finished book isn't being read; a book the household doesn't own never claims a read; a game never played wasn't
-    expect(page.body).not.toMatch(/Finished long ago|A library book being read|Game never played|another shelf/);
+    // two books are being read — one by two people, one the household doesn't own: a line each, and the count says books
+    expect(page.body).toContain('Reading now · 2 books');
+    // the lists, in order: the books by title; then the record played yesterday, the game last week, the record long ago
+    expect(lines(page.body)).toEqual(['A library book being read', 'Read by both', 'Record played yesterday', 'Game played last week', 'Record played long ago']);
+    // a book read and not owned is listed as the app lists it, with the badge a listing gives it — and only it
+    expect(page.body).toMatch(/A library book being read<\/a><small class="muted">A\. Writer<\/small><span class="pill[^"]*">Not owned<\/span>/);
+    expect(page.body.match(/Not owned/g)).toHaveLength(1);
+    // a finished book isn't being read; a game never played wasn't played
+    expect(page.body).not.toMatch(/Finished long ago|Game never played|another shelf/);
     // nobody, no page, no bar — and no date of any kind: not a start, not a page's, not a play's; no count of plays either
     expect(page.body).not.toMatch(/Asha of the Hill|A member|class="reviewer"|ashalogin|ravilogin|PRIVATE-/);
     expect(page.body).not.toMatch(/p\. \d|progress-track|\d%/);
@@ -183,7 +186,13 @@ describe('with the switch on', () => {
     expect(page).not.toContain('p. 120'); // the latest page anyone recorded, as the item's page says — not each reader's
     const item = (await get(`/share/${h.token}/items/${h.items.both.id}`)).body;
     expect(item).toContain('p. 45');
-    expect(page).not.toMatch(/Asha of the Hill|A member|p\. 77|A library book/);
+    // the book the household doesn't own is listed, and shows no page: its own share page shows none, and that rule wins
+    expect(lines(page)).toContain('A library book being read');
+    expect(page).not.toMatch(/Asha of the Hill|A member|p\. 77|39%/);
+    expect(page.match(/progress-track/g)).toHaveLength(1);
+    const notOwned = (await get(`/share/${h.token}/items/${h.items.library.id}`)).body;
+    expect(notOwned).toContain('Not owned');
+    expect(notOwned).not.toMatch(/p\. 77|progress-track|Read<\/dt>/); // the item page's rule is untouched: no read claimed there
     for (const d of DATES) expect(page, d).not.toContain(d);
   });
 
@@ -192,8 +201,8 @@ describe('with the switch on', () => {
     await on({ namesOnShares: true });
     const named = (await get(`/share/${h.token}/now`)).body;
     expect(lines(named).filter((t) => t === 'Read by both')).toHaveLength(2);
-    expect(named).toContain('Reading now · 1 book'); // two readers, one book
-    expect(named.match(/<span class="reviewer">Asha of the Hill<\/span>/g)).toHaveLength(1);
+    expect(named).toContain('Reading now · 2 books'); // three reads, two books
+    expect(named.match(/<span class="reviewer">Asha of the Hill<\/span>/g)).toHaveLength(2); // hers of both books
     expect(named.match(/<span class="reviewer">A member<\/span>/g)).toHaveLength(1);
     expect(named).not.toMatch(/ashalogin|ravilogin|p\. \d|progress-track/); // names on, progress off: no page
     // the played list names nobody even so
@@ -204,6 +213,7 @@ describe('with the switch on', () => {
     const both = (await get(`/share/${h.token}/now`)).body.replace(/\s+/g, ' ');
     expect(both).toMatch(/Asha of the Hill<\/span><span><span class="mono">p\. 120<\/span> of <span class="mono">300<\/span> · <span class="mono">40%<\/span>/);
     expect(both).toMatch(/A member<\/span><span><span class="mono">p\. 45<\/span>/);
+    expect(both).not.toContain('p. 77'); // her read of the book not owned: named, and no page
     for (const d of DATES) expect(both, d).not.toContain(d);
   });
 
@@ -214,14 +224,28 @@ describe('with the switch on', () => {
     await env.DB.prepare('UPDATE items SET library_id = (SELECT id FROM libraries WHERE name = ?2) WHERE id = ?1').bind(h.items.record.id, 'Elsewhere').run();
     clearSharePageCache();
     const page = (await get(`/share/${h.token}/now`)).body;
-    expect(lines(page)).toEqual(['Read by both', 'Game played last week', 'Record played long ago']);
+    expect(lines(page)).toEqual(['A library book being read', 'Read by both', 'Game played last week', 'Record played long ago']);
     expect(page).not.toContain('A member');
     await deleteRead(env.DB, h.items.both.id, await openReadOf(h.items.both.id, h.asha), actor(h.asha));
+    await deleteRead(env.DB, h.items.library.id, await openReadOf(h.items.library.id, h.asha), actor(h.asha));
     clearSharePageCache();
     const none = await get(`/share/${h.token}/now`);
     expect(none.status).toBe(200);
     expect(none.body).toContain('Nothing is being read right now.');
     expect(none.body).toContain('Reading now · 0 books');
+  });
+
+  it('the link’s own filters still decide what is inside it: one captured as owned-only lists no book the household doesn’t own', async () => {
+    const h = await household();
+    const owned = newShareToken();
+    const unowned = newShareToken();
+    await createShare(env.DB, { token: owned, name: 'On the shelves', libraryId: h.shelf.id, owned: true });
+    await createShare(env.DB, { token: unowned, name: 'Read elsewhere', libraryId: h.shelf.id, owned: false });
+    await on({ namesOnShares: true, progressOnShares: true });
+    expect(lines((await get(`/share/${owned}/now`)).body).filter((t) => !/played/.test(t ?? ''))).toEqual(['Read by both', 'Read by both']);
+    const elsewhere = (await get(`/share/${unowned}/now`)).body;
+    expect(lines(elsewhere)).toEqual(['A library book being read']);
+    expect(elsewhere).not.toMatch(/p\. \d|progress-track/);
   });
 
   it('a link that holds only books has no played list, and the played list stops at twelve', async () => {

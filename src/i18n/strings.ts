@@ -662,7 +662,7 @@ export const en = {
   'share.year_preview_other': 'Our {year} in books — {count} finished',
   'share.year_preview_plays': 'Our {year} in records and games',
   'share.year_pick': 'Years',
-  'share.year_scope': 'Counted over the items on this link only. A book counts in the year it was finished, a re-read too; books not owned are left out.',
+  'share.year_scope': 'Counted over the items on this link only. A book counts in the year it was finished, a re-read too.',
   'share.year_books_pages': 'Books and pages',
   'share.year_books_label_one': 'Book finished',
   'share.year_books_label_other': 'Books finished',
