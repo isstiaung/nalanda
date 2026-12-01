@@ -8,7 +8,7 @@ import type { LinkDraft } from '../../lib/links';
 import type { LoanDraft } from '../../lib/loans';
 import type { CellPlay, PersonPlay } from '../../lib/plays';
 import { stampReviews, type PersonReview, type ReviewDraft } from '../../lib/reviews';
-import type { SeriesDraft } from '../../lib/series';
+import { MAX_TITLE_PARSED, type SeriesDraft } from '../../lib/series';
 import * as s from '../schema';
 import type { CustomField, NewItem, Series } from '../schema';
 import { db } from './core';
@@ -281,6 +281,9 @@ export async function importItems(d1: D1Database, rows: ImportRow[], extra: D1Pr
  */
 const normTitle = (t: string) =>
   t
+    // no real title is this long, and the bracket pattern below reads to the end from every "(" that nothing closes:
+    // a stored title of twenty thousand of them cost every import, Kindle file and "Add all" after it its CPU
+    .slice(0, MAX_TITLE_PARSED)
     .toLowerCase()
     .replace(/\(.*?\)/g, ' ')
     .split(':')[0]!

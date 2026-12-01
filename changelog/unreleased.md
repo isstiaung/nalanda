@@ -45,6 +45,41 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Fixed
 
+- **A shelf's name now takes up to 100 characters.** It had no limit, and every page lists the shelves: a name of a
+  million characters, which any member could save, made each page megabytes and many times the work a request is
+  allowed, for everyone — the shelf's own page, with its Rename, included. Shelves already named keep their names.
+- **A long run of spaces in an item's creators slowed pages for everyone.** The creators field takes any length, and
+  the trim that splits it into people took time with the square of a run of spaces: one item saved with forty
+  thousand of them between two letters added seconds of work to the creators index, that item's page and every
+  import's title matching, where a request is allowed 10 ms, until someone edited it. The trim now takes time in
+  proportion to the length.
+- The same slowness, one request at a time: a quote, a quote's note or a Kindle highlight with a long run of spaces
+  that no line break ends took seconds to tidy, before it was cut to its length. Tidying now takes time in proportion
+  to the length.
+- And a purchase price typed with tens of thousands of zeros after the point and a digit after them took over a
+  second to refuse. It is refused at once.
+- A title of thousands of opening brackets, or of spaces, cost every later import, Kindle file, "Add all" and cover
+  backfill that matched titles against it seconds too. Matching and a provider's query now read a title's first 500
+  characters, as the series parser already did; no real title is longer.
+- A LibraryThing file whose Publication cell held a long run of spaces took seconds a row to import. The publisher is
+  now cut at the first bracket without a pattern.
+- A provider's description made of thousands of `<`, `[` or `](` that nothing closed — Open Library's text is edited
+  by the public — took seconds to clean, in the lookup or cover-backfill pass that met it. Cleaning now takes time in
+  proportion to the length. One reading changes: of two `<` in a row before a `>`, only the second starts the tag.
+- The test that keeps typed and received names out of inline event handlers knew ten events, read a line at a time,
+  and looked at `src/` alone: `onerror`, camelCase `onClick`, a handler spread in from an object or split over two
+  lines, htmx's `hx-vals`, `hx-headers` and `hx-trigger` filters, `srcdoc`, and anything a browser script wrote with
+  `innerHTML` all passed. It now refuses every `on…` attribute but names it is told are not handlers, those htmx
+  attributes, and unescaped markup beyond the five places that have it. No page was affected.
+- A JSON body that wasn't an object (`null`, a number), or an import row with a cell that wasn't text, ended the
+  CSV import, the Kindle import, "Add all" and the cover backfill in a 500. They now answer 400, or skip the row and
+  count it.
+- The test that keeps migrations additive (ARCH.md §16 #102) listed what a migration may not open with, and let
+  through an upsert's `DO UPDATE`, `WITH … DELETE`, `DROP TABLE [name]`, `ALTER TABLE … DROP` without `COLUMN`, a
+  full-text `'delete-all'`, a trigger fired by its own migration, and any new file numbered under 0063. It now lists
+  what a migration may be, and knows the 63 older migrations by name. No migration was affected. SECURITY.md now says
+  what syncing a fork trusts.
+
 - A test of bulk moves used a fixed date that aged out of a connection view's 90-day window on 2026-11-30 and has
   failed since; it now counts back from today. CI now also runs every Monday on `main`, and by hand, so a test that
   fails with the calendar is seen that week.

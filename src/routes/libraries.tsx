@@ -252,10 +252,19 @@ const ViewsBar: FC<{ libraryId: number; views: SavedView[]; active: SavedView | 
 
 const libraries = new Hono<AppEnv>();
 
+/**
+ * The longest name a shelf takes. Every signed-in page lists the shelves in its sidebar, and most again in a select:
+ * a name of a million characters, which any member could save, made each page megabytes and many times a request's
+ * CPU for everyone, the page that renames it included.
+ */
+export const MAX_SHELF_NAME = 100;
+const SHELF_NAME_TOO_LONG = `A shelf’s name takes up to ${MAX_SHELF_NAME} characters.`;
+
 libraries.post('/libraries', async (c) => {
   const body = await c.req.parseBody();
   const name = String(body['name'] ?? '').trim();
   if (!name) return c.redirect('/');
+  if (name.length > MAX_SHELF_NAME) return c.text(SHELF_NAME_TOO_LONG, 400);
   const lib = await createLibrary(c.env.DB, name);
   return c.redirect(`/libraries/${lib.id}`);
 });
@@ -541,7 +550,7 @@ libraries.get('/libraries/:id', async (c) => {
       <details>
         <summary>{t('shelf.settings')}</summary>
         <form method="post" action={`/libraries/${id}`} class="inline-form">
-          <input name="name" value={lib.name} aria-label={t('shelf.name')} required />
+          <input name="name" value={lib.name} aria-label={t('shelf.name')} maxlength={MAX_SHELF_NAME} required />
           <button type="submit">{t('shelf.rename')}</button>
         </form>
         {user.role === 'admin' ? (
@@ -663,6 +672,7 @@ libraries.post('/libraries/:id', async (c) => {
   const id = Number(c.req.param('id'));
   const body = await c.req.parseBody();
   const name = String(body['name'] ?? '').trim();
+  if (name.length > MAX_SHELF_NAME) return c.text(SHELF_NAME_TOO_LONG, 400);
   if (name) await renameLibrary(c.env.DB, id, name);
   return c.redirect(`/libraries/${id}`);
 });

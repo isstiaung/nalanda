@@ -357,6 +357,7 @@ add.post('/api/scans/add', async (c) => {
   } catch {
     return c.json({ error: 'Invalid JSON body.' }, 400);
   }
+  if (body === null || typeof body !== 'object') return c.json({ error: 'Invalid JSON body.' }, 400);
   if (body.scanOwner !== (await scanQueueOwner(c.env.SESSION_SECRET ?? '', c.get('user')))) {
     return c.json({ error: 'Those scans were held for whoever was signed in before. Nothing was added — reload Add items.' }, 409);
   }
