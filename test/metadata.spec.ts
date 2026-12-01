@@ -124,6 +124,17 @@ describe('provider query cleaning (cover backfill pass 2)', () => {
     expect(searchableTitle('Lectures from Colombo to Almora (Hard bound)')).toBe('Lectures from Colombo to Almora');
   });
 
+  // The bracket pattern starts over at every space and every opening bracket, and a title has no length of its own:
+  // twenty thousand of either took a second of each backfill pass that reached the item. At this length the unbounded
+  // pattern took many seconds here; bounded, it takes under a millisecond.
+  it('reads a title only as far as any real one goes', () => {
+    const started = Date.now();
+    expect(searchableTitle('('.repeat(40_000))).toBe('('.repeat(500)); // MAX_TITLE_PARSED of them, nothing closing any
+    expect(searchableTitle(`Neuromancer${' '.repeat(40_000)}(Sprawl, #1)`)).toBe('Neuromancer');
+    expect(searchableTitle(`Neuromancer (Sprawl, #1)${'['.repeat(40_000)}`)).toMatch(/^Neuromancer \[{1,500}$/);
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
   it('searches the main title, not the subtitle', () => {
     expect(searchableTitle('Disciplined Entrepreneurship: 24 Steps to a Successful Startup')).toBe(
       'Disciplined Entrepreneurship',

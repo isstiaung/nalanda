@@ -1,5 +1,5 @@
 import type { MediaType } from '../db/schema';
-import type { SeriesDraft } from '../lib/series';
+import { MAX_TITLE_PARSED, type SeriesDraft } from '../lib/series';
 
 /** A normalized lookup result, ready to prefill the add-item confirm form. */
 export type Candidate = {
@@ -72,6 +72,8 @@ export function titlesMatch(a: string, b: string): boolean {
  */
 export function searchableTitle(title: string): string {
   const cleaned = title
+    // as much of it as any real title has: the pattern below starts over at every space and every opening bracket
+    .slice(0, MAX_TITLE_PARSED)
     .replace(/\s*[([{][^)\]}]*[)\]}]\s*/g, ' ')
     .split(':')[0]!
     .replace(/&/g, ' and ')
