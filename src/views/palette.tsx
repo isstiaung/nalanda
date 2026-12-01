@@ -20,8 +20,14 @@ export const PALETTE_MAX_QUERY = 100;
 /** Under this many characters only the app's pages are matched: one letter would rank most of the catalogue. */
 export const PALETTE_MIN_QUERY = 2;
 
-/** What was typed as the palette reads it: trimmed and cut — the same on the page (palette.js compares it) and here. */
-export const paletteQuery = (raw: string | undefined): string => (raw ?? '').trim().slice(0, PALETTE_MAX_QUERY);
+/**
+ * What was typed as the palette reads it: trimmed and cut — the same on the page (palette.js compares it) and here.
+ * Cut by characters, never through one: half an emoji is a lone surrogate, which encodeURIComponent refuses (the
+ * search link below, and the route's redirect), and one that arrives alone is dropped for the same reason. The
+ * field's maxlength counts UTF-16 units, so what it lets through is at most this many characters and is never cut.
+ */
+export const paletteQuery = (raw: string | undefined): string =>
+  [...(raw ?? '').replace(/\p{Surrogate}/gu, '').trim()].slice(0, PALETTE_MAX_QUERY).join('');
 
 /** The pages whose name holds what was typed, in the sidebar's order — all of them for nothing typed. */
 export function matchPages(pages: PalettePage[], q: string, locale: string): PalettePage[] {

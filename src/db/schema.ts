@@ -428,8 +428,9 @@ export type DeviceSession = typeof sessions.$inferSelect;
  * Signing in a device from another one (ARCH.md §16 #99), either way round, for a few minutes:
  * - `code`: a signed-in device shows a short code (and its QR); the new device enters it. The row names the account
  *   from the start, bound to its key and generation as a session is (#56, #70).
- * - `scan`: the new device shows a QR and two digits; a signed-in phone scans it, sees which device is asking, picks
- *   the same two digits and approves — only then does the row name an account. The new device, which holds the
+ * - `scan`: the new device shows a QR and two digits; a signed-in phone scans it, sees which device is asking — its
+ *   browser and system, roughly where it is, and when it asked (§16 #122) — ticks that it is theirs, types the same two
+ *   digits and approves — only then does the row name an account. The new device, which holds the
  *   poll secret in a cookie, claims its session.
  * Every secret is kept only as a SHA-256; a row is used once, by the batch that starts the new device's session.
  */
@@ -444,6 +445,10 @@ export const devicePairings = sqliteTable('device_pairings', {
   approveHash: text('approve_hash').unique(), // `scan`: the secret in the QR the phone scans
   matchDigits: text('match_digits'), // `scan`: the two digits the new device shows and the phone must pick
   device: text('device').notNull().default(''), // `scan`: the asking device's name, as Account names devices (§16 #98)
+  // `scan`: roughly where the asking device was when it asked, from Cloudflare's lookup on that request (§16 #122) —
+  // "City, Region" and the country's two letters, either null when unknown. For the approve page alone; gone with the row.
+  place: text('place'),
+  country: text('country'),
   approvedAt: text('approved_at'),
   expiresAt: text('expires_at').notNull(),
   createdAt: text('created_at').notNull().default(now),
@@ -474,12 +479,19 @@ export const recoveryCodes = sqliteTable('recovery_codes', {
  * statement that also refuses it once the IP or the account has ten in ten minutes (`recordLoginAttempt()`), and
  * taken back when the password turns out right. `username` is as typed — the account guessed at — so guesses spread
  * over many addresses are still counted together, and one address's guesses lock out only the accounts they named.
+ * The same statement refuses once the whole table has `LOGIN_ATTEMPT_CEILING` rows in the window (§16 #121).
  */
-export const loginAttempts = sqliteTable('login_attempts', {
-  ip: text('ip').notNull(),
-  username: text('username').notNull().default(''),
-  attemptedAt: text('attempted_at').notNull().default(now),
-});
+export const loginAttempts = sqliteTable(
+  'login_attempts',
+  {
+    ip: text('ip').notNull(), // the address's key (`addressKey()`): an IPv4 address, or an IPv6 address's /64
+    username: text('username').notNull().default(''),
+    attemptedAt: text('attempted_at').notNull().default(now),
+  },
+  // the one index every statement on this table reads (§16 #121): the window's rows are a range of it, with what is
+  // counted in them — the address, the name — in the index itself, and the prune is the range before it
+  (t) => [index('idx_login_attempts_at').on(t.attemptedAt, t.ip, t.username)],
+);
 
 // ---------- connections between instances (docs/proposals/connections.md) ----------
 // Phase 1: identity, invites and connections. Inert unless FEDERATION_PRIVATE_KEY is set.
@@ -511,6 +523,21 @@ export const siteSettings = sqliteTable('site_settings', {
   // Members' reading goals — set, halfway, reached — reach connections as per-person entries (§16 #49). Takes effect
   // only while namesToConnections is on: a goal entry is always signed, never "A member".
   goalsToConnections: integer('goals_to_connections', { mode: 'boolean' }).notNull().default(false),
+  // A share link's Ratings and reviews page and its feeds (§16 #113): each member's rating and review of an item
+  // inside the link, dated by the day it was written — signed only while namesOnShares is on. Off for every instance,
+  // new or upgraded; off, the routes don't exist and every share page is byte for byte what it was.
+  reviewsOnShares: integer('reviews_on_shares', { mode: 'boolean' }).notNull().default(false),
+  // A share link's Reading now page (§16 #114): the books inside the link someone is reading at the moment — which
+  // no share page says otherwise — and its games and records in the order last played, no dates. Off for every
+  // instance, new or upgraded; progress on it only while progressOnShares is on, readers only while namesOnShares is.
+  nowOnShares: integer('now_on_shares', { mode: 'boolean' }).notNull().default(false),
+  // A share link's Year in review pages (§16 #115): the household's year counted over the link's items alone, with
+  // how many books were finished in each month — the one thing about when reading happened a share page says. Off
+  // for every instance, new or upgraded.
+  yearOnShares: integer('year_on_shares', { mode: 'boolean' }).notNull().default(false),
+  // Members' reading goals on those pages (§16 #115) — "Asha: 14 of 24", by display name only. Takes effect only
+  // while yearOnShares and namesOnShares are both on; never for a member without a display name. Off likewise.
+  goalsOnShares: integer('goals_on_shares', { mode: 'boolean' }).notNull().default(false),
   // The household's currency (§16 #61), an ISO 4217 code an admin sets: what purchase prices are entered in. NULL
   // until one is set — the item form then asks for it rather than guessing. Never leaves the app.
   currency: text('currency'),

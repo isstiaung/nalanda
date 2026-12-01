@@ -58,7 +58,9 @@ app.use('/covers/*', async (c, next) => {
   }
 });
 
-// nosniff, frame denial, HSTS — no CSP (we use inline onsubmit= confirms).
+// nosniff, frame denial, HSTS — no CSP yet: the layout's head carries three inline scripts (the display font's
+// <style>, the column default before paint, the data-confirm listener) and the import forms a constant
+// submit handlers that only return false. Confirms themselves are data-confirm attributes, never inline handlers.
 // Referrer policy must NOT be no-referrer: browsers apply referrer policy to the
 // Origin header too, sending `Origin: null` on same-origin form posts — which
 // would make our own CSRF check reject every login.
@@ -83,12 +85,18 @@ app.use(async (c, next) => {
     }
   }
   await next();
-  // Writes invalidate, coarsely: any successful mutation clears this isolate's
-  // share-page cache so edits/rotations go public here immediately. Other
-  // isolates converge within the cache TTL (ARCH.md §16 #19). Only the methods
-  // that can write: an anonymous HEAD or OPTIONS changes nothing, and used to
-  // empty the cache all the same.
-  if (mutation && c.res.status < 400) clearSharePageCache();
+  // Writes invalidate, coarsely: any successful mutation by a signed-in session clears this isolate's share-page
+  // cache so edits/rotations go public here immediately. Other isolates converge within the cache TTL (ARCH.md §16
+  // #19). Only the methods that can write: an anonymous HEAD or OPTIONS changes nothing, and used to empty the cache
+  // all the same. And only a session's: `user` is set by the session middleware alone for these methods (the API's
+  // tokens are GET-only), so nobody without a cookie can empty the cache — a bare POST /auth/logout or a failed login
+  // used to, as often as it was sent, turning every share view into a fresh render against D1. No public POST needs
+  // the clear, because none changes what a share page shows: login, logout, /pair and /pair/scan write sessions and
+  // throttle rows; /join and /recover set a password; /setup makes the first admin and empty shelves, before any
+  // share can exist; the federation inbox, /federation/connect and /federation/feed/check write connections' own
+  // tables (requests, comments, recommendations, a loan's return), none of which a share page reads. A public POST
+  // that ever does write an item, a review, a want, a share or a setting must clear here too.
+  if (mutation && c.res.status < 400 && c.get('user')) clearSharePageCache();
 });
 
 // ---- public: setup/login/logout, share links, cover images, the household's display fonts ----
@@ -192,7 +200,7 @@ function mustChangeMayReach(method: string, path: string): boolean {
 app.route('/', dashboardRoutes);
 app.route('/', goalRoutes);
 app.route('/', nowRoutes); // what's being read and played, in the app only (§16 #104)
-app.route('/', yearReviewRoutes); // in the app only: never on share pages or to connections (§16 #59)
+app.route('/', yearReviewRoutes); // the app's own: a share link's is routes/share.tsx's, by its switch (§16 #59, #115)
 app.route('/', playRoutes);
 app.route('/', spinRoutes); // the records' twin of it (§16 #107)
 app.route('/', libraryRoutes);

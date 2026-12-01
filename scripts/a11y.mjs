@@ -474,6 +474,11 @@ async function furnish(admin, member) {
   // names and progress on share pages, so their fullest form is audited; a tag share and a board-game share too
   await post(admin, '/shares/settings', { setting: 'progress', progressOnShares: 'on' });
   await post(admin, '/shares/settings', { setting: 'names', namesOnShares: 'on' });
+  // and each page a share link has only by its own switch (§16 #113), so it exists to be audited
+  await post(admin, '/shares/settings', { setting: 'reviews', reviewsOnShares: 'on' });
+  await post(admin, '/shares/settings', { setting: 'now', nowOnShares: 'on' });
+  await post(admin, '/shares/settings', { setting: 'year', yearOnShares: 'on' });
+  await post(admin, '/shares/settings', { setting: 'goals', goalsOnShares: 'on' });
   await post(admin, '/shares', { libraryId: String(shelves.books), name: 'Everything on the book shelf', sort: 'title' });
   await post(admin, '/shares', { libraryId: String(shelves.games), name: 'Our games', sort: 'title' });
   await post(admin, '/shares', { tag: 'favourites', name: 'Favourites' });
@@ -533,7 +538,7 @@ async function furnish(admin, member) {
   await post(admin, `/items/${reading}/quotes`, { text: 'A line worth keeping, for the audit.', page: 'p. 12', note: 'And a note on it.', shared: '1' });
   // one item deleted, so the trash has a row to show (§16 #74)
   await post(admin, '/items', { title: 'Doomed Volume', libraryId: String(shelves.books), mediaType: 'book', creators: 'Nobody Much' });
-  // A stocktake's report with a row in every group (§16 #112), from books of its own, all on
+  // A stocktake's report with a row in every group (§16 #112). Its own four books, apart from the seed's, all on
   // the books shelf: at one location, one to be scanned (Here), one never scanned (Missing) and one with nothing to
   // scan (Can't be scanned); at another, one scanned all the same (Elsewhere).
   const bay = { libraryId: String(shelves.books), mediaType: 'book', creators: 'A. Counter', location: 'Audit bay' };
@@ -634,6 +639,11 @@ function pageList(ids) {
     ['Not found (signed in)', '/no-such-page', 404],
   ];
   for (const [i, token] of ids.shares.entries()) list.push([`Share ${i + 1}${token === ids.giftToken ? ' (gift list)' : ''}: list`, `/share/${token}`]);
+  // the pages a shelf's link has by a switch of their own (§16 #113), on the first shelf link — a gift list has none
+  const shelfToken = ids.shares.find((token) => token !== ids.giftToken);
+  list.push(['Share: ratings and reviews', `/share/${shelfToken}/reviews`]);
+  list.push(['Share: reading now', `/share/${shelfToken}/now`]);
+  list.push(['Share: year in review', `/share/${shelfToken}/year`]); // the newest year the link has anything for, or its empty page
   list.push(['Share: not found', '/share/not-a-real-token', 404]);
   return list;
 }
@@ -1054,15 +1064,15 @@ async function interactions(context, ids, variant) {
       await focusKept(page, where('Overview → Read next → Another'));
     });
 
-    // "What should we spin tonight?" (§16 #107): the filter form swaps #play-results, and "Not this one" draws again
+    // "What should we spin tonight?" (§16 #107): the filter form swaps #play-results, and "Pick another" draws again
     // with focus kept on the button
-    await step('Spin tonight → Show records → Not this one', async () => {
+    await step('Spin tonight → Show records → Pick another', async () => {
       await open(page, '/spin');
       await htmxDone(page, '#play-results', () => page.locator('.play-filters button[name="pick"]').press('Enter'));
       await axe(page, where('Spin tonight → Pick one for us'), variant.name);
       await htmxDone(page, '#play-results', () => page.locator('#play-again').press('Enter'));
-      await axe(page, where('Spin tonight → Not this one'), variant.name);
-      await focusKept(page, where('Spin tonight → Not this one'));
+      await axe(page, where('Spin tonight → Pick another'), variant.name);
+      await focusKept(page, where('Spin tonight → Pick another'));
     });
 
     // A failed htmx request (§16 #65): Another answered 500 by the browser itself, so nothing on the server changes.
@@ -1567,6 +1577,13 @@ async function pairing(admin, variant) {
         await open(phone, asked.approve);
         await axe(phone, 'Pair: approve on the phone', variant.name);
         if (variant.scheme === 'light') await keyboard(phone, 'Pair: approve on the phone', variant.name);
+        // no tick (§16 #122): the browser holds the form back itself, so the box's `required` is taken off to see the
+        // server's refusal — the page again, the request still open, the alert tied to the box
+        await phone.getByLabel('This is my device, and I started this just now').evaluate((box) => box.removeAttribute('required'));
+        await phone.getByLabel('The number shown on that device').fill(asked.digits);
+        await Promise.all([phone.waitForResponse((r) => r.status() === 422), phone.getByRole('button', { name: 'Sign it in', exact: true }).click()]);
+        await reload(phone, 'Pair → no tick (phone)');
+        await phone.getByLabel('This is my device, and I started this just now').check();
         await phone.getByLabel('The number shown on that device').fill(String(((Number(asked.digits) - 10 + 1) % 90) + 10));
         await phone.getByRole('button', { name: 'Sign it in', exact: true }).click();
         await reload(phone, 'Pair → the wrong number (phone)');
@@ -1580,6 +1597,7 @@ async function pairing(admin, variant) {
       const again = await ask();
       await withVariant(admin, variant, async (phone) => {
         await open(phone, again.approve);
+        await phone.getByLabel('This is my device, and I started this just now').check();
         await phone.getByLabel('The number shown on that device').fill(again.digits);
         await phone.getByRole('button', { name: 'Sign it in', exact: true }).click();
         await reload(phone, 'Pair → approved (phone)');

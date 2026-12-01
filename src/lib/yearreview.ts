@@ -1,6 +1,7 @@
 // Year in review (ARCH.md §16 #59): a year of reading and playing, the signed-in member's beside the household's. In
-// the app only — never on share pages or to connections. The counting is SQL (yearInReview() in src/db/queries.ts, one
-// batch); this module is the shape of what comes back and the arithmetic around it.
+// the app — and, only while an admin has it switched on, the household's column over one share link's items (§16
+// #115); never to connections. The counting is SQL (yearInReview() and shareYear() in src/db/queries.ts, one batch
+// each); this module is the shape of what comes back and the arithmetic around it.
 
 /** One year's figures for one scope: the signed-in member's own reads and reviews, or everyone's. Books only. */
 export type YearStats = {

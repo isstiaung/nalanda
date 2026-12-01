@@ -9,7 +9,8 @@ import type { Item, NewItem } from '../src/db/schema';
 import type { Bindings } from '../src/env';
 import { budgeted } from '../src/federation/budget';
 import { newShareToken } from '../src/lib/share';
-import { describeSpinFilters, parseSpinFilters, spinFilterParams, type SpinFilters } from '../src/lib/spin';
+import { parseSpinFilters, spinFilterParams, type SpinFilters } from '../src/lib/spin';
+import { describeSpin } from '../src/routes/spin';
 import app from '../src/index';
 import { as, html, member, type Member } from './member-helpers';
 
@@ -108,6 +109,30 @@ describe('the filters', () => {
     expect(rested.find((x) => x.id === r.cd.id)?.lastPlayed).toBeNull();
   });
 
+  it('not played in the last month, at a month’s end: a play 29 days ago is in it, whatever the months’ lengths', async () => {
+    const asha = await member('asha', 'admin');
+    shelf = null;
+    // [the device's today, a play 29 days before it, the last day outside the month before it]
+    const days: Array<[string, string, string]> = [
+      ['2026-03-30', '2026-03-01', '2026-02-27'], // SQLite's '-1 months' made the cutoff 2 March
+      ['2026-03-31', '2026-03-02', '2026-02-27'], // … 3 March
+      ['2026-05-31', '2026-05-02', '2026-04-29'], // … 1 May
+      ['2028-02-29', '2028-01-31', '2028-01-28'], // a leap year's last day of February
+    ];
+    for (const [on, recent, before] of days) {
+      const lately = await record(asha, `Lately ${on}`);
+      const rested = await record(asha, `Rested ${on}`);
+      await logPlay(env.DB, lately.id, recent, asha.id);
+      await logPlay(env.DB, rested.id, before, asha.id);
+      const found = titles((await recordsForTonight(env.DB, f({ rest: 1 }), on, { limit: 60 })).records).filter((t) => t.endsWith(on));
+      expect(found, on).toEqual([`Rested ${on}`]);
+    }
+    // twelve months before 29 February is 28 February, not 1 March: a play on that day is inside the year
+    const year = await record(asha, 'A year ago to the day');
+    await logPlay(env.DB, year.id, '2027-02-28', asha.id);
+    expect(titles((await recordsForTonight(env.DB, f({ rest: 12 }), '2028-02-29', { limit: 60 })).records)).not.toContain(year.title);
+  });
+
   it('combined: every filter must fit', async () => {
     const { asha, r } = await household();
     await logPlay(env.DB, r.rumours.id, daysAgo(3), asha.id);
@@ -123,8 +148,8 @@ describe('the filters', () => {
     expect(parseSpinFilters({ decade: "1970' OR 1=1", rest: '-3' })).toEqual(ANY);
     const set = f({ format: 'lp', tag: 'hip hop & soul', decade: 1990, rest: 'never' });
     expect(parseSpinFilters(Object.fromEntries(spinFilterParams(set)))).toEqual(set);
-    expect(describeSpinFilters(set)).toBe('on LP, tagged hip hop & soul, from the 1990s, never played');
-    expect(describeSpinFilters(f({ rest: 12 }))).toBe('not played in the last year');
+    expect(describeSpin(set)).toBe('on LP, tagged hip hop & soul, from the 1990s, never played');
+    expect(describeSpin(f({ rest: 12 }))).toBe('not played in the last year');
   });
 
   it('a tag is bound, never spliced: one with quotes and wildcards matches only itself', async () => {
@@ -150,7 +175,7 @@ describe('the order and the pick', () => {
     expect(orders.size).toBeGreaterThan(1);
   });
 
-  it('"Not this one" never repeats the pick just shown while another fits — and does when it’s the only one', async () => {
+  it('"Pick another" never repeats the pick just shown while another fits — and does when it’s the only one', async () => {
     const { r } = await household();
     for (let i = 0; i < 12; i++) {
       const again = await recordsForTonight(env.DB, f({ decade: 1970 }), today, { limit: 60, pick: true, notId: r.low.id });
@@ -163,7 +188,7 @@ describe('the order and the pick', () => {
     expect(none).toEqual({ records: [], total: 0, choices: null });
   });
 
-  it('shows the pick with its facts, and a "Not this one" that keeps the filters and its id', async () => {
+  it('shows the pick with its facts, and a "Pick another" that keeps the filters and its id', async () => {
     const { asha, r } = await household();
     await logPlay(env.DB, r.single.id, daysAgo(40), asha.id);
     const page = await html(asha, '/spin?format=7in&rest=1&pick=1');
@@ -176,7 +201,7 @@ describe('the order and the pick', () => {
     expect(page).toContain('<input type="hidden" name="format" value="7in"/>');
     expect(page).toContain('<input type="hidden" name="rest" value="1"/>');
     expect(page).toContain(`<input type="hidden" name="not" value="${r.single.id}"/>`);
-    expect(page).toMatch(/<button type="submit" class="btn" id="play-again">Not this one<\/button>/);
+    expect(page).toMatch(/<button type="submit" class="btn" id="play-again">Pick another<\/button>/);
     expect(page).toContain('<a href="/spin?format=7in&amp;rest=1">See the record that fits</a>');
   });
 });

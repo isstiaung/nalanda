@@ -74,6 +74,33 @@ describe('the decluttering filters', () => {
     expect(items.map((i) => i.title)).toEqual(['Never played', 'Played long ago']);
     expect((await listItems(env.DB, lib.id, {}, undefined, undefined, { today: TODAY, unplayedMonths: 24 })).items.map((i) => i.title)).toEqual(['Never played']);
   });
+
+  it('count months and years back to a real day at a month’s end, on the device’s today', async () => {
+    const { lib, item } = await shelf();
+    const asha = await member('asha', 'admin');
+    // [today, a play 29 days before it, the last day outside the month before it]
+    const days: Array<[string, string, string]> = [
+      ['2026-03-30', '2026-03-01', '2026-02-27'],
+      ['2026-03-31', '2026-03-02', '2026-02-27'],
+      ['2026-05-31', '2026-05-02', '2026-04-29'],
+      ['2028-02-29', '2028-01-31', '2028-01-28'],
+    ];
+    for (const [on, recent, before] of days) {
+      const lately = await item({ title: `Lately ${on}`, mediaType: 'boardgame' });
+      const rested = await item({ title: `Rested ${on}`, mediaType: 'boardgame' });
+      await logPlay(env.DB, lately.id, recent, asha.id);
+      await logPlay(env.DB, rested.id, before, asha.id);
+      const { items } = await listItems(env.DB, lib.id, { sort: 'title' }, undefined, undefined, { today: on, unplayedMonths: 1 });
+      expect(items.map((i) => i.title).filter((t) => t.endsWith(on)), on).toEqual([`Rested ${on}`]);
+    }
+    // three years before 29 February 2028 is 28 February 2025: added the day after, a book is not yet three years here
+    const leap = await createLibrary(env.DB, 'Leap');
+    const then = await createItem(env.DB, { libraryId: leap.id, mediaType: 'book', details: '{}', title: 'Three years to the day' });
+    const dayAfter = await createItem(env.DB, { libraryId: leap.id, mediaType: 'book', details: '{}', title: 'A day short' });
+    await aged(then.id, '2025-02-28 12:00:00');
+    await aged(dayAfter.id, '2025-03-01 00:00:00'); // SQLite's date('2028-02-29', '-3 years') is 2025-03-01, which counted it
+    expect((await listItems(env.DB, leap.id, {}, undefined, undefined, { today: '2028-02-29', addedYearsAgo: 3 })).items.map((i) => i.title)).toEqual(['Three years to the day']);
+  });
 });
 
 describe('saved views', () => {

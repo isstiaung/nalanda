@@ -1,8 +1,9 @@
 // Plays, what to play tonight, and now reading & playing — part of src/db/queries.ts, which re-exports what the app uses (ARCH.md §13).
 import { count, desc, sql } from 'drizzle-orm';
 import { FEWEST_PLAYERS, WEIGHT_BANDS, type GameFilters } from '../../lib/games';
+import { monthsBefore } from '../../lib/dates';
 import type { SpinFilters } from '../../lib/spin';
-import { MAX_PLAYS_PER_ITEM, normalizePlayers, RECENT_PLAYS, type CellPlay, type CellPlayer, type PersonPlay, type PlayerDraft } from '../../lib/plays';
+import { guestKey, MAX_PLAYS_PER_ITEM, normalizePlayers, RECENT_PLAYS, type CellPlay, type CellPlayer, type PersonPlay, type PlayerDraft } from '../../lib/plays';
 import * as s from '../schema';
 import type { Item, MediaType } from '../schema';
 import { type Actor, actorBinds, allowed, db, PLAYABLE_SQL } from './core';
@@ -185,8 +186,9 @@ here AS (
 
 /**
  * The records that fit. ?1 a format code (one of src/lib/formats.ts's, never free text — it sits inside a LIKE), ?2 a
- * tag, ?3 a decade's first year, ?4 months without a play counted back from ?5 (the device's today), ?6 1 for never
- * played; NULL (0 for ?6) is any. A record with no format, or no year, fits only while that isn't asked about.
+ * tag, ?3 a decade's first year, ?4 the day no play has been logged since — so many months before the device's today,
+ * worked out here (monthsBefore), never by SQLite, whose month arithmetic runs past a short month's end — ?5 1 for
+ * never played; NULL (0 for ?5) is any. A record with no format, or no year, fits only while that isn't asked about.
  */
 const SPIN_CTE = `
 WITH ${SPIN_HERE},
@@ -195,8 +197,8 @@ c AS (
   WHERE (?1 IS NULL OR (',' || h.formats || ',') LIKE '%,' || ?1 || ',%')
     AND (?2 IS NULL OR h.id IN (SELECT it.item_id FROM item_tags it JOIN tags t ON t.id = it.tag_id WHERE t.name = ?2))
     AND (?3 IS NULL OR h.year BETWEEN ?3 AND ?3 + 9)
-    AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM plays p WHERE p.item_id = h.id AND p.played_on >= date(?5, '-' || ?4 || ' months')))
-    AND (?6 = 0 OR NOT EXISTS (SELECT 1 FROM plays p WHERE p.item_id = h.id))
+    AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM plays p WHERE p.item_id = h.id AND p.played_on >= ?4))
+    AND (?5 = 0 OR NOT EXISTS (SELECT 1 FROM plays p WHERE p.item_id = h.id))
 )`;
 
 const SPIN_COLUMNS = `id, title, creators, cover_key AS coverKey, media_type AS mediaType, formats, year,
@@ -206,14 +208,13 @@ const spinBinds = (f: SpinFilters, today: string) => [
   f.format,
   f.tag,
   f.decade,
-  typeof f.rest === 'number' ? f.rest : null,
-  today,
+  typeof f.rest === 'number' ? monthsBefore(today, f.rest) : null,
   f.rest === 'never' ? 1 : 0,
 ];
 
 /**
  * The records that fit tonight, in random order — at most `limit` of them, or with `pick` one alone, `notId` (the pick
- * just shown) sorted last so "Not this one" repeats it only when nothing else fits — and how many fit in all. With
+ * just shown) sorted last so "Pick another" repeats it only when nothing else fits — and how many fit in all. With
  * `choices`, what the form offers rides in the same batch, so the page's results are one D1 call either way.
  */
 export async function recordsForTonight(
@@ -226,7 +227,7 @@ export async function recordsForTonight(
     ? d1
         .prepare(
           `${SPIN_CTE}
-           SELECT ${SPIN_COLUMNS}, count(*) OVER () AS n FROM c r ORDER BY id = ?7, random() LIMIT 1`,
+           SELECT ${SPIN_COLUMNS}, count(*) OVER () AS n FROM c r ORDER BY id = ?6, random() LIMIT 1`,
         )
         .bind(...spinBinds(filters, today), opts.notId ?? 0)
     : d1
@@ -235,7 +236,7 @@ export async function recordsForTonight(
            SELECT ${SPIN_COLUMNS}, n FROM (
              SELECT c.*, row_number() OVER (ORDER BY random()) AS rn, count(*) OVER () AS n FROM c
            ) r
-           WHERE rn <= ?7
+           WHERE rn <= ?6
            ORDER BY rn`,
         )
         .bind(...spinBinds(filters, today), opts.limit);
@@ -295,6 +296,8 @@ export type PlayerTally = { userId: number | null; name: string | null; plays: n
 
 /** At most this many people in a game's tally — the household, and its regular guests. */
 export const PLAYER_TALLY_LIMIT = 30;
+/** Rows the tally reads before folding: a member, or a guest's name as written, each — the most-played first. */
+const PLAYER_TALLY_SPELLINGS = 500;
 
 const PLAYERS_OF_LISTED = `
   SELECT pp.play_id AS playId, pp.user_id AS userId, pp.name AS name, pp.won AS won FROM play_players pp
@@ -326,12 +329,13 @@ export async function playLog(
       ? [
           d1
             .prepare(
-              `SELECT pp.user_id AS userId, CASE WHEN pp.user_id IS NULL THEN min(pp.name) END AS name, count(*) AS plays, sum(pp.won) AS wins
+              // by name as written: the spellings of one guest are folded together below, as a play folds them
+              `SELECT pp.user_id AS userId, CASE WHEN pp.user_id IS NULL THEN pp.name END AS name, count(*) AS plays, sum(pp.won) AS wins
                FROM play_players pp JOIN plays p ON p.id = pp.play_id
                WHERE p.item_id = ?1
-               GROUP BY pp.user_id, CASE WHEN pp.user_id IS NULL THEN lower(pp.name) END
+               GROUP BY pp.user_id, CASE WHEN pp.user_id IS NULL THEN pp.name END
                ORDER BY plays DESC, wins DESC, pp.user_id IS NULL, pp.user_id, name
-               LIMIT ${PLAYER_TALLY_LIMIT}`,
+               LIMIT ${PLAYER_TALLY_SPELLINGS}`,
             )
             .bind(itemId),
         ]
@@ -347,8 +351,33 @@ export async function playLog(
   return {
     count,
     plays: results.map(({ id, playedOn, loggedBy }) => ({ id, playedOn, loggedBy, players: byPlay.get(id) ?? [] })),
-    tally: (people?.results ?? []) as PlayerTally[],
+    tally: foldTally((people?.results ?? []) as PlayerTally[]),
   };
+}
+
+/**
+ * The tally's rows — one a member, one a guest's name as written — as one a person: a guest's spellings that differ
+ * only in case are one guest, by the folding a play itself seats them with (guestKey, JavaScript's: SQLite's lower()
+ * folds ASCII only, so "Élan" and "élan" stayed two people). The name shown is the first in code-point order, as
+ * min() gave it. Most plays first, then most wins, members before guests, then by name; at most PLAYER_TALLY_LIMIT.
+ */
+function foldTally(rows: PlayerTally[]): PlayerTally[] {
+  const people = new Map<string, PlayerTally>();
+  for (const row of rows) {
+    const key = row.userId !== null ? `m${row.userId}` : row.name === null ? 'former' : `g${guestKey(row.name)}`;
+    const had = people.get(key);
+    if (!had) {
+      people.set(key, { userId: row.userId, name: row.name, plays: row.plays, wins: row.wins });
+    } else {
+      had.plays += row.plays;
+      had.wins += row.wins;
+      if (row.name !== null && had.name !== null && row.name < had.name) had.name = row.name;
+    }
+  }
+  const rank = (t: PlayerTally) => (t.userId === null ? 1 : 0);
+  return [...people.values()]
+    .sort((a, b) => b.plays - a.plays || b.wins - a.wins || rank(a) - rank(b) || (a.userId ?? 0) - (b.userId ?? 0) || (a.name ?? '').localeCompare(b.name ?? '', 'en'))
+    .slice(0, PLAYER_TALLY_LIMIT);
 }
 
 /** How many times the household has played an item — all a share page may say of its plays (§9). */

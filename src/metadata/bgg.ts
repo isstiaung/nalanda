@@ -117,7 +117,7 @@ function toCandidate(item: ThingItem): Candidate | null {
   // character references (still encoded once the XML is parsed) become the characters, and spaces left before a
   // line break go — paragraphs, blank lines included, stay as BGG wrote them.
   const description = item.description
-    ? decodeReferences(item.description).replace(/[ \t]+\n/g, '\n').trim()
+    ? decodeReferences(item.description).replace(/(?<![ \t])[ \t]+\n/g, '\n').trim() // a run from its first blank only: linear
     : undefined;
   return {
     mediaType: 'boardgame',

@@ -4,7 +4,7 @@
 // import of the household's own translation, which overrides the shipped one key by key.
 import { createExecutionContext, env, waitOnExecutionContext } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { createLibrary, createShare, getTranslation, updateSiteSettings } from '../src/db/queries';
+import { createItem, createLibrary, createShare, getTranslation, logPlay, updateSiteSettings } from '../src/db/queries';
 import type { Bindings } from '../src/env';
 import { budgeted } from '../src/federation/budget';
 import { en, type StringKey } from '../src/i18n/strings';
@@ -201,6 +201,54 @@ describe('the interface language', () => {
     const swapped = await (await as(asha, `/items/${b.id}/mark-owned`, { body: {}, htmx: true })).text();
     expect(swapped).toContain('>अपने पास</button>');
     expect(swapped).not.toContain('<html');
+  });
+
+  it('the game and record pickers, a play’s players and the bulk bar are in the member’s language, swaps included', async () => {
+    const asha = await member('asha', 'admin');
+    const games = await createLibrary(env.DB, 'Board games');
+    const game = await createItem(env.DB, { libraryId: games.id, mediaType: 'boardgame', title: 'Azul', details: '{"players_min":2,"players_max":4}', addedBy: asha.id });
+    const record = await createItem(env.DB, { libraryId: games.id, mediaType: 'vinyl', title: 'Blue', details: '{}', addedBy: asha.id });
+    await logPlay(env.DB, game.id, '2026-01-02', asha.id, [{ userId: asha.id, name: null, won: true }, { userId: null, name: 'Meera', won: false }]);
+    const playId = (await rows<{ id: number }>('SELECT id FROM plays WHERE item_id = ?1', game.id))[0]!.id;
+    await as(asha, '/account/locale', { body: { locale: 'hi' } });
+
+    const play = await html(asha, '/play?players=3');
+    expect(play).toContain(`<h1>${hi.strings['play.title']}</h1>`);
+    expect(play).toContain('3 खिलाड़ियों के लिए — 1 गेम ठीक बैठता है।'); // the status sentence, what was asked in it
+    expect(play).toContain('2–4 खिलाड़ी');
+    expect(play).not.toMatch(/Show games|Pick one for us|not played yet|Time we have/);
+    const picked = await (await as(asha, '/play?pick=1', { htmx: true })).text();
+    expect(picked).not.toContain('<html');
+    expect(picked).toContain(hi.strings['tonight.pick']);
+    expect(picked).toContain(`id="play-again">${hi.strings['tonight.again']}</button>`);
+
+    const spin = await html(asha, '/spin?rest=6');
+    expect(spin).toContain(`<h1>${hi.strings['spin.title']}</h1>`);
+    expect(spin).toContain('पिछले 6 महीनों में नहीं बजाया — 1 रिकॉर्ड ठीक बैठता है।');
+    expect(spin).not.toMatch(/Show records|Any format|Last played|not played yet/);
+    expect(await (await as(asha, '/spin?pick=1', { htmx: true })).text()).toContain(hi.strings['spin.not_played']);
+    expect(record.id).toBeGreaterThan(0);
+
+    // who played, on the item page's log and tally and on the play's own page
+    const item = await html(asha, `/items/${game.id}`);
+    expect(item).toContain(`<summary>${hi.strings['plays.who_question']}</summary>`);
+    expect(item).toContain('aria-label="asha ने जीता"');
+    expect(item).toContain(`<span class="play-won">${hi.strings['plays.won']}</span>`);
+    expect(item).toContain(`<th scope="col" class="num">${hi.strings['plays.tally_wins']}</th>`);
+    const players = await html(asha, `/items/${game.id}/plays/${playId}/players`);
+    expect(players).toContain(`<h1>${hi.strings['plays.who']}</h1>`);
+    expect(players).toContain(hi.strings['plays.save_players']);
+    expect(players).not.toMatch(/A guest’s name|Save players|>Cancel</);
+
+    // the shelf's bulk bar, its count's sentences for app.js, and what a share link captures
+    await createShare(env.DB, { name: 'All of it', token: newShareToken(), libraryId: games.id });
+    const shelf = await html(asha, `/libraries/${games.id}`);
+    expect(shelf).toContain(`aria-label="${hi.strings['bulk.label']}"`);
+    expect(shelf).toContain(`data-msg-selected="${hi.strings['bulk.selected']}"`);
+    expect(shelf).toContain(`<option value="tag-add">${hi.strings['bulk.tag_add']}</option>`);
+    expect(shelf).toContain(`<small class="muted">${hi.strings['scope.whole_shelf']}</small>`);
+    expect(shelf).toContain(hi.strings['shelf.share_whitelist']);
+    expect(shelf).not.toMatch(/Change selected items|Shelf to move to|Whole shelf|captures the filters/);
   });
 
   it('share pages carry the household’s language, never a member’s, with their own strings translated', async () => {

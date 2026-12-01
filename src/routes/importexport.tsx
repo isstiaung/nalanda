@@ -47,6 +47,9 @@ import { page, todayOf } from '../views/layout';
 
 const importexport = new Hono<AppEnv>();
 
+/** A JSON body that is an object: `null`, a number or an array parses as JSON too, and has none of a body's fields. */
+export const isJsonObject = (body: unknown): body is Record<string, unknown> => body !== null && typeof body === 'object' && !Array.isArray(body);
+
 importexport.get('/import', async (c) => {
   const [libs, backfill] = await Promise.all([listLibraries(c.env.DB), countBackfillable(c.env.DB)]);
   const items = (n: number) => (n === 1 ? 'item' : 'items');
@@ -208,9 +211,11 @@ importexport.post('/api/import', async (c) => {
   } catch {
     return c.json({ error: 'Invalid JSON body.' }, 400);
   }
-  // anything but a plain object is skipped by the mappers' own checks rather than crashing them
+  if (!isJsonObject(body)) return c.json({ error: 'Invalid JSON body.' }, 400);
+  // anything but a plain object of text cells — what a parsed CSV row is — is skipped and counted, never handed to a
+  // mapper that would trim a number and answer 500
   const sent = Array.isArray(body.rows) ? body.rows : [];
-  const rows = sent.filter((r) => r !== null && typeof r === 'object' && !Array.isArray(r));
+  const rows = sent.filter((r) => isJsonObject(r) && Object.values(r).every((cell) => typeof cell === 'string'));
   if (sent.length > MAX_ROWS_PER_REQUEST) {
     return c.json({ error: `Send at most ${MAX_ROWS_PER_REQUEST} rows per request.` }, 400);
   }
@@ -361,6 +366,7 @@ importexport.post('/api/import/kindle', async (c) => {
   } catch {
     return c.json({ error: 'Invalid JSON body.' }, 400);
   }
+  if (!isJsonObject(body)) return c.json({ error: 'Invalid JSON body.' }, 400);
   const sent = Array.isArray(body.books) ? body.books : [];
   if (sent.length > MAX_KINDLE_BOOKS_PER_REQUEST) return c.json({ error: `Send at most ${MAX_KINDLE_BOOKS_PER_REQUEST} books per request.` }, 400);
   const books = sent.map(cleanKindleBook).filter((b): b is KindleBook => b !== null);
@@ -384,7 +390,8 @@ importexport.post('/api/import/kindle', async (c) => {
 const BACKFILL_BATCH = 2;
 
 importexport.post('/api/backfill-covers', async (c) => {
-  const body = await c.req.json<{ after?: number }>().catch(() => ({}) as { after?: number });
+  const sent = await c.req.json<{ after?: number }>().catch(() => null);
+  const body = isJsonObject(sent) ? sent : {}; // no body, or one that isn't an object, starts from the first item
   const after = Number.isInteger(body.after) && body.after! >= 0 ? body.after! : 0;
 
   const batch = await nextBackfillable(c.env.DB, after, BACKFILL_BATCH);

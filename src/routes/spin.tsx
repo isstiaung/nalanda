@@ -9,17 +9,10 @@ import { recordsForTonight, type SpinChoices, type TonightRecord } from '../db/q
 import type { AppEnv } from '../env';
 import { ledgerDate } from '../lib/dates';
 import { formatLabel, formatsOf } from '../lib/formats';
-import {
-  anySpinFilter,
-  describeSpinFilters,
-  parseSpinFilters,
-  REST_CHOICES,
-  restLabel,
-  SPIN_FORMATS,
-  spinFilterParams,
-  type SpinFilters,
-} from '../lib/spin';
-import { page, todayOf } from '../views/layout';
+import { ENGLISH, type Translator } from '../i18n';
+import { anySpinFilter, parseSpinFilters, REST_CHOICES, SPIN_FORMATS, spinFilterParams, type SpinFilters } from '../lib/spin';
+import { useI18n } from '../views/i18n';
+import { page, partial, todayOf } from '../views/layout';
 import { shownPick, TonightList, TonightPick } from './play';
 
 const spin = new Hono<AppEnv>();
@@ -27,19 +20,34 @@ const spin = new Hono<AppEnv>();
 /** At most this many records listed; past it the page says how many more there are, in random order anyway. */
 export const SPIN_LIMIT = 60;
 
-const records = (n: number) => (n === 1 ? '1 record' : `${n} records`);
+/** "the last month", "the last 6 months", "the last year", "the last 2 years", in the page's language. */
+function restSpan(i18n: Translator, months: number): string {
+  if (months === 1) return i18n.t('spin.span_month');
+  if (months % 12 === 0) return months === 12 ? i18n.t('spin.span_year') : i18n.t('spin.span_years', { count: months / 12 });
+  return i18n.t('spin.span_months', { count: months });
+}
 
-const NONE_HERE = 'No records to put on: none in the collection, or every copy is out on loan.';
-const NONE_FIT = 'No record fits — try another format, tag or decade, or one played more recently.';
+/** "on LP, tagged jazz, from the 1970s, not played in the last 6 months" — what was asked, as the status line says it. */
+export function describeSpin(f: SpinFilters, i18n: Translator = ENGLISH): string {
+  const { t } = i18n;
+  const parts: string[] = [];
+  if (f.format !== null) parts.push(t('spin.asked_format', { format: formatLabel(f.format) }));
+  if (f.tag !== null) parts.push(t('spin.asked_tag', { tag: f.tag }));
+  if (f.decade !== null) parts.push(t('spin.asked_decade', { decade: f.decade }));
+  if (f.rest === 'never') parts.push(t('spin.asked_never'));
+  else if (f.rest !== null) parts.push(t('spin.asked_rest', { span: restSpan(i18n, f.rest) }));
+  return parts.join(', ');
+}
 
 /** What the page knows of a record, as a line of mono facts: the forms it is held in, its year, and its last play. */
 const RecordFacts: FC<{ record: TonightRecord }> = ({ record }) => {
+  const { t } = useI18n();
   const formats = formatsOf(record).map(formatLabel);
   return (
     <p class="game-facts">
       {formats.length ? <span>{formats.join(' · ')}</span> : null}
       {record.year !== null ? <span>{record.year}</span> : null}
-      <span class="game-last">{record.lastPlayed ? `last played ${ledgerDate(record.lastPlayed)}` : 'not played yet'}</span>
+      <span class="game-last">{record.lastPlayed ? t('spin.last_played', { date: ledgerDate(record.lastPlayed) }) : t('spin.not_played')}</span>
     </p>
   );
 };
@@ -47,12 +55,13 @@ const RecordFacts: FC<{ record: TonightRecord }> = ({ record }) => {
 type View = { picking: boolean; records: TonightRecord[]; total: number };
 
 /** The one sentence the live region reads out after every swap: how many fit, or what was picked. */
-export function spinStatusLine(view: View, f: SpinFilters): string {
-  const asked = describeSpinFilters(f);
-  if (!view.total) return anySpinFilter(f) ? `No record fits ${asked}.` : NONE_HERE;
+export function spinStatusLine(view: View, f: SpinFilters, i18n: Translator = ENGLISH): string {
+  const { t, n } = i18n;
+  const asked = describeSpin(f, i18n);
+  if (!view.total) return anySpinFilter(f) ? t('spin.none_fit_asked', { asked }) : t('spin.none_here');
   const pick = view.picking ? view.records[0] : undefined;
-  if (pick) return `Picked ${pick.title}, from ${records(view.total)} that fit.`;
-  return `${view.total === 1 ? '1 record fits' : `${view.total} records fit`}${asked ? ` ${asked}` : ''}.`;
+  if (pick) return n('spin.picked', view.total, { title: pick.title });
+  return asked ? n('spin.fit_asked', view.total, { asked }) : n('spin.fit', view.total);
 }
 
 const listHref = (f: SpinFilters) => {
@@ -61,6 +70,7 @@ const listHref = (f: SpinFilters) => {
 };
 
 const Results: FC<{ view: View; f: SpinFilters }> = ({ view, f }) => {
+  const { t } = useI18n();
   const pick = view.picking ? view.records[0] : undefined;
   if (pick) {
     return (
@@ -69,25 +79,24 @@ const Results: FC<{ view: View; f: SpinFilters }> = ({ view, f }) => {
         action="/spin"
         params={spinFilterParams(f)}
         facts={<RecordFacts record={pick} />}
-        again="Not this one"
-        seeAll={{ href: listHref(f), label: view.total === 1 ? 'See the record that fits' : `See all ${view.total} that fit` }}
+        seeAll={{ href: listHref(f), label: view.total === 1 ? t('spin.see_one') : t('tonight.see_all', { count: view.total }) }}
       />
     );
   }
-  if (!view.records.length) return <p class="muted play-empty">{anySpinFilter(f) ? NONE_FIT : NONE_HERE}</p>;
+  if (!view.records.length) return <p class="muted play-empty">{anySpinFilter(f) ? t('spin.none_fit_try') : t('spin.none_here')}</p>;
   return (
     <>
       <TonightList list={view.records} facts={(r) => <RecordFacts record={r} />} />
       {view.total > view.records.length ? (
-        <p class="muted play-more">
-          Showing {view.records.length} of {view.total}, in random order — narrow it down, or let it pick one.
-        </p>
+        <p class="muted play-more">{t('tonight.showing', { shown: view.records.length, total: view.total })}</p>
       ) : null}
     </>
   );
 };
 
 const Filters: FC<{ f: SpinFilters; choices: SpinChoices }> = ({ f, choices }) => {
+  const i18n = useI18n();
+  const { t } = i18n;
   // whatever the URL asked for stays selected, even when no record here carries it any more
   const tags = f.tag !== null && !choices.tags.includes(f.tag) ? [...choices.tags, f.tag].sort() : choices.tags;
   const decades = [...new Set([...choices.decades, ...(f.decade !== null ? [f.decade] : [])])].sort((a, b) => a - b);
@@ -95,10 +104,10 @@ const Filters: FC<{ f: SpinFilters; choices: SpinChoices }> = ({ f, choices }) =
   return (
     <form method="get" action="/spin" class="play-filters" hx-get="/spin" hx-target="#play-results" hx-swap="innerHTML">
       <label>
-        Format
+        {t('filter.format')}
         <select name="format">
           <option value="" selected={f.format === null}>
-            Any format
+            {t('spin.format_any')}
           </option>
           {SPIN_FORMATS.map((x) => (
             <option value={x.code} selected={f.format === x.code}>
@@ -108,10 +117,10 @@ const Filters: FC<{ f: SpinFilters; choices: SpinChoices }> = ({ f, choices }) =
         </select>
       </label>
       <label>
-        Tag
+        {t('spin.tag')}
         <select name="tag">
           <option value="" selected={f.tag === null}>
-            Any tag
+            {t('spin.tag_any')}
           </option>
           {tags.map((tag) => (
             <option value={tag} selected={f.tag === tag}>
@@ -121,40 +130,40 @@ const Filters: FC<{ f: SpinFilters; choices: SpinChoices }> = ({ f, choices }) =
         </select>
       </label>
       <label>
-        Decade
+        {t('spin.decade')}
         <select name="decade">
           <option value="" selected={f.decade === null}>
-            Any decade
+            {t('spin.decade_any')}
           </option>
           {decades.map((d) => (
             <option value={String(d)} selected={f.decade === d}>
-              {d}s
+              {t('spin.decade_option', { decade: d })}
             </option>
           ))}
         </select>
       </label>
       <label>
-        Last played
+        {t('spin.rest')}
         <select name="rest">
           <option value="" selected={f.rest === null}>
-            Any time
+            {t('spin.rest_any')}
           </option>
           {rests.map((m) => (
             <option value={String(m)} selected={f.rest === m}>
-              Not in {restLabel(m)}
+              {t('spin.rest_option', { span: restSpan(i18n, m) })}
             </option>
           ))}
           <option value="never" selected={f.rest === 'never'}>
-            Never
+            {t('spin.rest_never')}
           </option>
         </select>
       </label>
       <div class="play-buttons">
         <button type="submit" class="btn">
-          Show records
+          {t('spin.show')}
         </button>
         <button type="submit" name="pick" value="1">
-          Pick one for us
+          {t('tonight.pick_one')}
         </button>
       </div>
     </form>
@@ -165,16 +174,19 @@ spin.get('/spin', async (c) => {
   const q = c.req.query();
   const f = parseSpinFilters(q);
   const picking = q['pick'] === '1';
-  const partial = !!c.req.header('HX-Request');
+  const swap = !!c.req.header('HX-Request');
   // the form's choices ride in the results' batch, and only the whole page shows the form
-  const found = await recordsForTonight(c.env.DB, f, todayOf(c), { limit: SPIN_LIMIT, pick: picking, notId: shownPick(q['not']), choices: !partial });
+  const found = await recordsForTonight(c.env.DB, f, todayOf(c), { limit: SPIN_LIMIT, pick: picking, notId: shownPick(q['not']), choices: !swap });
   const view: View = { picking, records: found.records, total: found.total };
-  const status = spinStatusLine(view, f);
+  const i18n = c.get('i18n');
+  const { t } = i18n;
+  const status = spinStatusLine(view, f, i18n);
   // one URL answers both ways (the whole page, or the results for htmx), so a cache must key on the header
   c.header('Vary', 'HX-Request');
 
-  if (partial) {
-    return c.html(
+  if (swap) {
+    return partial(
+      c,
       <>
         <Results view={view} f={f} />
         {/* out of band, into the live region that was already on the page, so a screen reader hears the change */}
@@ -187,12 +199,12 @@ spin.get('/spin', async (c) => {
 
   return page(
     c,
-    'Spin tonight',
+    t('shelf.spin_tonight'),
     <>
       <div class="page-head">
         <div>
-          <h1>What should we spin tonight?</h1>
-          <span class="sub">RECORDS ON THE SHELVES, NOT OUT ON LOAN</span>
+          <h1>{t('spin.title')}</h1>
+          <span class="sub">{t('spin.sub')}</span>
         </div>
       </div>
       <Filters f={f} choices={found.choices ?? { tags: [], decades: [] }} />

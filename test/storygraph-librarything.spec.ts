@@ -141,6 +141,18 @@ describe('a StoryGraph row', () => {
 });
 
 describe('a LibraryThing row', () => {
+  // The publisher was cut from Publication with `split(/\s*\(/)`, which starts over at every space of a run no bracket
+  // follows: a cell of twenty thousand spaces took most of a second, 250 rows a batch. At this length the old split
+  // took many seconds here; cut at the first bracket, it takes under a millisecond.
+  it('reads the publisher out of a Publication cell of any length in time that grows with it', () => {
+    const gap = ' '.repeat(40_000);
+    const started = Date.now();
+    expect(mapLibraryThingRow(librarything({ 'Title': 'T', 'Primary Author': 'X', 'Publication': `Ace${gap}Books` }))!.item.publisher).toBe(`Ace${gap}Books`);
+    expect(mapLibraryThingRow(librarything({ 'Title': 'T', 'Primary Author': 'X', 'Publication': `Ace Books${gap}(2000), Mass Market Paperback` }))!.item.publisher).toBe('Ace Books');
+    expect(mapLibraryThingRow(librarything({ 'Title': 'T', 'Primary Author': 'X', 'Publication': `${gap}(2000)` }))!.item.publisher).toBeNull();
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
   it('maps a read, owned book: the author turned round, the ISBNs, publisher and year, pages, media, both comments, collections, language', () => {
     const m = mapLibraryThingRow(
       librarything({

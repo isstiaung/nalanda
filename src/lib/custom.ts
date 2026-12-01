@@ -178,14 +178,14 @@ export function parseCustomCell(cell: string | undefined, fields: CustomField[])
 
 /**
  * What an import's unrecognised columns came to (ARCH.md §16 #119), by the column's name as the file wrote it:
- * `created` — a private text field made for it; `onto` — a field of that name was here already; and the ones left
+ * `created` — a private text field made for it; `filled` — a field of that name was here already; and the ones left
  * out, each with its reason — `full` (the household has its CUSTOM_FIELD_LIMIT fields), `member` (only an admin
  * makes a field), `unusable` (not a name a field can have), `reserved` (one of Nalanda's own column names).
  * `values` counts the cells stored, `unfit` the ones that didn't fit their field. Never silent, never `details`.
  */
 export type UnknownReport = {
   created: string[];
-  onto: string[];
+  filled: string[];
   full: string[];
   member: string[];
   unusable: string[];
@@ -194,7 +194,7 @@ export type UnknownReport = {
   unfit: number;
 };
 
-export const emptyUnknownReport = (): UnknownReport => ({ created: [], onto: [], full: [], member: [], unusable: [], reserved: [], values: 0, unfit: 0 });
+export const emptyUnknownReport = (): UnknownReport => ({ created: [], filled: [], full: [], member: [], unusable: [], reserved: [], values: 0, unfit: 0 });
 
 /** How much of a column's name a report quotes: a header can be any length, a field's name can't. */
 const REPORTED_NAME = 60;
@@ -215,7 +215,7 @@ export function planUnknownColumns(
 ): { rows: Array<{ custom: string; fresh: Record<string, string> }>; create: string[]; report: UnknownReport } {
   const byName = new Map(fields.map((f) => [f.name.toLowerCase(), f]));
   const creating = new Map<string, string>(); // lower-cased → the name the field gets
-  const sets = { onto: new Set<string>(), full: new Set<string>(), member: new Set<string>(), unusable: new Set<string>(), reserved: new Set<string>() };
+  const sets = { filled: new Set<string>(), full: new Set<string>(), member: new Set<string>(), unusable: new Set<string>(), reserved: new Set<string>() };
   const report = emptyUnknownReport();
   const quoted = (name: string) => (name.length > REPORTED_NAME ? `${name.slice(0, REPORTED_NAME)}…` : name);
   const out = rows.map((row) => {
@@ -238,7 +238,7 @@ export function planUnknownColumns(
       if (checked.value === null) continue;
       if (field) {
         known[String(field.id)] = checked.value;
-        sets.onto.add(field.name);
+        sets.filled.add(field.name);
         report.values++;
       } else if (!mayCreate) {
         sets.member.add(name);
@@ -253,7 +253,7 @@ export function planUnknownColumns(
     return { custom: JSON.stringify(known), fresh };
   });
   const create = [...creating.values()];
-  return { rows: out, create, report: { ...report, created: create, onto: [...sets.onto], full: [...sets.full], member: [...sets.member], unusable: [...sets.unusable], reserved: [...sets.reserved] } };
+  return { rows: out, create, report: { ...report, created: create, filled: [...sets.filled], full: [...sets.full], member: [...sets.member], unusable: [...sets.unusable], reserved: [...sets.reserved] } };
 }
 
 /**

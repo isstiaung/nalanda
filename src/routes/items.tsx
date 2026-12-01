@@ -68,7 +68,7 @@ import {
 import type { AppEnv } from '../env';
 import { scanQueueOwner } from '../lib/auth';
 import { isRecord, parseGrade } from '../lib/condition';
-import { deleteCover, isDiscogsUrl, isUploadableCover, storeCover, storeUploadedCover } from '../lib/covers';
+import { deleteCover, isDiscogsUrl, isLocalInstance, isUploadableCover, storeCover, storeUploadedCover } from '../lib/covers';
 import { bggIdOf, fillGame, type GameFill } from '../lib/games';
 import { hasPlayers, isPlayable, MAX_PLAYS_PER_ITEM, playDateProblem, playersFromForm, RECENT_PLAYS } from '../lib/plays';
 import { fillPressing, recordBarcode, releaseIdOf, type Filled } from '../lib/pressing';
@@ -392,7 +392,8 @@ function parseItemForm(body: Record<string, string | File>): ParsedForm | null {
     seriesSent: { name: str('seriesName'), number: str('seriesNumber') },
     gradeProblem,
     // A Discogs result's own form never sends its image now, and one from a page rendered before that is ignored on
-    // save (POST /items): only a URL someone typed is refused, with the reason — Discogs' image, or a host by number.
+    // save (POST /items): only a URL someone typed is refused with the reason, and only Discogs' image. A URL on a
+    // host no cover is fetched from (an address by number, this machine — fetchCover) saves the item without a cover.
     coverProblem:
       body['source'] !== 'discogs' && isDiscogsUrl(str('coverUrl')) ? DISCOGS_COVER : null,
   };
@@ -554,7 +555,7 @@ items.post('/items', async (c) => {
             (url) => storeCover(c.env.COVERS, url),
           )
         ).key
-      : await storeCover(c.env.COVERS, parsed.coverUrl);
+      : await storeCover(c.env.COVERS, parsed.coverUrl, { local: isLocalInstance(c.req.url) }); // a typed URL: a public host only
   let id: number;
   try {
     // its status, dates, rating and review become the adder's read and review (added_by)
@@ -1540,7 +1541,9 @@ async function playsResponse(c: Context<AppEnv>, id: number, error?: string, bac
     return c.body(null, 200);
   }
   if (!item) return c.notFound();
-  return c.html(
+  // in the member's language, as the page it lands in was (§16 #93)
+  return partial(
+    c,
     <PlaysSection item={item} count={plays.count} plays={plays.plays} tally={plays.tally} today={todayOf(c)} viewer={viewerOf(c)} people={people} error={error} />,
   );
 }
@@ -1606,13 +1609,14 @@ items.get('/items/:id/plays/:playId/players', async (c) => {
   if (!hasPlayers(item.mediaType)) return c.text('Players are for a board game’s plays.', 400);
   const back = playsBack(c.req.query('back'));
   const when = ledgerDate(play.playedOn);
+  const { t } = c.get('i18n');
   return page(
     c,
-    `Players · ${item.title}`,
+    `${t('plays.players')} · ${item.title}`,
     <>
       <div class="page-head">
         <div>
-          <h1>Who played</h1>
+          <h1>{t('plays.who')}</h1>
           <span class="sub">
             <a href={`/items/${item.id}`}>{item.title}</a> ·{' '}
             <time class="mono" datetime={play.playedOn}>
@@ -1623,13 +1627,13 @@ items.get('/items/:id/plays/:playId/players', async (c) => {
       </div>
       <form method="post" action={`/items/${item.id}/plays/${play.id}/players`} class="panel form-card players-form">
         {back ? <input type="hidden" name="back" value={back} /> : null}
-        <PlayersFields people={people} players={play.players} />
-        <p class="muted form-note">Tick everyone who won for a tie or a co-operative win. Players and winners stay in the app: share pages only ever say how many times a game was played.</p>
+        <PlayersFields people={people} players={play.players} titled />
+        <p class="muted form-note">{t('plays.players_help')}</p>
         <div class="form-actions">
           <button type="submit" class="btn">
-            Save players
+            {t('plays.save_players')}
           </button>
-          <a href={back ? `/items/${item.id}/${back}` : `/items/${item.id}#plays`}>Cancel</a>
+          <a href={back ? `/items/${item.id}/${back}` : `/items/${item.id}#plays`}>{t('plays.cancel')}</a>
         </div>
       </form>
     </>,
@@ -1956,7 +1960,7 @@ items.post('/items/:id', async (c) => {
   // a photo on the form takes the place of a URL beside it — it's the one the person just took, and the URL isn't
   // fetched (§16 #73)
   if (parsed.photo) coverKey = (await storeUploadedCover(c.env.COVERS, parsed.photo)) ?? coverKey;
-  else if (parsed.coverUrl) coverKey = (await storeCover(c.env.COVERS, parsed.coverUrl)) ?? coverKey;
+  else if (parsed.coverUrl) coverKey = (await storeCover(c.env.COVERS, parsed.coverUrl, { local: isLocalInstance(c.req.url) })) ?? coverKey;
 
   let saved: boolean;
   try {

@@ -49,6 +49,7 @@ export {
   redeemPairCode,
   createPairScan,
   pairScanFor,
+  type PairScanAsking,
   answerPairScan,
   pairScanStatus,
   claimPairScan,
@@ -73,7 +74,10 @@ export {
   apiItems,
   LOGIN_ATTEMPT_LIMIT,
   LOGIN_ATTEMPT_WINDOW_MINUTES,
+  LOGIN_ATTEMPT_CEILING,
+  LOGIN_THROTTLE_SQL,
   type LoginAttempt,
+  type PastCeiling,
   recordLoginAttempt,
   forgetLoginAttempt,
 } from './queries/accounts';
@@ -108,7 +112,14 @@ export {
   deleteShare,
   feedItems,
   wantFeedItems,
+  type ShareReview,
+  shareReviews,
+  SHARE_NOW_READING,
+  SHARE_NOW_PLAYED,
+  type ShareNow,
+  shareNow,
 } from './queries/shares';
+export { type ShareGoal, type ShareYear, shareYear, shareYears } from './queries/yearreview';
 export {
   PAGE_SIZE,
   type ItemFilters,
@@ -276,6 +287,8 @@ export {
 export {
   STOCKTAKE_CODES,
   STOCKTAKE_SCANS,
+  STOCKTAKE_MATCHES,
+  STOCKTAKE_SEEN,
   STOCKTAKE_ROWS,
   STOCKTAKE_BY_EYE,
   type StocktakeScope,
@@ -336,6 +349,7 @@ export {
   itemHistoryStatements,
   historyOf,
   TRASH_DAYS,
+  TRASH_SEATS_BYTES,
   type Deleter,
   trashItems,
   type TrashRow,

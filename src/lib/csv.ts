@@ -1228,7 +1228,8 @@ export function mapLibraryThingRow(row: Record<string, string>): MappedRow | nul
   const copiesNum = Number.parseInt((r['copies'] ?? '').replace(/\D/g, ''), 10);
   const owned = !has('read but unowned') && !has('wishlist');
   const publication = r['publication'] ?? '';
-  const publisher = publication.split(/\s*\(/)[0]?.trim() || null;
+  // up to the first bracket, then trimmed: split on `/\s*\(/` it read the same and took seconds over a long run of spaces
+  const publisher = publication.split('(')[0]?.trim() || null;
   const year = r['date'] || r['original_publication_year'] || /\((\d{4})\)/.exec(publication)?.[1] || null;
   const pages = Number.parseInt((r['page_count'] ?? '').replace(/\D/g, ''), 10);
   const language = languageCode((r['languages'] ?? '').split(/[|,]/)[0] ?? '');

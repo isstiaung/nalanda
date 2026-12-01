@@ -449,6 +449,41 @@
       "when": 1796154839037,
       "tag": "0063_play-players",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "6",
+      "when": 1796156081830,
+      "tag": "0064_share-reviews",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "6",
+      "when": 1796157132203,
+      "tag": "0065_share-now",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "6",
+      "when": 1796157551582,
+      "tag": "0066_share-year",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "6",
+      "when": 1796158497538,
+      "tag": "0067_login-attempts-index",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "6",
+      "when": 1796159461978,
+      "tag": "0068_pairing-place",
+      "breakpoints": true
     }
   ]
 }

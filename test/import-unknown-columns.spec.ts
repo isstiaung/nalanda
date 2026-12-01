@@ -147,7 +147,7 @@ describe('the plan', () => {
       { custom: '{"2":"2020-02-29"}', fresh: { 'Shelf mark': 'C-1' } },
       { custom: '{}', fresh: {} },
     ]);
-    expect(plan.report).toMatchObject({ created: ['Shelf mark'], onto: ['Signed', 'Bought on'], values: 4, unfit: 1 });
+    expect(plan.report).toMatchObject({ created: ['Shelf mark'], filled: ['Signed', 'Bought on'], values: 4, unfit: 1 });
   });
 
   it('makes no field for a column with no value that fits, a name no field can have, or past the household’s limit — and says which', () => {
@@ -178,7 +178,7 @@ describe('the plan', () => {
     const plan = planUnknownColumns([{ unknown: [{ name: 'Signed', value: '1' }, { name: 'Shelf mark', value: 'B-12' }] }], [field(1, 'Signed', 'bool')], false);
     expect(plan.create).toEqual([]);
     expect(plan.rows).toEqual([{ custom: '{"1":true}', fresh: {} }]);
-    expect(plan.report).toMatchObject({ onto: ['Signed'], member: ['Shelf mark'], created: [], values: 1 });
+    expect(plan.report).toMatchObject({ filled: ['Signed'], member: ['Shelf mark'], created: [], values: 1 });
   });
 });
 
@@ -192,7 +192,7 @@ describe('an import', () => {
       { Title: 'Kindred', Creators: 'Octavia Butler', 'Signed By': '', 'Insurance Ref': 'SENTINEL-POLICY-2', 'Never Filled': '' },
     ];
     const preview = await importRows(asha, shelf.id, file, true);
-    expect(preview.unknown).toMatchObject({ created: ['Signed By', 'Insurance Ref'], onto: [], full: [], values: 3, unfit: 0 });
+    expect(preview.unknown).toMatchObject({ created: ['Signed By', 'Insurance Ref'], filled: [], full: [], values: 3, unfit: 0 });
     expect(await listCustomFields(env.DB)).toEqual([]); // a preview writes nothing
 
     const done = await importRows(asha, shelf.id, file);
@@ -217,7 +217,7 @@ describe('an import', () => {
 
     // a second batch finds the fields there: nothing made twice, the values on the same fields
     const again = await importRows(asha, shelf.id, [{ Title: 'Dawn', 'signed by': 'Ravi' }]);
-    expect(again.unknown).toMatchObject({ created: [], onto: ['Signed By'], values: 1 });
+    expect(again.unknown).toMatchObject({ created: [], filled: ['Signed By'], values: 1 });
     expect(await listCustomFields(env.DB)).toHaveLength(2);
     expect((await customOf('Dawn')).custom).toEqual({ 'Signed By': 'Ravi' });
   });
@@ -260,7 +260,7 @@ describe('an import', () => {
     const shelf = await createLibrary(env.DB, 'Fiction');
     expect(await createCustomField(env.DB, { name: 'Signed By', kind: 'text', onShares: false })).toBe('created');
     const done = await importRows(ravi, shelf.id, [{ Title: 'Piranesi', 'signed by': 'Asha', 'Insurance Ref': 'SENTINEL-POLICY' }]);
-    expect(done.unknown).toMatchObject({ created: [], onto: ['Signed By'], member: ['Insurance Ref'], values: 1 });
+    expect(done.unknown).toMatchObject({ created: [], filled: ['Signed By'], member: ['Insurance Ref'], values: 1 });
     expect((await listCustomFields(env.DB)).map((f) => f.name)).toEqual(['Signed By']);
     expect(await customOf('Piranesi')).toEqual({ custom: { 'Signed By': 'Asha' }, details: {} });
     expect(await rows("SELECT id FROM items WHERE details LIKE '%SENTINEL%' OR custom LIKE '%SENTINEL%'")).toEqual([]);
@@ -323,7 +323,7 @@ describe('round trips', () => {
       ['Kindred', 'Octavia Butler', '', '0807083690', '{"Row":"13"}', ''],
     ]);
     const back = await importRows(asha, second.id, first);
-    expect(back).toMatchObject({ inserted: 2, unknown: { created: [], onto: [], values: 0 } }); // its own file has no unknown column
+    expect(back).toMatchObject({ inserted: 2, unknown: { created: [], filled: [], values: 0 } }); // its own file has no unknown column
     const again = parseCsv(await (await as(asha, `/export.csv?library=${second.id}`)).text());
     // (a libib row has no language; a Nalanda row with none takes the household's, as before)
     const comparable = (l: Record<string, string>) => ({ ...l, library: '', added_at: '', language: '' });
@@ -347,7 +347,7 @@ describe('round trips', () => {
       .run();
     const first = parseCsv(await (await as(asha, `/export.csv?library=${shelf.id}`)).text());
     const back = await importRows(asha, second.id, first);
-    expect(back.unknown).toEqual({ created: [], onto: [], full: [], member: [], unusable: [], reserved: [], values: 0, unfit: 0 });
+    expect(back.unknown).toEqual({ created: [], filled: [], full: [], member: [], unusable: [], reserved: [], values: 0, unfit: 0 });
     const again = parseCsv(await (await as(asha, `/export.csv?library=${second.id}`)).text());
     const comparable = (l: Record<string, string>) => ({ ...l, library: '', added_at: '' });
     expect(again.map(comparable)).toEqual(first.map(comparable));

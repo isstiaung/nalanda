@@ -1,6 +1,8 @@
 // The year in review — part of src/db/queries.ts, which re-exports what the app uses (ARCH.md §13).
-import { emptyPlays, emptyStats, PLAYS_TOP, YEAR_TOP, yearRange, type YearReview } from '../../lib/yearreview';
+import { emptyPlays, emptyStats, PLAYS_TOP, YEAR_TOP, yearRange, type PlayStats, type YearReview, type YearStats } from '../../lib/yearreview';
 import { PLAYABLE_SQL } from './core';
+import { type ItemFilters, itemIdsSql } from './items';
+import { goalCountSql } from './reads';
 
 // ---------- year in review (ARCH.md §16 #59) ----------
 
@@ -10,18 +12,32 @@ import { PLAYABLE_SQL } from './core';
 // is books only, as a goal's count is (§16 #49). Every reading statement returns rows for two scopes, 'mine' (the
 // member's own reads, `reader_id`) and 'household' (everyone's, former members' included), from the one CTE below, so
 // the two columns can never be counted two different ways. Plays are the household's log (§16 #54), counted once.
+//
+// A share link's Year in review (§16 #115) is the same statements with one condition more on the items — `within`:
+// only the items the link exposes — and nobody as the member, so only the household's rows come back. One counter,
+// two pages.
+
+/**
+ * What narrows the year's statements to some of the catalogue: SQL appended to a WHERE whose items are aliased `i`,
+ * its binds numbered from `first`. A reading statement binds three values before it (`first` is 4), the plays
+ * statement two, the years statement none.
+ */
+export type YearWithin = (first: number, counting: 'reads' | 'plays') => { sql: string; binds: unknown[] };
+
+const everything: YearWithin = () => ({ sql: '', binds: [] });
 
 /**
  * The year's finished books, twice over: `?1` is the member, `?2`/`?3` the year's first day and the next year's. `work`
  * is the book whatever the edition — its title and creators, folded — so two editions of one book count once where a
  * list counts books; a finish is still a finish, so re-reads count wherever finishes do. `fin` is materialized and the
  * two scopes joined onto it, so each statement reads the year's finishes from `reads` once, not once per scope.
+ * `within` is a YearWithin's SQL, or nothing.
  */
-const YEAR_FINISHES = `WITH fin AS MATERIALIZED (
+const yearFinishes = (within: string) => `WITH fin AS MATERIALIZED (
     SELECT r.item_id, r.reader_id, r.began_on, r.ended_on, i.title, i.creators, i.length,
       lower(trim(i.title)) || char(31) || lower(trim(coalesce(i.creators, ''))) AS work
     FROM reads r JOIN items i ON i.id = r.item_id
-    WHERE r.status = 'completed' AND r.ended_on >= ?2 AND r.ended_on < ?3 AND i.media_type = 'book'
+    WHERE r.status = 'completed' AND r.ended_on >= ?2 AND r.ended_on < ?3 AND i.media_type = 'book'${within}
   ),
   scoped AS (
     SELECT s.scope, fin.* FROM (SELECT 'mine' AS scope UNION ALL SELECT 'household') s CROSS JOIN fin
@@ -35,7 +51,7 @@ const YEAR_FINISHES = `WITH fin AS MATERIALIZED (
  * member's reads (no reader) meet former members' reviews (no writer), as the app's own checks treat them as one nobody
  * (§16 #43), so former members together are one reader here too.
  */
-const YEAR_RATED = `${YEAR_FINISHES},
+const yearRated = (within: string) => `${yearFinishes(within)},
   pairs AS (SELECT scope, reader_id, item_id, work, max(ended_on) AS last FROM scoped GROUP BY scope, reader_id, item_id),
   rated AS (
     SELECT p.scope, min(p.item_id) AS item_id, p.work, max(p.last) AS last, avg(rv.rating) AS rating FROM pairs p
@@ -79,8 +95,10 @@ export const YEAR_CREATORS = `named AS (
  * characters first, so every date before `y` has a prefix before `y`, and the skip visits each prefix once. A year then
  * counts only if a book finish (or a playable item's play) has that prefix: a range [y, the next prefix) on the index,
  * stopped at the first one found. Before §16 #68 this was a UNION over every row, and it lists the same years.
+ * `reads` and `plays` are a YearWithin's SQL for each half, or nothing: a year then counts only for a finish or a play
+ * of an item inside it.
  */
-const YEARS_WITH_DATA = `WITH RECURSIVE
+const yearsWithData = (reads: string, plays: string) => `WITH RECURSIVE
     finish_prefix(y) AS (
       SELECT substr(max(ended_on), 1, 4) FROM reads WHERE status = 'completed'
       UNION ALL
@@ -96,13 +114,13 @@ const YEARS_WITH_DATA = `WITH RECURSIVE
     SELECT y FROM finish_prefix WHERE y GLOB '[1-9][0-9][0-9][0-9]' AND EXISTS (
       SELECT 1 FROM reads r JOIN items i ON i.id = r.item_id
       WHERE r.status = 'completed' AND r.ended_on >= y AND r.ended_on < substr(y, 1, 3) || char(unicode(substr(y, 4)) + 1)
-        AND i.media_type = 'book'
+        AND i.media_type = 'book'${reads}
     )
     UNION
     SELECT y FROM play_prefix WHERE y GLOB '[1-9][0-9][0-9][0-9]' AND EXISTS (
       SELECT 1 FROM plays p JOIN items i ON i.id = p.item_id
       WHERE p.played_on >= y AND p.played_on < substr(y, 1, 3) || char(unicode(substr(y, 4)) + 1)
-        AND i.media_type IN (${PLAYABLE_SQL})
+        AND i.media_type IN (${PLAYABLE_SQL})${plays}
     )
   ) ORDER BY y DESC`;
 
@@ -113,24 +131,32 @@ const topPerScope = (inner: string, order: string, n: number) =>
 const scopeOf = (s: string): 'mine' | 'household' => (s === 'mine' ? 'mine' : 'household');
 
 /**
- * Everything the Year in review page shows for `year`, for `userId` and for the household, in one D1 batch: ten
- * statements, each an aggregate over at most a year of finishes or plays, returning a few dozen rows between them.
+ * The year's statements, each an aggregate over at most a year of finishes or plays: for `userId` and the household —
+ * or, with `within`, over the items it lets in alone. One definition for the app's page and a share link's (§16 #115),
+ * so the two can't count differently; each caller batches the ones its page shows.
  */
-export async function yearInReview(d1: D1Database, userId: number, year: number): Promise<YearReview> {
+function yearStatements(d1: D1Database, userId: number | null, year: number, within: YearWithin = everything) {
   const [from, to] = yearRange(year);
-  const inYear = (query: string) => d1.prepare(query).bind(userId, from, to);
-  const [months, authors, tags, ratings, topRated, lengths, fastest, plays, meta, years] = await d1.batch([
+  const reading = within(4, 'reads');
+  const inYear = (query: string) => d1.prepare(query).bind(userId, from, to, ...reading.binds);
+  const finishes = yearFinishes(reading.sql);
+  const rated = yearRated(reading.sql);
+  const playing = within(3, 'plays');
+  // one set of binds for both halves of the years statement: a numbered parameter may be named twice
+  const anyReads = within(1, 'reads');
+  const anyPlays = within(1, 'plays');
+  return {
     // finishes and pages by month
-    inYear(
-      `${YEAR_FINISHES}
+    months: inYear(
+      `${finishes}
        SELECT scope, CAST(substr(ended_on, 6, 2) AS INTEGER) AS month, count(*) AS books,
          coalesce(sum(CASE WHEN length > 0 THEN length END), 0) AS pages, count(CASE WHEN length > 0 THEN 1 END) AS withLength
        FROM scoped GROUP BY scope, month`,
     ),
     // most-read authors: creators split into people (YEAR_CREATORS: "A, B" is two, "Le Guin, Ursula K." one), and a
     // lone "Jr." is nobody
-    inYear(
-      `${YEAR_FINISHES},
+    authors: inYear(
+      `${finishes},
        ${YEAR_CREATORS},
        split(scope, work, ended_on, name, rest) AS (
          SELECT scope, work, ended_on, '', names || ',' FROM people
@@ -148,8 +174,8 @@ export async function yearInReview(d1: D1Database, userId: number, year: number)
     ),
     // most-used tags on the year's books — grouped by the tag's id first, so each tag's name is looked up once rather
     // than once per finish carrying it (§16 #68)
-    inYear(
-      `${YEAR_FINISHES}
+    tags: inYear(
+      `${finishes}
        ${topPerScope(
          `SELECT g.scope, t.name, g.books, g.finishes, g.last FROM (
             SELECT s.scope, it.tag_id, count(DISTINCT s.work) AS books, count(*) AS finishes, max(s.ended_on) AS last
@@ -161,10 +187,10 @@ export async function yearInReview(d1: D1Database, userId: number, year: number)
        )} ORDER BY scope, rn`,
     ),
     // the average rating given
-    inYear(`${YEAR_RATED} SELECT scope, avg(rating) AS average, count(*) AS n FROM rated GROUP BY scope`),
+    ratings: inYear(`${rated} SELECT scope, avg(rating) AS average, count(*) AS n FROM rated GROUP BY scope`),
     // the highest-rated books: a book's ratings averaged across its readers and editions
-    inYear(
-      `${YEAR_RATED}
+    topRated: inYear(
+      `${rated}
        SELECT t.scope, t.item_id AS id, i.title, i.creators, t.rating FROM (
          ${topPerScope(
            'SELECT scope, work, min(item_id) AS item_id, avg(rating) AS rating, max(last) AS last FROM rated GROUP BY scope, work',
@@ -174,15 +200,15 @@ export async function yearInReview(d1: D1Database, userId: number, year: number)
        ) t JOIN items i ON i.id = t.item_id ORDER BY t.scope, t.rn`,
     ),
     // the longest and the shortest book with a length
-    inYear(
-      `${YEAR_FINISHES}
+    lengths: inYear(
+      `${finishes}
        SELECT 'longest' AS which, * FROM (${topPerScope('SELECT scope, item_id, title, length, ended_on FROM scoped WHERE length > 0', 'length DESC, ended_on DESC, item_id', 1)})
        UNION ALL
        SELECT 'shortest' AS which, * FROM (${topPerScope('SELECT scope, item_id, title, length, ended_on FROM scoped WHERE length > 0', 'length ASC, ended_on DESC, item_id', 1)})`,
     ),
     // the fastest read, began to ended with both days counted; a read with no start, or ending before it starts, has none
-    inYear(
-      `${YEAR_FINISHES}
+    fastest: inYear(
+      `${finishes}
        ${topPerScope(
          `SELECT scope, item_id, title, CAST(julianday(ended_on) - julianday(began_on) AS INTEGER) + 1 AS days, ended_on
           FROM scoped WHERE julianday(began_on) IS NOT NULL AND julianday(ended_on) >= julianday(began_on)`,
@@ -191,12 +217,12 @@ export async function yearInReview(d1: D1Database, userId: number, year: number)
        )}`,
     ),
     // the household's plays: a total and the most played, per type — a range on idx_plays_played_item
-    d1
+    plays: d1
       .prepare(
         `WITH p AS (
            SELECT i.media_type AS type, p.item_id, i.title, count(*) AS plays, max(p.played_on) AS last
            FROM plays p JOIN items i ON i.id = p.item_id
-           WHERE p.played_on >= ?1 AND p.played_on < ?2 AND i.media_type IN (${PLAYABLE_SQL})
+           WHERE p.played_on >= ?1 AND p.played_on < ?2 AND i.media_type IN (${PLAYABLE_SQL})${playing.sql}
            GROUP BY p.item_id
          )
          SELECT type, NULL AS id, NULL AS title, sum(plays) AS plays, count(*) AS items, 0 AS rn FROM p GROUP BY type
@@ -206,7 +232,72 @@ export async function yearInReview(d1: D1Database, userId: number, year: number)
          ) WHERE rn <= ${PLAYS_TOP}
          ORDER BY type, rn`,
       )
-      .bind(from, to),
+      .bind(from, to, ...playing.binds),
+    // the years there is anything to show for
+    years: d1.prepare(yearsWithData(anyReads.sql, anyPlays.sql)).bind(...anyReads.binds),
+  };
+}
+
+const rowsOf = <T>(r: D1Result | undefined) => (r?.results ?? []) as T[];
+
+/** What the year's statements returned, read into the page's shapes — whichever of them a caller ran. */
+function readYear(
+  into: { mine: YearStats; household: YearStats; plays: { vinyl: PlayStats; boardgame: PlayStats } },
+  got: Partial<Record<'months' | 'authors' | 'tags' | 'ratings' | 'topRated' | 'lengths' | 'fastest' | 'plays', D1Result>>,
+): void {
+  for (const m of rowsOf<{ scope: string; month: number; books: number; pages: number; withLength: number }>(got.months)) {
+    const s = into[scopeOf(m.scope)];
+    const slot = s.months[m.month - 1];
+    if (!slot) continue; // not a month: a date the app never writes
+    slot.books = m.books;
+    slot.pages = m.pages;
+    s.books += m.books;
+    s.pages += m.pages;
+    s.withLength += m.withLength;
+  }
+  for (const a of rowsOf<{ scope: string; name: string; books: number; finishes: number }>(got.authors)) {
+    into[scopeOf(a.scope)].authors.push({ name: a.name, books: a.books, finishes: a.finishes });
+  }
+  for (const t of rowsOf<{ scope: string; name: string; books: number }>(got.tags)) {
+    into[scopeOf(t.scope)].tags.push({ name: t.name, books: t.books });
+  }
+  for (const r of rowsOf<{ scope: string; average: number; n: number }>(got.ratings)) {
+    into[scopeOf(r.scope)].rating = { average: r.average, count: r.n };
+  }
+  for (const r of rowsOf<{ scope: string; id: number; title: string; creators: string | null; rating: number }>(got.topRated)) {
+    into[scopeOf(r.scope)].topRated.push({ id: r.id, title: r.title, creators: r.creators, rating: r.rating });
+  }
+  for (const l of rowsOf<{ which: string; scope: string; item_id: number; title: string; length: number }>(got.lengths)) {
+    into[scopeOf(l.scope)][l.which === 'longest' ? 'longest' : 'shortest'] = { id: l.item_id, title: l.title, length: l.length };
+  }
+  for (const f of rowsOf<{ scope: string; item_id: number; title: string; days: number }>(got.fastest)) {
+    into[scopeOf(f.scope)].fastest = { id: f.item_id, title: f.title, days: f.days };
+  }
+  for (const p of rowsOf<{ type: string; id: number | null; title: string | null; plays: number; items: number; rn: number }>(got.plays)) {
+    const log = p.type === 'vinyl' ? into.plays.vinyl : p.type === 'boardgame' ? into.plays.boardgame : null;
+    if (!log) continue;
+    if (p.rn === 0) Object.assign(log, { plays: p.plays, items: p.items });
+    else if (p.id !== null) log.top.push({ id: p.id, title: p.title ?? '', plays: p.plays });
+  }
+}
+
+const yearsOf = (r: D1Result | undefined) => rowsOf<{ y: string }>(r).map((row) => Number(row.y));
+
+/**
+ * Everything the Year in review page shows for `year`, for `userId` and for the household, in one D1 batch: ten
+ * statements, each an aggregate over at most a year of finishes or plays, returning a few dozen rows between them.
+ */
+export async function yearInReview(d1: D1Database, userId: number, year: number): Promise<YearReview> {
+  const st = yearStatements(d1, userId, year);
+  const [months, authors, tags, ratings, topRated, lengths, fastest, plays, meta, years] = await d1.batch([
+    st.months,
+    st.authors,
+    st.tags,
+    st.ratings,
+    st.topRated,
+    st.lengths,
+    st.fastest,
+    st.plays,
     // the finished books with no end date, which are in no year, and how many members there are
     d1
       .prepare(
@@ -216,8 +307,7 @@ export async function yearInReview(d1: D1Database, userId: number, year: number)
          WHERE r.status = 'completed' AND r.ended_on IS NULL AND i.media_type = 'book'`,
       )
       .bind(userId),
-    // the years there is anything to show for
-    d1.prepare(YEARS_WITH_DATA),
+    st.years,
   ]);
 
   const review: YearReview = {
@@ -229,44 +319,77 @@ export async function yearInReview(d1: D1Database, userId: number, year: number)
     years: [],
     members: 0,
   };
-  const rowsOf = <T>(r: D1Result | undefined) => (r?.results ?? []) as T[];
-  for (const m of rowsOf<{ scope: string; month: number; books: number; pages: number; withLength: number }>(months)) {
-    const s = review[scopeOf(m.scope)];
-    const slot = s.months[m.month - 1];
-    if (!slot) continue; // not a month: a date the app never writes
-    slot.books = m.books;
-    slot.pages = m.pages;
-    s.books += m.books;
-    s.pages += m.pages;
-    s.withLength += m.withLength;
-  }
-  for (const a of rowsOf<{ scope: string; name: string; books: number; finishes: number }>(authors)) {
-    review[scopeOf(a.scope)].authors.push({ name: a.name, books: a.books, finishes: a.finishes });
-  }
-  for (const t of rowsOf<{ scope: string; name: string; books: number }>(tags)) {
-    review[scopeOf(t.scope)].tags.push({ name: t.name, books: t.books });
-  }
-  for (const r of rowsOf<{ scope: string; average: number; n: number }>(ratings)) {
-    review[scopeOf(r.scope)].rating = { average: r.average, count: r.n };
-  }
-  for (const r of rowsOf<{ scope: string; id: number; title: string; creators: string | null; rating: number }>(topRated)) {
-    review[scopeOf(r.scope)].topRated.push({ id: r.id, title: r.title, creators: r.creators, rating: r.rating });
-  }
-  for (const l of rowsOf<{ which: string; scope: string; item_id: number; title: string; length: number }>(lengths)) {
-    review[scopeOf(l.scope)][l.which === 'longest' ? 'longest' : 'shortest'] = { id: l.item_id, title: l.title, length: l.length };
-  }
-  for (const f of rowsOf<{ scope: string; item_id: number; title: string; days: number }>(fastest)) {
-    review[scopeOf(f.scope)].fastest = { id: f.item_id, title: f.title, days: f.days };
-  }
-  for (const p of rowsOf<{ type: string; id: number | null; title: string | null; plays: number; items: number; rn: number }>(plays)) {
-    const log = p.type === 'vinyl' ? review.plays.vinyl : p.type === 'boardgame' ? review.plays.boardgame : null;
-    if (!log) continue;
-    if (p.rn === 0) Object.assign(log, { plays: p.plays, items: p.items });
-    else if (p.id !== null) log.top.push({ id: p.id, title: p.title ?? '', plays: p.plays });
-  }
+  readYear(review, { months, authors, tags, ratings, topRated, lengths, fastest, plays });
   const counts = rowsOf<{ members: number; mine: number; household: number }>(meta)[0];
   review.undated = { mine: counts?.mine ?? 0, household: counts?.household ?? 0 };
   review.members = counts?.members ?? 0;
-  review.years = rowsOf<{ y: string }>(years).map((r) => Number(r.y));
+  review.years = yearsOf(years);
   return review;
+}
+
+// ---------- a share link's year in review (ARCH.md §16 #115) ----------
+
+/**
+ * A share link's items as a YearWithin: the items its own filters select (itemIdsSql() — itemFilterWhere(), as its
+ * listing) — owned or not, for reading as for plays, exactly as the app's own page counts (the owner's decision of
+ * 2026-12-02: a book read and not owned is still a book read). What is inside the link is the link's filters' to say:
+ * one captured as owned-only counts only owned books. A Not owned item's own share page still claims no read (§16
+ * #13) — that is toPublicItem()'s rule, and it is unchanged.
+ */
+const withinLink =
+  (d1: D1Database, libraryId: number | null, f: ItemFilters): YearWithin =>
+  (first) => {
+    const ids = itemIdsSql(d1, libraryId, f, first);
+    return { sql: ` AND i.id IN (${ids.sql})`, binds: ids.binds };
+  };
+
+/** A member's goal as a share page may show it: the display name, the target, and the count the app shows them. */
+export type ShareGoal = { name: string; target: number; count: number };
+
+/** How many goals a share page lists: a household has a handful of members. */
+export const SHARE_GOALS_LIMIT = 50;
+
+export type ShareYear = {
+  year: number;
+  /** the household's reading, over the link's books alone — owned or not */
+  stats: YearStats;
+  plays: { vinyl: PlayStats; boardgame: PlayStats };
+  /** the years with a finish or a play inside the link, newest first */
+  years: number[];
+  goals: ShareGoal[];
+};
+
+/** The years a share link's Year in review can show: those with a dated finish or a play of an item inside it. */
+export async function shareYears(d1: D1Database, libraryId: number | null, f: ItemFilters): Promise<number[]> {
+  // any year stands in: the years statement doesn't read it
+  return yearsOf(await yearStatements(d1, null, 2000, withinLink(d1, libraryId, f)).years.all());
+}
+
+/**
+ * A share link's Year in review, in one D1 batch: the household's year counted over the items inside the link alone —
+ * the app's own statements with the link's filter added and nobody as the member, so no "You", no per-member figure.
+ * Not asked for at all: the fastest read (it is two dates), the undated count, how many members there are.
+ * `goals` adds each goal set for that year by a member who has a display name, counted by goalCountSql() exactly as
+ * the app counts it — over all that member finished, not only this link's books; the caller asks only while goals and
+ * names are both on for share pages. Never a username, never a member without a display name.
+ */
+export async function shareYear(d1: D1Database, libraryId: number | null, f: ItemFilters, year: number, opts: { goals: boolean }): Promise<ShareYear> {
+  const st = yearStatements(d1, null, year, withinLink(d1, libraryId, f));
+  const statements = [st.months, st.authors, st.tags, st.ratings, st.topRated, st.lengths, st.plays, st.years];
+  if (opts.goals) {
+    statements.push(
+      d1
+        .prepare(
+          `SELECT u.display_name AS name, g.target AS target, ${goalCountSql('g')} AS count
+           FROM reading_goals g JOIN users u ON u.id = g.user_id
+           WHERE g.year = ?1 AND trim(coalesce(u.display_name, '')) <> ''
+           ORDER BY u.display_name, g.id LIMIT ${SHARE_GOALS_LIMIT}`,
+        )
+        .bind(year),
+    );
+  }
+  const [months, authors, tags, ratings, topRated, lengths, plays, years, goals] = await d1.batch(statements);
+  const read = { mine: emptyStats(), household: emptyStats(), plays: { vinyl: emptyPlays(), boardgame: emptyPlays() } };
+  readYear(read, { months, authors, tags, ratings, topRated, lengths, plays });
+  return { year, stats: read.household, plays: read.plays, years: yearsOf(years), goals: opts.goals ? rowsOf<ShareGoal>(goals) : [] };
 }

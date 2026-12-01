@@ -1,6 +1,8 @@
 // The privacy invariants as one test (docs/privacy.md): a household whose every private field holds a sentinel no
 // real page would print, then every byte served outside the app — share pages, their item pages and feeds, a gift
 // list, the connection endpoints — searched for each one. A new private column, or a new public surface, joins here.
+// The pages a share link has only by a switch of their own (§16 #113) are checked both ways: off, what they would
+// publish is as forbidden as the rest; on, each carries what its switch is for and nothing else.
 import { env } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createConnectionView } from '../src/db/federation';
@@ -45,6 +47,7 @@ const NEVER = {
   lenderNote: 'CANARY-LENDNOTE',
   usernameAdmin: 'canaryadminlogin',
   usernameMember: 'canarymemberlogin',
+  namelessGoal: /\b3[,.\s]?838\b/, // the goal of a member with no display name (§16 #115): not even with every switch on
   otherReadBegan: '2011-02-03', // a read that isn't the household's summary: its dates are nobody's business
   otherReadEnded: '2011-03-04',
   playedOn: '2017-05-06',
@@ -60,13 +63,40 @@ const NEVER = {
   savedView: 'CANARY-SAVEDVIEW',
   conditionKey: /media_?condition|sleeve_?condition/i,
   moneyKey: /purchase_?(price|currency)/i,
+  // a review's other times (§16 #113): when its row was made and last touched, when its rating was given once it has
+  // words, and the time of day of anything — a switch publishes the day its words were written and nothing else
+  // (each date as a page writes it and as an RSS feed does)
+  reviewMade: /2014-06-07|0?7 Jun 2014/,
+  reviewTouched: /2015-08-09|0?9 Aug 2015/,
+  reviewRated: /2016-10-11|11 Oct 2016/,
+  reviewTimes: /01:02:03|04:05:06|07:08:09|14:15:16/,
 } as const;
+
+/**
+ * Published only by a switch of its own, off for every instance until an admin says so (§16 #113): with the switch
+ * off it is as forbidden as anything in NEVER, on every page and feed; with it on it appears on that switch's own
+ * pages and nowhere else.
+ */
+const BY_SWITCH = {
+  reviewDay: /2018-02-13|13 Feb 2018/, // the day a review's words were written: the Ratings and reviews page and its feeds
+  goalTarget: /\b4[,.\s]?747\b/, // (whole numbers: a share token is hex, and may hold the digits) a member's reading goal, in any grouping: the Year in review page of its year (§16 #115)
+} as const;
+/** The pages each switch adds under a share link, and what each alone may carry of BY_SWITCH. */
+const SWITCH_PAGES: Array<{ path: RegExp; may: Array<keyof typeof BY_SWITCH> }> = [
+  { path: /\/reviews(\.atom|\.rss)?$/, may: ['reviewDay'] },
+  { path: /\/now$/, may: [] }, // what it publishes is that a book is being read, and an order of plays: no sentinel of its own
+  { path: /\/year(\/\d{4})?$/, may: ['goalTarget'] }, // and the months finishes fell in, as counts: no sentinel either
+];
+/** The year the household's summary read ended in, where its goal is set so a year page has both. */
+const GOAL_YEAR = 2019;
+/** Their paths under a token: each a 404 with its switch off, and on a gift list always. */
+const SWITCHED = ['reviews', 'reviews.atom', 'reviews.rss', 'now', 'year', `year/${GOAL_YEAR}`];
 
 /** Never on a share page or its feeds — though a connection may hold them. */
 const NEVER_ON_SHARES = {
   summaryReadBegan: '2019-03-17',
   summaryReadEnded: '2019-04-23',
-  goalTarget: '4747',
+  openReadBegan: '2023-06-07', // when the read still going on was started: not even the Reading now page says (§16 #114)
 } as const;
 
 /** Never to a connection or on a shelf's share page — a gift list alone publishes a purchase link. */
@@ -79,7 +109,7 @@ const misses = (body: string, never: Record<string, string | RegExp>) =>
     .filter(([, v]) => (typeof v === 'string' ? body.includes(v) : v.test(body)))
     .map(([k]) => k);
 
-async function household() {
+async function household(opts: { extras: boolean } = { extras: true }) {
   const asha = await member(NEVER.usernameAdmin, 'admin');
   const ravi = await member(NEVER.usernameMember);
   await setDisplayName(env.DB, asha.id, 'Asha of the Hill');
@@ -99,7 +129,14 @@ async function household() {
     status: 'completed', beganOn: NEVER_ON_SHARES.summaryReadBegan, completedOn: NEVER_ON_SHARES.summaryReadEnded, rating: 8, review: 'A public review.',
   });
   await addPastRead(env.DB, book.id, { status: 'completed', beganOn: NEVER.otherReadBegan, endedOn: NEVER.otherReadEnded }, ravi.id);
-  await startRead(env.DB, book.id, new Date().toISOString().slice(0, 10), ravi.id);
+  // the admin's review of it, with every time a review row holds: only the day of `reviewed_at` is ever published
+  await env.DB.prepare(
+    `UPDATE reviews SET created_at = '2014-06-07 01:02:03', updated_at = '2015-08-09 04:05:06',
+       rated_at = '2016-10-11 07:08:09', reviewed_at = '2018-02-13 14:15:16' WHERE item_id = ?1`,
+  )
+    .bind(book.id)
+    .run();
+  await startRead(env.DB, book.id, NEVER_ON_SHARES.openReadBegan, ravi.id);
   await addProgress(env.DB, book.id, 40, ravi.id);
   await addQuote(env.DB, book.id, asha.id, { text: NEVER.privateQuote, page: '12', note: NEVER.quoteNote, shared: false });
   await addQuote(env.DB, book.id, asha.id, { text: 'A quote the household shares.', page: '13', note: NEVER.quoteNote, shared: true });
@@ -127,6 +164,9 @@ async function household() {
   await setWant(env.DB, wanted.id, asha.id, true);
   await addPurchaseLink(env.DB, wanted.id, { label: 'A shop', url: `https://shop.example/${LINK}` });
   const borrowed = await createItem(env.DB, { ...secret, libraryId: shelf.id, mediaType: 'book', title: 'Canary Borrowed', copies: 0 });
+  // …and being read all the same, with a page recorded: Reading now lists it, Not owned, and never its page
+  await startRead(env.DB, borrowed.id, NEVER_ON_SHARES.openReadBegan, asha.id);
+  await addProgress(env.DB, borrowed.id, 66, asha.id);
   expect(
     await borrowIfNotOwned(env.DB, { itemId: borrowed.id, lender: NEVER.lender, borrowedOn: '2026-01-02', contact: NEVER.borrowerContact, dueOn: NEVER.loanDue, note: NEVER.lenderNote }),
   ).toBe(true);
@@ -141,9 +181,14 @@ async function household() {
   expect(importedBook.details).not.toContain('CANARY');
 
   await saveView(env.DB, { libraryId: shelf.id, name: NEVER.savedView, params: `q=${NEVER.location}`, createdBy: asha.id });
-  await setGoal(env.DB, asha.id, new Date().getUTCFullYear(), Number(NEVER_ON_SHARES.goalTarget), actor(asha));
-  // every switch on: the most a household can publish
-  await updateSiteSettings(env.DB, { progressOnShares: true, progressToConnections: true, namesOnShares: true, namesToConnections: true, goalsToConnections: true });
+  await setGoal(env.DB, asha.id, GOAL_YEAR, 4747, actor(asha));
+  await setGoal(env.DB, ravi.id, GOAL_YEAR, 3838, actor(ravi)); // no display name: his goal is never published at all
+  // every switch on: the most a household can publish — but for the pages that are each a switch of their own
+  // (§16 #113), which a test asks for or leaves off, as every instance has them until an admin says otherwise
+  await updateSiteSettings(env.DB, {
+    progressOnShares: true, progressToConnections: true, namesOnShares: true, namesToConnections: true, goalsToConnections: true,
+    reviewsOnShares: opts.extras, nowOnShares: opts.extras, yearOnShares: opts.extras, goalsOnShares: opts.extras,
+  });
 
   const shelfShare = await createShare(env.DB, { token: newShareToken(), name: 'Our fiction', libraryId: shelf.id });
   const giftShare = await createShare(env.DB, { token: newShareToken(), name: 'Wants', libraryId: null, wantUserId: asha.id });
@@ -184,13 +229,20 @@ describe('the canaries', () => {
     expect(own).toMatch(NEVER.price);
   });
 
-  it('never reach a shelf’s share page, its item pages or its feeds', async () => {
-    const h = await household();
+  it('never reach a shelf’s share page, its item pages or its feeds — nor, with their switches off, what the switched pages publish', async () => {
+    const h = await household({ extras: false });
     const pages = await crawl(h.shelfShare.token);
     const paths = [...pages.keys()];
-    // it went everywhere: the listing, each item's page, both feeds
+    // it went everywhere: the listing, each item's page, both feeds — and nowhere else, for there is nowhere else
     for (const i of Object.values(h.items)) expect(paths).toContain(`/share/${h.shelfShare.token}/items/${i.id}`);
     expect(paths.filter((p) => /feed\.(atom|rss)$/.test(p))).toHaveLength(2);
+    expect(paths).toHaveLength(Object.values(h.items).length + 3);
+    // the switched pages don't exist: each answers as an unknown path does, with the sentinels as absent as anywhere
+    for (const extra of SWITCHED) {
+      const res = await as(null, `/share/${h.shelfShare.token}/${extra}`);
+      expect(res.status, extra).toBe(404);
+      pages.set(`/share/${h.shelfShare.token}/${extra}`, await res.text());
+    }
     const all = [...pages.values()].join('\n');
     for (const title of ['Canary Book', 'Canary Record', 'Canary Game', 'Canary Wanted', 'Canary Borrowed', 'Canary Imported', 'A public review.']) expect(all).toContain(title);
     expect(all).toContain('A public fact'); // the imported row's libib column did reach details, and the page: only the unknown one is held back
@@ -199,13 +251,61 @@ describe('the canaries', () => {
     expect(all).toContain('A quote the household shares.');
 
     for (const [path, body] of pages) {
-      expect(misses(body, { ...NEVER, ...NEVER_ON_SHARES, link: LINK }), path).toEqual([]);
+      expect(misses(body, { ...NEVER, ...NEVER_ON_SHARES, ...BY_SWITCH, link: LINK }), path).toEqual([]);
       expect(body, path).not.toMatch(/href="\/(items|libraries|loans|account|search|login)\b/); // no way into the app
     }
     // the game's own page says how many times it was played and nothing of who: not even the display name names are on for
     const gamePage = pages.get(`/share/${h.shelfShare.token}/items/${h.items.game.id}`)!;
     expect(gamePage).toContain('<dt>Played</dt>');
     expect(gamePage).not.toContain('Asha of the Hill');
+  });
+
+  it('with every switched page on, each publishes only what its switch is for — and still nothing else', async () => {
+    const h = await household({ extras: true });
+    const pages = await crawl(h.shelfShare.token);
+    const paths = [...pages.keys()];
+    // the crawl found the new pages from the listing, as a visitor or a feed reader would
+    for (const extra of SWITCHED) expect(paths).toContain(`/share/${h.shelfShare.token}/${extra}`);
+    for (const i of Object.values(h.items)) expect(paths).toContain(`/share/${h.shelfShare.token}/items/${i.id}`);
+
+    for (const [path, body] of pages) {
+      // everything that was never to leave still doesn't — on the new pages as on the old
+      expect(misses(body, { ...NEVER, ...NEVER_ON_SHARES, link: LINK }), path).toEqual([]);
+      expect(body, path).not.toMatch(/href="\/(items|libraries|loans|account|search|login)\b/);
+      // and what a switch publishes is on that switch's pages alone
+      const may = SWITCH_PAGES.filter((s) => s.path.test(path)).flatMap((s) => s.may);
+      const kept = Object.fromEntries(Object.entries(BY_SWITCH).filter(([k]) => !may.includes(k as keyof typeof BY_SWITCH)));
+      expect(misses(body, kept), path).toEqual([]);
+    }
+    // the switch did publish what it is for, so the check above had something to find
+    for (const extra of ['reviews', 'reviews.atom', 'reviews.rss']) {
+      const body = pages.get(`/share/${h.shelfShare.token}/${extra}`)!;
+      expect(body, extra).toMatch(BY_SWITCH.reviewDay);
+      expect(body, extra).toContain('A public review.');
+      expect(body, extra).toContain('Asha of the Hill'); // names are on: the display name went, so the username had its chance
+    }
+    // Reading now: the book being read, its reader — without a display name, "A member" — and their page, since
+    // progress and names are on; the book the household doesn't own, its reader named, badged Not owned and with no
+    // page (its own share page shows none); then the record and the game in the order played. No date of any of it,
+    // nobody at a play.
+    const now = pages.get(`/share/${h.shelfShare.token}/now`)!;
+    expect(now).toMatch(/Canary Book[\s\S]*A member[\s\S]*p\. 40[\s\S]*Recently played/);
+    expect(now.slice(now.indexOf('Recently played'))).toMatch(/Canary (Record|Game)[\s\S]*Canary (Record|Game)/);
+    const reading = now.slice(0, now.indexOf('Recently played'));
+    expect(reading).toMatch(/Canary Borrowed[\s\S]*Not owned[\s\S]*Asha of the Hill/);
+    expect(reading).not.toMatch(/p\. 66|22%/);
+    expect(pages.get(`/share/${h.shelfShare.token}/items/${h.items.borrowed.id}`)).not.toMatch(/p\. 66|progress-track/);
+    expect(now).not.toMatch(/Canary Wanted|\d{4}-\d{2}-\d{2}/);
+    expect(now.slice(now.indexOf('Recently played'))).not.toContain('Asha of the Hill');
+    // Year in review: a page for each year the link has something for — the summary read's, the other read's, the
+    // plays' — each a count a month and never a day; the goal on its own year's page alone, by display name
+    for (const year of [2019, 2011, 2017]) expect(paths).toContain(`/share/${h.shelfShare.token}/year/${year}`);
+    const year = pages.get(`/share/${h.shelfShare.token}/year/${GOAL_YEAR}`)!.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    expect(year).toContain('1 Book finished');
+    expect(year).toContain('April 1 300');
+    expect(year).toMatch(/Asha of the Hill 1 of 4,747/);
+    expect(year).not.toMatch(/A member|\d{4}-\d{2}-\d{2}/);
+    expect(pages.get(`/share/${h.shelfShare.token}/year/2011`)).not.toMatch(BY_SWITCH.goalTarget);
   });
 
   it('never reach a gift list — which shows the shop link and nothing else of the item’s', async () => {
@@ -216,7 +316,12 @@ describe('the canaries', () => {
     expect(all).toContain(LINK); // the one place a purchase link is public
     expect(all).not.toContain('Canary Book'); // owned: not a want
     for (const [path, body] of pages) {
-      expect(misses(body, { ...NEVER, ...NEVER_ON_SHARES, sharedField: SHARED_FIELD.value, sharedFieldName: SHARED_FIELD.name }), path).toEqual([]);
+      expect(misses(body, { ...NEVER, ...NEVER_ON_SHARES, ...BY_SWITCH, sharedField: SHARED_FIELD.value, sharedFieldName: SHARED_FIELD.name }), path).toEqual([]);
+    }
+    // every switched page is on, and a gift list has none of them
+    for (const extra of SWITCHED) {
+      expect((await as(null, `/share/${h.giftShare.token}/${extra}`)).status, extra).toBe(404);
+      expect([...pages.keys()].some((p) => p.endsWith(`/${extra}`)), extra).toBe(false);
     }
   });
 
@@ -264,7 +369,7 @@ describe('the canaries', () => {
       const res = await as(null, path);
       const body = await res.text();
       expect(body, path).not.toContain('Canary');
-      expect(misses(`${res.headers.get('location') ?? ''}\n${body}`, { ...NEVER, ...NEVER_ON_SHARES, link: LINK }), path).toEqual([]);
+      expect(misses(`${res.headers.get('location') ?? ''}\n${body}`, { ...NEVER, ...NEVER_ON_SHARES, ...BY_SWITCH, link: LINK }), path).toEqual([]);
     }
   });
 });

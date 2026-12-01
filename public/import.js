@@ -99,24 +99,24 @@
   // What the columns nobody recognises become (ARCH.md §16 #119): private custom fields of their names — never the
   // item's details, which share pages show — and every column left out, by name, with why. `u` is the server's report
   // for a preview's sample, or the batches' reports joined (joinUnknown); `will` words it for a preview.
-  const KEYS = ['created', 'onto', 'full', 'member', 'unusable', 'reserved'];
+  const KEYS = ['created', 'filled', 'full', 'member', 'unusable', 'reserved'];
   function joinUnknown(into, u) {
     if (!u) return into;
     for (const k of KEYS) for (const name of u[k] ?? []) if (!into[k].includes(name)) into[k].push(name);
     // a field one batch made is one the next finds already here
-    into.onto = into.onto.filter((name) => !into.created.includes(name));
+    into.filled = into.filled.filter((name) => !into.created.includes(name));
     into.values += u.values ?? 0;
     into.unfit += u.unfit ?? 0;
     return into;
   }
-  const noUnknown = () => ({ created: [], onto: [], full: [], member: [], unusable: [], reserved: [], values: 0, unfit: 0 });
+  const noUnknown = () => ({ created: [], filled: [], full: [], member: [], unusable: [], reserved: [], values: 0, unfit: 0 });
   function sayUnknown(u, will, where) {
     if (!u) return;
     const list = (names) => names.join(', ');
     if (u.created.length) {
       append(`Columns not recognised ${where} ${will ? 'will become' : 'became'} private custom fields, shown on the item’s page and never on a share page unless an admin switches the field on under Members: ${list(u.created)}.`);
     }
-    if (u.onto.length) append(`Columns that match a custom field here ${will ? 'will fill' : 'filled'} it: ${list(u.onto)}.`);
+    if (u.filled.length) append(`Columns that match a custom field here ${will ? 'will fill' : 'filled'} it: ${list(u.filled)}.`);
     if (u.full.length) append(`Not imported — the household already has all the custom fields it can (remove one under Members, or rename the column to a field that exists): ${list(u.full)}.`);
     if (u.member.length) append(`Not imported — only an admin’s import adds a custom field (ask an admin to add fields of these names under Members first, or to run the import): ${list(u.member)}.`);
     if (u.unusable.length) append(`Not imported — a custom field’s name holds at most 40 characters: ${list(u.unusable)}.`);

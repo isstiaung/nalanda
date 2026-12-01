@@ -17,6 +17,7 @@ import {
 import { itemStamp } from '../src/federation/items';
 import { commentCreate, parseInboxMessage } from '../src/federation/messages';
 import { A, answerOutbound, connectPeer, instanceA, json, makeKeys, makePeer, sessionCookie, setUpA, signedBy, type Keys, type Peer } from './federation-helpers';
+import { jpegBytes } from './fetch-mock';
 import { member, upgradedSwitches } from './member-helpers';
 import { COVER_KEY, descriptorOf, peerSide, retryDue, rows, theirRecommendation, to } from './recommend-helpers';
 
@@ -563,15 +564,15 @@ describe('the Recommended list', () => {
       if (url.href === `https://coverartarchive.org/release-group/${RG}/front-500`) {
         return new Response(null, { status: 307, headers: { location: 'https://archive.org/download/mbid-x/front.jpg' } });
       }
-      if (url.href === 'https://archive.org/download/mbid-x/front.jpg') return new Response(new Uint8Array(900).fill(3), { headers: { 'content-type': 'image/jpeg' } });
-      if (url.pathname === `/covers/${COVER_KEY}`) return new Response(new Uint8Array(900).fill(7), { headers: { 'content-type': 'image/jpeg' } });
+      if (url.href === 'https://archive.org/download/mbid-x/front.jpg') return new Response(jpegBytes(900, 3), { headers: { 'content-type': 'image/jpeg' } });
+      if (url.pathname === `/covers/${COVER_KEY}`) return new Response(jpegBytes(900, 7), { headers: { 'content-type': 'image/jpeg' } });
       return json({}, 404);
     });
     await a.postForm(`/recommendations/${id}/want`, { libraryId: String(shelfId) }, asha.cookie);
     expect(to(log, `/covers/${COVER_KEY}`)).toEqual([]); // their cover is never asked for
     const [made] = await rows<{ cover_key: string }>('SELECT cover_key FROM items WHERE title = ?1 AND copies = 0', 'Kind of Blue');
     const stored = await env.COVERS.get(made!.cover_key);
-    expect(new Uint8Array(await stored!.arrayBuffer())).toEqual(new Uint8Array(900).fill(3)); // the archive's bytes
+    expect(new Uint8Array(await stored!.arrayBuffer())).toEqual(jpegBytes(900, 3)); // the archive's bytes
     expect(log.map((r) => new URL(r.url).hostname).filter((h) => h.includes('discogs'))).toEqual([]);
   });
 
@@ -614,7 +615,7 @@ describe('the Recommended list', () => {
     const log = answerOutbound((req) => {
       const url = new URL(req.url);
       // raster-sized bytes, and no Content-Type at all
-      if (url.pathname === `/covers/${COVER_KEY}`) return new Response(new Uint8Array(900).fill(7), { headers: {} });
+      if (url.pathname === `/covers/${COVER_KEY}`) return new Response(jpegBytes(900, 7), { headers: {} });
       return json({}, 404);
     });
     await a.postForm(`/recommendations/${id}/want`, { libraryId: String(shelfId) }, asha.cookie);

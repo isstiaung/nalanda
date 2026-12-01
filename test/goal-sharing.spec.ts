@@ -163,16 +163,16 @@ describe('goal entries, as they happen', () => {
     await setGoal(env.DB, asha.id, thisYear(), 3, actor(asha));
     // two books finished long ago this year, added now: they count, but nothing is announced for them
     const early = `${thisYear()}-01-01`;
-    if (early < new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10)) {
-      await finished(asha, { title: 'January', libraryId: fiction.id }, early);
-    }
+    // in the first days of January there is no "long ago this year" — and on the 1st, `early` is the day every entry is recorded
+    const backDated = early < new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
+    if (backDated) await finished(asha, { title: 'January', libraryId: fiction.id }, early);
     await finished(asha, { title: 'Today', libraryId: fiction.id });
     await finished(asha, { title: 'Also today', libraryId: fiction.id });
     await finished(asha, { title: 'And one more', libraryId: fiction.id });
 
     const all = await pull();
     const text = JSON.stringify(all.entries.filter((e) => e.kind.startsWith('goal_')));
-    expect(text).not.toContain(early); // no read's date — only when each entry was recorded
+    if (backDated) expect(text).not.toContain(early); // no read's date — only when each entry was recorded
     expect(text).not.toMatch(/"(ended|began|completed)/i);
     expect(goalLines(all.entries).map((l) => l.split(' ')[1])).toEqual(['goal_set', 'goal_halfway', 'goal_reached']);
     // Kids holds none of those books: the goal, yes; the milestones their finishes made, no
@@ -377,7 +377,7 @@ describe('a line crossed without news', () => {
   it('announces a halfway crossed silently at the next live finish below the target', async () => {
     const asha = await named('u-asha', 'Asha', 'admin');
     const y = thisYear();
-    if (daysAgo(6).slice(0, 4) !== String(y)) return;
+    if (daysAgo(7).slice(0, 4) !== String(y)) return; // as above — and this one reaches back seven days
     await setGoal(env.DB, asha.id, y, 6, actor(asha));
     for (const [i, d] of [5, 6, 7].entries()) await finished(asha, { title: `Old ${i}` }, daysAgo(d)); // 3 of 6, silently
     expect(goalLines((await pull()).entries)).toEqual([`Asha goal_set 0/6 ${y}`]);

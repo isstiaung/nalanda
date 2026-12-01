@@ -20,6 +20,7 @@ import { ledgerDate, ledgerDateTime } from '../lib/dates';
 import { CoverPhotoField } from './cover-photo';
 import { ALL_FORMATS, FORMATS, formatLabel, formatsOf, MAX_EDITIONS_PER_ITEM, type EditionDraft } from '../lib/formats';
 import { DEFAULT_LANGUAGE, LANGUAGES, languageName } from '../lib/language';
+import { ENGLISH, type Translator } from '../i18n';
 import { Fill, lengthUnit, mediaLabel, statusLabel, useI18n } from './i18n';
 
 export const MEDIA_LABEL: Record<MediaType, string> = {
@@ -74,14 +75,15 @@ export const STATUS_LABEL: Record<ItemStatus, string> = {
  * "Board games · In progress · Owned" — how a share view's captured filters read. A gift list reads as its member's
  * want list: `wantOf` is their username, for the admin's own pages inside the app — never a public one.
  */
-export function shareScopeLabel(v: Share, wantOf?: string | null): string {
-  if (v.wantUserId !== null) return `Want list · ${wantOf ?? 'a member'}`;
+export function shareScopeLabel(v: Share, wantOf?: string | null, i18n: Translator = ENGLISH): string {
+  const { t } = i18n;
+  if (v.wantUserId !== null) return t('scope.want_list', { name: wantOf ?? t('scope.a_member') });
   const parts: string[] = [];
   if (v.tag) parts.push(`#${v.tag}`);
-  if (v.mediaType) parts.push(MEDIA_LABEL[v.mediaType]);
-  if (v.status) parts.push(STATUS_LABEL[v.status]);
-  if (v.owned !== null) parts.push(v.owned ? 'Owned' : 'Not owned');
-  return parts.length ? parts.join(' · ') : 'Whole shelf';
+  if (v.mediaType) parts.push(mediaLabel(i18n, v.mediaType));
+  if (v.status) parts.push(statusLabel(i18n, v.status));
+  if (v.owned !== null) parts.push(v.owned ? t('pill.owned') : t('pill.not_owned'));
+  return parts.length ? parts.join(' · ') : t('scope.whole_shelf');
 }
 
 const STATUS_PILL_CLASS: Record<ItemStatus, string> = {
@@ -705,47 +707,49 @@ type PlayLine = { id: number; playedOn: string; loggedBy: number | null; players
 type Tally = { userId: number | null; name: string | null; plays: number; wins: number };
 
 /** A player's name inside the app: a member's username, a guest's name as typed, or how a member removed since reads. */
-const seatName = (people: Person[], seat: { userId: number | null; name: string | null }): string =>
-  seat.userId !== null ? personName(people, seat.userId) : (seat.name ?? 'Former member');
+const seatName = (people: Person[], seat: { userId: number | null; name: string | null }, former: string): string =>
+  seat.userId !== null ? personName(people, seat.userId) : (seat.name ?? former);
 
 /**
  * Who played, and who won (§16 #108) — the fields of the log form's "Who played?" and of a play's players page. Every
  * member a row with "played" and "won"; the guests already there, then blank rows for more; a seat a removed member
  * left stays as a row to keep or untick. Every box is named for its person, since a column of "won" says nothing to a
- * screen reader. A ticked "won" counts as played. In the app only: nothing here is ever published.
+ * screen reader. A ticked "won" counts as played. In the app only: nothing here is ever published. `titled`: the page
+ * around the fields already says "Who played" in its heading, so the legend is kept for a screen reader alone.
  */
-export const PlayersFields: FC<{ people: Person[]; players?: PlayerSeat[] }> = ({ people, players = [] }) => {
+export const PlayersFields: FC<{ people: Person[]; players?: PlayerSeat[]; titled?: boolean }> = ({ people, players = [], titled }) => {
+  const { t } = useI18n();
   const seated = new Map(players.filter((p) => p.userId !== null).map((p) => [p.userId, p]));
   const guests = players.filter((p) => p.userId === null && p.name !== null);
   const former = players.filter((p) => p.userId === null && p.name === null);
   const guestRows = Math.min(guests.length + GUEST_ROWS, MAX_PLAYERS_PER_PLAY);
   return (
     <fieldset class="players-fields">
-      <legend>Who played</legend>
+      <legend class={titled ? 'sr-only' : undefined}>{t('plays.who')}</legend>
       <ul class="player-rows">
         {people.map((person) => (
           <li>
             <span class="player-name">{person.username}</span>
             <label>
-              <input type="checkbox" name="player" value={String(person.id)} checked={seated.has(person.id)} aria-label={`${person.username} played`} />
-              played
+              <input type="checkbox" name="player" value={String(person.id)} checked={seated.has(person.id)} aria-label={t('plays.name_played', { name: person.username })} />
+              {t('plays.played')}
             </label>
             <label>
-              <input type="checkbox" name="winner" value={String(person.id)} checked={!!seated.get(person.id)?.won} aria-label={`${person.username} won`} />
-              won
+              <input type="checkbox" name="winner" value={String(person.id)} checked={!!seated.get(person.id)?.won} aria-label={t('plays.name_won', { name: person.username })} />
+              {t('plays.won')}
             </label>
           </li>
         ))}
         {former.map((seat, n) => (
           <li>
-            <span class="player-name muted">Former member</span>
+            <span class="player-name muted">{t('plays.former')}</span>
             <label>
-              <input type="checkbox" name={`former${n}`} value="1" checked aria-label={`Former member ${n + 1} played`} />
-              played
+              <input type="checkbox" name={`former${n}`} value="1" checked aria-label={t('plays.former_played', { n: n + 1 })} />
+              {t('plays.played')}
             </label>
             <label>
-              <input type="checkbox" name={`formerWon${n}`} value="1" checked={seat.won} aria-label={`Former member ${n + 1} won`} />
-              won
+              <input type="checkbox" name={`formerWon${n}`} value="1" checked={seat.won} aria-label={t('plays.former_won', { n: n + 1 })} />
+              {t('plays.won')}
             </label>
           </li>
         ))}
@@ -756,13 +760,13 @@ export const PlayersFields: FC<{ people: Person[]; players?: PlayerSeat[] }> = (
               name={`guest${n}`}
               value={guests[n]?.name ?? ''}
               maxlength={MAX_GUEST_NAME}
-              placeholder="A guest’s name"
-              aria-label={`Guest ${n + 1}’s name`}
+              placeholder={t('plays.guest_placeholder')}
+              aria-label={t('plays.guest_name', { n: n + 1 })}
               autocomplete="off"
             />
             <label>
-              <input type="checkbox" name={`guestWon${n}`} value="1" checked={!!guests[n]?.won} aria-label={`Guest ${n + 1} won`} />
-              won
+              <input type="checkbox" name={`guestWon${n}`} value="1" checked={!!guests[n]?.won} aria-label={t('plays.guest_won', { n: n + 1 })} />
+              {t('plays.won')}
             </label>
           </li>
         ))}
@@ -772,22 +776,26 @@ export const PlayersFields: FC<{ people: Person[]; players?: PlayerSeat[] }> = (
 };
 
 /** A play's players on one line: each name, a winner's followed by "won" in words — never by colour or weight alone. */
-const PlayerNames: FC<{ people: Person[]; players: PlayerSeat[] }> = ({ people, players }) => (
-  <span class="play-players">
-    {players.map((seat, i) => (
-      <>
-        {i ? ', ' : ''}
-        {seat.won ? (
-          <>
-            <strong>{seatName(people, seat)}</strong> <span class="play-won">won</span>
-          </>
-        ) : (
-          seatName(people, seat)
-        )}
-      </>
-    ))}
-  </span>
-);
+const PlayerNames: FC<{ people: Person[]; players: PlayerSeat[] }> = ({ people, players }) => {
+  const { t } = useI18n();
+  const former = t('plays.former');
+  return (
+    <span class="play-players">
+      {players.map((seat, i) => (
+        <>
+          {i ? ', ' : ''}
+          {seat.won ? (
+            <>
+              <strong>{seatName(people, seat, former)}</strong> <span class="play-won">{t('plays.won')}</span>
+            </>
+          ) : (
+            seatName(people, seat, former)
+          )}
+        </>
+      ))}
+    </span>
+  );
+};
 
 /**
  * Plays as a list, newest first: each date, in the ledger's form (2026-09-28), who logged it (for an admin, once the
@@ -802,6 +810,7 @@ const PlayList: FC<{ item: Item; plays: PlayLine[]; viewer: Viewer; people: Pers
   people,
   back,
 }) => {
+  const { t } = useI18n();
   const base = `/items/${item.id}`;
   const showLogger = viewer.admin && people.length > 1;
   return (
@@ -818,8 +827,8 @@ const PlayList: FC<{ item: Item; plays: PlayLine[]; viewer: Viewer; people: Pers
             {p.players?.length ? <PlayerNames people={people} players={p.players} /> : null}
             {/* who played is the household's to fill in, whoever logged the play (§16 #108) — a board game's plays only */}
             {hasPlayers(item.mediaType) ? (
-              <a href={`${base}/plays/${p.id}/players${back ? `?back=${encodeURIComponent(back)}` : ''}`} class="play-edit" aria-label={`Players of the play of ${when}`}>
-                Players
+              <a href={`${base}/plays/${p.id}/players${back ? `?back=${encodeURIComponent(back)}` : ''}`} class="play-edit" aria-label={t('plays.players_of', { date: when })}>
+                {t('plays.players')}
               </a>
             ) : null}
             {viewer.admin || (p.loggedBy !== null && p.loggedBy === viewer.id) ? (
@@ -852,6 +861,7 @@ export const PlaysSection: FC<{ item: Item; count: number; plays: PlayLine[]; to
   error,
   tally = [],
 }) => {
+  const { t } = useI18n();
   const base = `/items/${item.id}`;
   const last = plays[0];
   return (
@@ -888,7 +898,7 @@ export const PlaysSection: FC<{ item: Item; count: number; plays: PlayLine[]; to
           {/* optional, and closed: Played stays one tap. Who played can be added here, or on the play afterwards (§16 #108) */}
           {hasPlayers(item.mediaType) ? (
             <details class="play-who">
-              <summary>Who played?</summary>
+              <summary>{t('plays.who_question')}</summary>
               <PlayersFields people={people} />
             </details>
           ) : null}
@@ -904,18 +914,18 @@ export const PlaysSection: FC<{ item: Item; count: number; plays: PlayLine[]; to
       {tally.length ? (
         <div class="data-table play-tally">
           <table>
-            <caption class="sr-only">Plays and wins of this game, by player</caption>
+            <caption class="sr-only">{t('plays.tally_caption')}</caption>
             <thead>
               <tr>
-                <th scope="col">Player</th>
-                <th scope="col" class="num">Plays</th>
-                <th scope="col" class="num">Wins</th>
+                <th scope="col">{t('plays.tally_player')}</th>
+                <th scope="col" class="num">{t('plays.tally_plays')}</th>
+                <th scope="col" class="num">{t('plays.tally_wins')}</th>
               </tr>
             </thead>
             <tbody>
               {tally.map((row) => (
                 <tr>
-                  <th scope="row">{row.userId === null && row.name === null ? 'Former members' : seatName(people, row)}</th>
+                  <th scope="row">{row.userId === null && row.name === null ? t('plays.formers') : seatName(people, row, t('plays.former'))}</th>
                   <td class="num mono">{row.plays}</td>
                   <td class="num mono">{row.wins}</td>
                 </tr>

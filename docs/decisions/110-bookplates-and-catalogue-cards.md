@@ -13,7 +13,8 @@ request goes to log in, and every answer is `no-store`. No migration, no new tab
 - `/libraries/:id/cards` — the cards of one page of a shelf, the same sixty its own address lists: the shelf page
   and this one share `shelfListing()` (routes/libraries.tsx), so the filters, sort, saved view and page are read
   once, the same way. Two across, eight to an A4 or Letter sheet, `break-inside: avoid`. Linked from the shelf
-  page as "Print cards".
+  page as "Print cards", which carries the shelf's view too (`view=grid` or `spines`): the cards are the same in any,
+  and "Back to the shelf" returns to the one it was in.
 - `/bookplates` — a sheet of 4, 6, 9 or 12 plates (`?per=`), in the sidebar under Settings for everyone.
 
 **What a card carries** is `toCatalogueCard()` (src/lib/cards.ts), a whitelist like `toPublicItem()`: the
