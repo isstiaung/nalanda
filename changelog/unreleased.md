@@ -29,6 +29,11 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   to the length.
 - And a purchase price typed with tens of thousands of zeros after the point and a digit after them took over a
   second to refuse. It is refused at once.
+- A title of thousands of opening brackets, or of spaces, cost every later import, Kindle file, "Add all" and cover
+  backfill that matched titles against it seconds too. Matching and a provider's query now read a title's first 500
+  characters, as the series parser already did; no real title is longer.
+- A LibraryThing file whose Publication cell held a long run of spaces took seconds a row to import. The publisher is
+  now cut at the first bracket without a pattern.
 - A JSON body that wasn't an object (`null`, a number), or an import row with a cell that wasn't text, ended the
   CSV import, the Kindle import, "Add all" and the cover backfill in a 500. They now answer 400, or skip the row and
   count it.
