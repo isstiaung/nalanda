@@ -60,7 +60,7 @@ app.use('/covers/*', async (c, next) => {
 
 // nosniff, frame denial, HSTS — no CSP yet: the layout's head carries three inline scripts (the display font's
 // <style>, the column default before paint, the data-confirm listener) and the import forms a constant
-// onsubmit="return false". Confirms themselves are data-confirm attributes, never inline handlers.
+// submit handlers that only return false. Confirms themselves are data-confirm attributes, never inline handlers.
 // Referrer policy must NOT be no-referrer: browsers apply referrer policy to the
 // Origin header too, sending `Origin: null` on same-origin form posts — which
 // would make our own CSRF check reject every login.
