@@ -1489,6 +1489,13 @@ async function pairing(admin, variant) {
         await open(phone, asked.approve);
         await axe(phone, 'Pair: approve on the phone', variant.name);
         if (variant.scheme === 'light') await keyboard(phone, 'Pair: approve on the phone', variant.name);
+        // no tick (§16 #122): the browser holds the form back itself, so the box's `required` is taken off to see the
+        // server's refusal — the page again, the request still open, the alert tied to the box
+        await phone.getByLabel('This is my device, and I started this just now').evaluate((box) => box.removeAttribute('required'));
+        await phone.getByLabel('The number shown on that device').fill(asked.digits);
+        await Promise.all([phone.waitForResponse((r) => r.status() === 422), phone.getByRole('button', { name: 'Sign it in', exact: true }).click()]);
+        await reload(phone, 'Pair → no tick (phone)');
+        await phone.getByLabel('This is my device, and I started this just now').check();
         await phone.getByLabel('The number shown on that device').fill(String(((Number(asked.digits) - 10 + 1) % 90) + 10));
         await phone.getByRole('button', { name: 'Sign it in', exact: true }).click();
         await reload(phone, 'Pair → the wrong number (phone)');
@@ -1502,6 +1509,7 @@ async function pairing(admin, variant) {
       const again = await ask();
       await withVariant(admin, variant, async (phone) => {
         await open(phone, again.approve);
+        await phone.getByLabel('This is my device, and I started this just now').check();
         await phone.getByLabel('The number shown on that device').fill(again.digits);
         await phone.getByRole('button', { name: 'Sign it in', exact: true }).click();
         await reload(phone, 'Pair → approved (phone)');

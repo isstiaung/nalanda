@@ -428,8 +428,9 @@ export type DeviceSession = typeof sessions.$inferSelect;
  * Signing in a device from another one (ARCH.md §16 #99), either way round, for a few minutes:
  * - `code`: a signed-in device shows a short code (and its QR); the new device enters it. The row names the account
  *   from the start, bound to its key and generation as a session is (#56, #70).
- * - `scan`: the new device shows a QR and two digits; a signed-in phone scans it, sees which device is asking, picks
- *   the same two digits and approves — only then does the row name an account. The new device, which holds the
+ * - `scan`: the new device shows a QR and two digits; a signed-in phone scans it, sees which device is asking — its
+ *   browser and system, roughly where it is, and when it asked (§16 #122) — ticks that it is theirs, types the same two
+ *   digits and approves — only then does the row name an account. The new device, which holds the
  *   poll secret in a cookie, claims its session.
  * Every secret is kept only as a SHA-256; a row is used once, by the batch that starts the new device's session.
  */
@@ -444,6 +445,10 @@ export const devicePairings = sqliteTable('device_pairings', {
   approveHash: text('approve_hash').unique(), // `scan`: the secret in the QR the phone scans
   matchDigits: text('match_digits'), // `scan`: the two digits the new device shows and the phone must pick
   device: text('device').notNull().default(''), // `scan`: the asking device's name, as Account names devices (§16 #98)
+  // `scan`: roughly where the asking device was when it asked, from Cloudflare's lookup on that request (§16 #122) —
+  // "City, Region" and the country's two letters, either null when unknown. For the approve page alone; gone with the row.
+  place: text('place'),
+  country: text('country'),
   approvedAt: text('approved_at'),
   expiresAt: text('expires_at').notNull(),
   createdAt: text('created_at').notNull().default(now),

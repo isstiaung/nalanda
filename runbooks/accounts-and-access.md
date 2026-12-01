@@ -159,9 +159,13 @@ Two ways, both from a device already signed in (ARCH.md §16 #99):
   ten minutes from one address get *Too many attempts* — counted apart from wrong passwords, so
   neither locks the other out; a typo that can't be a code at all doesn't count.
 - **Your phone.** On the new device, Log in → **Sign in with your phone** shows a QR code and a
-  two-digit number. Scan the QR with a phone signed in to the library: it names the device asking and
-  asks for the number. Type the one on the new device's screen and it signs in within a couple of
-  seconds. A wrong number or *Don't sign it in* ends the request; start again on the new device. A
+  two-digit number. Scan the QR with a phone signed in to the library: it shows the device asking —
+  its browser and system, roughly where it is, when it asked — next to the phone's own, and says so
+  if the country or the kind of device differs. (Where a device is comes from its network address:
+  the nearest city at best, wrong behind a VPN, and "location unknown" when there is nothing to go
+  on.) If that is the device in front of you, tick **This is my device, and I started this just
+  now**, type the number on its screen, and it signs in within a couple of seconds. Without the
+  tick nothing happens and the request stays open. A wrong number or *Don't sign it in* ends the request; start again on the new device. A
   phone that isn't signed in is sent to log in first; scan again after. **Never approve a link someone
   sent you, or type a number someone told you**: approving lets that device into your account.
 

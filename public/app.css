@@ -979,6 +979,16 @@ html.js .toolbar-filters:not(.open) { display: none; }
 .pair-digits-label + .pair-digits { margin-top: 0.25rem; }
 .pair-type { font-size: 1.5rem; max-width: 6rem; letter-spacing: 0.12em; }
 .pair-answers { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 0.5rem; }
+/* the approve page (§16 #122): the device asking, then this one, as two lists; what differs in words under them */
+.pair-asking h2 { margin: 1rem 0 0; }
+.pair-asking h2:first-child { font-size: 16px; margin-top: 0.5rem; }
+.pair-asking .props { margin: 0.4rem 0 0.75rem; }
+.pair-asking .props dd { font-size: 14px; overflow-wrap: anywhere; }
+.pair-asking h2:first-child + .props dd { font-weight: 600; }
+.pair-differs { border-left: 3px solid var(--stamp); padding: 0.35rem 0 0.35rem 0.7rem; margin: 0 0 0.6rem; font-size: 13.5px; }
+.pair-location-note { font-size: 12.5px; margin: 0 0 1rem; }
+.pair-mine { display: flex; align-items: flex-start; gap: 0.55rem; font-weight: 600; margin-bottom: 0.9rem; }
+.pair-mine input { flex: none; width: 1.15rem; height: 1.15rem; margin: 0.15rem 0 0; }
 .pair-waiting { margin-top: 0.75rem; }
 /* an admin's recovery code (§16 #100), the once it is shown: selected whole with one tap, wrapping between its fours */
 .recovery-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; margin: 0 0 0.25rem; }

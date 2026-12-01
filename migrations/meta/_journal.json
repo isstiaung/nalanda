@@ -477,6 +477,13 @@
       "when": 1796158497538,
       "tag": "0067_login-attempts-index",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "6",
+      "when": 1796159461978,
+      "tag": "0068_pairing-place",
+      "breakpoints": true
     }
   ]
 }

@@ -18,8 +18,20 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   works, an admin's recovery code still works, and so do invite and reset links and `npm run reset-admin`
   ([accounts runbook](../runbooks/accounts-and-access.md)).
 
+- **Approving a device from your phone now shows you the device, and asks you to say it is yours.** Anyone can open
+  a "Sign in with your phone" request and send its approve link to a member; a member talked into opening it and
+  typing the two digits let that device into their account. The page already warned against that. Now it also shows
+  the device that is asking — its browser and system, roughly where it is (the city Cloudflare places its network
+  address in; approximate, and wrong behind a VPN, as the page says), and when it asked — next to the phone's own,
+  says in words when the country or the kind of device is different, and has a box to tick, **This is my device, and
+  I started this just now**, without which the number is not accepted. Leaving it unticked ends nothing: the request
+  stays open. The place is kept on the request for its five minutes and nowhere after (ARCH.md §16 #122,
+  [docs/privacy.md](../docs/privacy.md)).
+
 ### Upgrading
 
+- **Migration 0068** adds two empty columns to the table of open sign-in requests, `device_pairings.place` and
+  `country`. It changes no data and needs no backup; a request open across the upgrade shows "location unknown".
 - **Migration 0067** adds one index, `idx_login_attempts_at`, on the table of failed sign-in attempts. It changes no
   data and needs no backup. Failed attempts already counted against an IPv6 address are counted under the old key
   and age out within the hour. The new code names that index, so sign-in needs the migration applied first — which

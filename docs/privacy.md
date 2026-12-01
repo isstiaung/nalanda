@@ -333,6 +333,22 @@ its routes 404; with it on, each page carries what its switch is for and nothing
   move a price into `details`. Money is never a float: parse with `parseMoney()`, sum in SQL as
   `CAST(sum(…) AS TEXT)`, format with `formatMoney()`, and never add two currencies together.
 
+## Signing in a device
+
+- **A "Sign in with your phone" request briefly holds a coarse location** (ARCH.md §16 #122). *What:* the asking
+  device's browser and system as a session names a device (`deviceName()`, never the User-Agent), and the city,
+  region and country Cloudflare's own lookup put on that one request (`placeOf(request.cf)`: "Pune, Maharashtra" and
+  `IN`) — no coordinates, postcode, network name, time zone or address. *How long:* on the `device_pairings` row and
+  nowhere else, so five minutes at most, less once the request is answered or claimed; never copied to the session
+  (which keeps the device name, as it always did), never logged, never in a backup. *Who sees it:* the signed-in
+  member who opens that request's approve link, and nobody else — not other members, not an admin, no share page,
+  no connection. The approving phone's own place is read for that page and kept nowhere.
+- Both are **untrusted text**: strings only, cut to a length, without control or direction-changing characters,
+  rendered escaped in the page's text — never in an attribute, an inline handler or a script. "Location unknown"
+  when Cloudflare says nothing; never a guess. (`wrangler dev` supplies a `cf` of its own — the developer's, looked
+  up once by miniflare — so a local approve page shows the developer's own city on both sides.) The page says a location is
+  approximate and can be wrong behind a VPN.
+
 ## Covers and the installed app
 
 - `/covers/:key` is intentionally public — keys are random UUIDs; never make them

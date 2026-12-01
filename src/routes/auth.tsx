@@ -41,6 +41,7 @@ import {
 import { addressKey } from '../lib/client-address';
 import { deviceName } from '../lib/devices';
 import { formatPairCode, newMatchDigits, normalizePairCode, PAIR_MINUTES } from '../lib/pairing';
+import { placeOf } from '../lib/place';
 import { formatRecoveryCode, newRecoveryCode, normalizeRecoveryCode } from '../lib/recovery';
 import { QR_BLANK } from './shares';
 import { invalid } from '../views/components';
@@ -469,7 +470,10 @@ auth.post('/pair/scan', async (c) => {
   const pollHash = await hashLinkToken(poll);
   const approve = newLinkToken();
   const digits = newMatchDigits();
-  await createPairScan(c.env.DB, { pollHash, approveHash: await hashLinkToken(approve), matchDigits: digits, device: deviceName(c.req.header('user-agent')) }, PAIR_MINUTES);
+  // what the phone will be shown of this device (§16 #122): its browser and system, as a session is named, and roughly
+  // where Cloudflare's lookup puts this request — short strings on the pairing row, gone with it, never logged
+  const asking = { device: deviceName(c.req.header('user-agent')), ...placeOf(c.req.raw.cf) };
+  await createPairScan(c.env.DB, { pollHash, approveHash: await hashLinkToken(approve), matchDigits: digits, ...asking }, PAIR_MINUTES);
   setCookie(c, PAIR_COOKIE, poll, {
     path: '/pair',
     httpOnly: true,

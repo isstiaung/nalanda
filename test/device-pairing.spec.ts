@@ -149,11 +149,13 @@ describe('a QR the new device shows, scanned by a signed-in phone', () => {
     expect(await waiting.text()).toBe('');
 
     const approve = await (await send(`/pair/approve/${laptop.token}`, { cookie: phone })).text();
-    expect(approve).toContain('Chrome · macOS is asking to be signed in as ravi');
+    expect(approve).toContain('A device is asking to sign in as you');
+    expect(approve).toContain('<dd>Chrome · macOS</dd>');
+    expect(approve).toContain('<dd>ravi</dd>');
     expect(approve).toContain('If someone sent you this link');
     expect(approve).toContain('name="digits"');
     expect(approve).not.toContain(`>${laptop.digits}<`); // the phone types the number; it never shows it
-    expect(await (await send(`/pair/approve/${laptop.token}`, { cookie: phone, form: { digits: ` ${laptop.digits} ` } })).text()).toContain('the other device is signing in');
+    expect(await (await send(`/pair/approve/${laptop.token}`, { cookie: phone, form: { mine: '1', digits: ` ${laptop.digits} ` } })).text()).toContain('the other device is signing in');
 
     const claimed = await laptop.poll();
     expect(claimed.headers.get('HX-Redirect')).toBe('/');
@@ -168,7 +170,7 @@ describe('a QR the new device shows, scanned by a signed-in phone', () => {
     for (const answer of ['wrong', 'not digits', 'decline']) {
       const laptop = await ask();
       const form: Record<string, string> =
-        answer === 'decline' ? { digits: '', decline: '1' } : { digits: answer === 'wrong' ? String(((Number(laptop.digits) - 10 + 1) % 90) + 10) : 'ab' };
+        answer === 'decline' ? { digits: '', decline: '1' } : { mine: '1', digits: answer === 'wrong' ? String(((Number(laptop.digits) - 10 + 1) % 90) + 10) : 'ab' };
       const said = await (await send(`/pair/approve/${laptop.token}`, { cookie: phone, form })).text();
       expect(said).toContain(answer === 'decline' ? 'Nothing was signed in.' : 'nothing was signed in');
       const status = await laptop.poll();
@@ -182,7 +184,7 @@ describe('a QR the new device shows, scanned by a signed-in phone', () => {
     const phone = await ravi();
     const laptop = await ask();
     expect((await send(`/pair/approve/${laptop.token}`)).status).toBe(302); // signed out: to log in
-    await send(`/pair/approve/${laptop.token}`, { cookie: phone, form: { digits: laptop.digits } });
+    await send(`/pair/approve/${laptop.token}`, { cookie: phone, form: { mine: '1', digits: laptop.digits } });
     const stranger = await send('/pair/scan/status', { htmx: true });
     expect(cookieNamed(stranger, SESSION_COOKIE)).toBeNull();
     expect(await stranger.text()).toContain('This request is over');
@@ -191,7 +193,7 @@ describe('a QR the new device shows, scanned by a signed-in phone', () => {
   it('of two claims racing, signs one in', async () => {
     const phone = await ravi();
     const laptop = await ask();
-    await send(`/pair/approve/${laptop.token}`, { cookie: phone, form: { digits: laptop.digits } });
+    await send(`/pair/approve/${laptop.token}`, { cookie: phone, form: { mine: '1', digits: laptop.digits } });
     const claims = await Promise.all([1, 2].map(() => laptop.poll()));
     expect(claims.filter((r) => r.headers.get('HX-Redirect') === '/').length).toBe(1);
   });
@@ -202,7 +204,7 @@ describe('a QR the new device shows, scanned by a signed-in phone', () => {
     await env.DB.prepare(`UPDATE device_pairings SET expires_at = datetime('now', '-1 minute')`).run();
     expect((await send(`/pair/approve/${laptop.token}`, { cookie: phone })).status).toBe(410);
     const late = await ask();
-    await send(`/pair/approve/${late.token}`, { cookie: phone, form: { digits: late.digits } });
+    await send(`/pair/approve/${late.token}`, { cookie: phone, form: { mine: '1', digits: late.digits } });
     await env.DB.prepare(`UPDATE device_pairings SET expires_at = datetime('now', '-1 minute')`).run();
     const claimed = await late.poll();
     expect(cookieNamed(claimed, SESSION_COOKIE)).toBeNull();
@@ -213,7 +215,7 @@ describe('a QR the new device shows, scanned by a signed-in phone', () => {
     await createUser(env.DB, { username: 'asha', passwordHash: await hashPassword('temporary-pass'), role: 'member', mustChangePassword: true });
     const temp = cookieNamed(await send('/auth/login', { form: { username: 'asha', password: 'temporary-pass' }, ua: IPHONE }), SESSION_COOKIE)!;
     const laptop = await ask();
-    for (const res of [await send(`/pair/approve/${laptop.token}`, { cookie: temp, form: { digits: laptop.digits } }), await send('/account/pair', { cookie: temp, form: {} })]) {
+    for (const res of [await send(`/pair/approve/${laptop.token}`, { cookie: temp, form: { mine: '1', digits: laptop.digits } }), await send('/account/pair', { cookie: temp, form: {} })]) {
       expect(res.status).toBe(302);
       expect(res.headers.get('location')).toBe('/account');
     }
@@ -233,7 +235,7 @@ describe('a QR the new device shows, scanned by a signed-in phone', () => {
   it('dies with its approver’s generation: approved, then signed out everywhere, it signs nobody in', async () => {
     const phone = await ravi();
     const laptop = await ask();
-    await send(`/pair/approve/${laptop.token}`, { cookie: phone, form: { digits: laptop.digits } });
+    await send(`/pair/approve/${laptop.token}`, { cookie: phone, form: { mine: '1', digits: laptop.digits } });
     await send('/account/sign-out-others', { cookie: phone, form: {} });
     const claimed = await laptop.poll();
     expect(cookieNamed(claimed, SESSION_COOKIE)).toBeNull();
@@ -244,7 +246,7 @@ describe('a QR the new device shows, scanned by a signed-in phone', () => {
     await createUser(env.DB, { username: 'asha', passwordHash: await hashPassword('asha-password'), role: 'member', mustChangePassword: false });
     const asha = cookieNamed(await send('/auth/login', { form: { username: 'asha', password: 'asha-password' } }), SESSION_COOKIE)!;
     const laptop = await ask();
-    await send(`/pair/approve/${laptop.token}`, { cookie: phone, form: { digits: laptop.digits } });
+    await send(`/pair/approve/${laptop.token}`, { cookie: phone, form: { mine: '1', digits: laptop.digits } });
     await send('/account/sign-out-others', { cookie: phone, form: {} });
     await laptop.poll(`${asha}; ${laptop.pollCookie}`);
     expect(await signedInAs(asha)).toContain('asha');
@@ -257,7 +259,7 @@ describe('a QR the new device shows, scanned by a signed-in phone', () => {
     const older = await first.poll(second.pollCookie);
     expect(await older.text()).toContain('This request is over');
     expect(older.headers.get('set-cookie')).toBeNull();
-    await send(`/pair/approve/${second.token}`, { cookie: phone, form: { digits: second.digits } });
+    await send(`/pair/approve/${second.token}`, { cookie: phone, form: { mine: '1', digits: second.digits } });
     expect((await second.poll()).headers.get('HX-Redirect')).toBe('/');
   });
 

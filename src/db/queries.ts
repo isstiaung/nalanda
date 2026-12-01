@@ -49,6 +49,7 @@ export {
   redeemPairCode,
   createPairScan,
   pairScanFor,
+  type PairScanAsking,
   answerPairScan,
   pairScanStatus,
   claimPairScan,

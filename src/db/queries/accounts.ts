@@ -482,22 +482,35 @@ export const redeemPairCode = (d1: D1Database, codeHash: string, ns: NewSession,
   usePairing(d1, PAIR_CODE_USER, codeHash, 'code_hash', ns, attempt);
 
 /** A new device asking to be signed in by a phone (§16 #99): its poll secret, the QR's secret and the digits, for `minutes`. */
-export async function createPairScan(d1: D1Database, values: { pollHash: string; approveHash: string; matchDigits: string; device: string }, minutes: number): Promise<void> {
+export async function createPairScan(
+  d1: D1Database,
+  values: { pollHash: string; approveHash: string; matchDigits: string; device: string; place: string | null; country: string | null },
+  minutes: number,
+): Promise<void> {
   await d1.batch([
     expiredPairings(d1),
     d1
-      .prepare(`INSERT INTO device_pairings (kind, poll_hash, approve_hash, match_digits, device, expires_at) VALUES ('scan', ?1, ?2, ?3, ?4, datetime('now', ?5))`)
-      .bind(values.pollHash, values.approveHash, values.matchDigits, values.device, `+${minutes} minutes`),
+      .prepare(
+        `INSERT INTO device_pairings (kind, poll_hash, approve_hash, match_digits, device, place, country, expires_at)
+         VALUES ('scan', ?1, ?2, ?3, ?4, ?5, ?6, datetime('now', ?7))`,
+      )
+      .bind(values.pollHash, values.approveHash, values.matchDigits, values.device, values.place, values.country, `+${minutes} minutes`),
   ]);
 }
 
+/** What the phone is shown of a request it scanned (§16 #122): the asking device, roughly where it was, and how long ago it asked. */
+export type PairScanAsking = { device: string; place: string | null; country: string | null; askedSeconds: number };
+
 /** A request the phone scanned, while it waits: which device is asking — never its digits, which the phone must type. Null once approved, used or expired. */
-export async function pairScanFor(d1: D1Database, approveHash: string): Promise<{ device: string } | null> {
+export async function pairScanFor(d1: D1Database, approveHash: string): Promise<PairScanAsking | null> {
   return (
     (await d1
-      .prepare(`SELECT device FROM device_pairings WHERE kind = 'scan' AND approve_hash = ?1 AND approved_at IS NULL AND expires_at > datetime('now')`)
+      .prepare(
+        `SELECT device, place, country, CAST(strftime('%s', 'now') AS INTEGER) - CAST(strftime('%s', created_at) AS INTEGER) AS askedSeconds
+         FROM device_pairings WHERE kind = 'scan' AND approve_hash = ?1 AND approved_at IS NULL AND expires_at > datetime('now')`,
+      )
       .bind(approveHash)
-      .first<{ device: string }>()) ?? null
+      .first<PairScanAsking>()) ?? null
   );
 }
 
