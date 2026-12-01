@@ -26,6 +26,9 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   logout or login address. On Cloudflare's free plan that could use up the day's reads and take the library offline
   until midnight UTC. Now a page past the last is sent to the last page without asking the database, an item has
   one address, `HEAD` is answered from memory, and only a signed-in change clears the cache (ARCH.md §16 #19).
+- **A restored copy with `FEDERATION_OFFLINE` set still contacted a connected household in one case**: pressing
+  **Want** on a recommendation fetched the cover from that household's own address. It no longer does — the item
+  joins the want list without a cover (ARCH.md §16 #92).
 
 ### Fixed
 

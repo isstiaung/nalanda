@@ -485,10 +485,13 @@ recommendations.post('/recommendations/:id/want', async (c) => {
   if (!connection) return c.redirect('/recommendations?done=gone');
   // Only ever <their origin>/covers/<uuid> (coverUrl), fetched and kept here as any added item's cover is. Not for a
   // record: theirs may be the Discogs image an older Nalanda stored, so a record's cover is the Cover Art Archive's,
-  // found by its artist and title, or none (§16 #67).
+  // found by its artist and title, or none (§16 #67). Their /covers/ is their Worker: a copy that is offline (§16 #92)
+  // asks it nothing, and the item joins without a cover — the Cover Art Archive is no household, and is asked as ever.
   const coverKey = isRecord(rec.mediaType)
     ? (await recordCover({ title: rec.title, creators: rec.creators }, (url) => storeCover(c.env.COVERS, url))).key
-    : await storeCover(c.env.COVERS, coverUrl(connection.baseUrl, rec.coverKey), { followRedirects: false });
+    : federationOffline(c.env)
+      ? null
+      : await storeCover(c.env.COVERS, coverUrl(connection.baseUrl, rec.coverKey), { followRedirects: false });
   try {
     const itemId = await createItemWithTags(
       c.env.DB,
