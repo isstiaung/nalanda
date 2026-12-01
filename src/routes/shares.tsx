@@ -122,7 +122,7 @@ shares.get('/shares', async (c) => {
                       {ledgerDate(v.createdAt)}
                     </td>
                     <td class="actions-cell">
-                      {/* onclick, not onsubmit: two buttons in one form, each with its own warning */}
+                      {/* data-confirm on each button, not on the form: two buttons in one form, each with its own warning */}
                       <form method="post" action={`/shares/${v.id}`} class="inline-form">
                         <button
                           name="action"

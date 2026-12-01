@@ -34,6 +34,11 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   characters, as the series parser already did; no real title is longer.
 - A LibraryThing file whose Publication cell held a long run of spaces took seconds a row to import. The publisher is
   now cut at the first bracket without a pattern.
+- The test that keeps typed and received names out of inline event handlers knew ten events, read a line at a time,
+  and looked at `src/` alone: `onerror`, camelCase `onClick`, a handler spread in from an object or split over two
+  lines, htmx's `hx-vals`, `hx-headers` and `hx-trigger` filters, `srcdoc`, and anything a browser script wrote with
+  `innerHTML` all passed. It now refuses every `on…` attribute but names it is told are not handlers, those htmx
+  attributes, and unescaped markup beyond the five places that have it. No page was affected.
 - A JSON body that wasn't an object (`null`, a number), or an import row with a cell that wasn't text, ended the
   CSV import, the Kindle import, "Add all" and the cover backfill in a 500. They now answer 400, or skip the row and
   count it.
