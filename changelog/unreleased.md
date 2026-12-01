@@ -27,6 +27,8 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 - The same slowness, one request at a time: a quote, a quote's note or a Kindle highlight with a long run of spaces
   that no line break ends took seconds to tidy, before it was cut to its length. Tidying now takes time in proportion
   to the length.
+- And a purchase price typed with tens of thousands of zeros after the point and a digit after them took over a
+  second to refuse. It is refused at once.
 - A JSON body that wasn't an object (`null`, a number), or an import row with a cell that wasn't text, ended the
   CSV import, the Kindle import, "Add all" and the cover backfill in a 500. They now answer 400, or skip the row and
   count it.
