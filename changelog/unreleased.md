@@ -19,6 +19,12 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Fixed
 
+- A long tag — or an author's name or a title with nowhere to break — no longer pushes an item's page, the Tags page
+  or a shared item's page wider than a phone's screen: the tag wraps inside its chip, and the name breaks where it
+  must. Short tags look as they did.
+- "What should we play tonight?", the bar that changes several selected items at once, and the note under a shelf's
+  share links were in English whatever the interface language; they now follow it (Hindi and Tamil drafts, ARCH.md
+  §16 #93).
 - A test of bulk moves used a fixed date that aged out of a connection view's 90-day window on 2026-11-30 and has
   failed since; it now counts back from today. CI now also runs every Monday on `main`, and by hand, so a test that
   fails with the calendar is seen that week.
@@ -33,7 +39,7 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   export's `plays` column, and a deleted game's come back with it from the Trash (ARCH.md §16 #108).
 - **What should we spin tonight?** (`/spin`) — the game picker's twin for records. Say what you're in the mood for —
   a format (LP, 7", CD…), a tag, a decade, something not played in a while or never played — and see the records
-  that fit, in random order, or let it pick one ("Not this one" draws another). Only records in the collection with
+  that fit, in random order, or let it pick one ("Pick another" draws another). Only records in the collection with
   a copy not out on loan. Linked from the Overview and from any shelf showing records. In the app only (ARCH.md §16 #107).
 - **Jump to anything.** Ctrl+K (⌘K on a Mac), `/` when you aren't typing in a field, or the new "Jump to…" button
   in the sidebar — the magnifier in a phone's bar — opens a palette: type a few letters to reach an item, a shelf, a
