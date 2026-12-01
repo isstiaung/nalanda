@@ -21,8 +21,12 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 - **A long run of spaces in an item's creators slowed pages for everyone.** The creators field takes any length, and
   the trim that splits it into people took time with the square of a run of spaces: one item saved with forty
-  thousand of them between two letters added seconds to the creators index, that item's page and every import's title
-  matching — past a Worker's CPU limit — until someone edited it. The trim now takes time in proportion to the length.
+  thousand of them between two letters added seconds of work to the creators index, that item's page and every
+  import's title matching, where a request is allowed 10 ms, until someone edited it. The trim now takes time in
+  proportion to the length.
+- The same slowness, one request at a time: a quote, a quote's note or a Kindle highlight with a long run of spaces
+  that no line break ends took seconds to tidy, before it was cut to its length. Tidying now takes time in proportion
+  to the length.
 - A JSON body that wasn't an object (`null`, a number), or an import row with a cell that wasn't text, ended the
   CSV import, the Kindle import, "Add all" and the cover backfill in a 500. They now answer 400, or skip the row and
   count it.
