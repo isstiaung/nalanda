@@ -1,6 +1,7 @@
 // Plays, what to play tonight, and now reading & playing — part of src/db/queries.ts, which re-exports what the app uses (ARCH.md §13).
 import { count, desc, sql } from 'drizzle-orm';
 import { FEWEST_PLAYERS, WEIGHT_BANDS, type GameFilters } from '../../lib/games';
+import { monthsBefore } from '../../lib/dates';
 import type { SpinFilters } from '../../lib/spin';
 import { guestKey, MAX_PLAYS_PER_ITEM, normalizePlayers, RECENT_PLAYS, type CellPlay, type CellPlayer, type PersonPlay, type PlayerDraft } from '../../lib/plays';
 import * as s from '../schema';
@@ -185,8 +186,9 @@ here AS (
 
 /**
  * The records that fit. ?1 a format code (one of src/lib/formats.ts's, never free text — it sits inside a LIKE), ?2 a
- * tag, ?3 a decade's first year, ?4 months without a play counted back from ?5 (the device's today), ?6 1 for never
- * played; NULL (0 for ?6) is any. A record with no format, or no year, fits only while that isn't asked about.
+ * tag, ?3 a decade's first year, ?4 the day no play has been logged since — so many months before the device's today,
+ * worked out here (monthsBefore), never by SQLite, whose month arithmetic runs past a short month's end — ?5 1 for
+ * never played; NULL (0 for ?5) is any. A record with no format, or no year, fits only while that isn't asked about.
  */
 const SPIN_CTE = `
 WITH ${SPIN_HERE},
@@ -195,8 +197,8 @@ c AS (
   WHERE (?1 IS NULL OR (',' || h.formats || ',') LIKE '%,' || ?1 || ',%')
     AND (?2 IS NULL OR h.id IN (SELECT it.item_id FROM item_tags it JOIN tags t ON t.id = it.tag_id WHERE t.name = ?2))
     AND (?3 IS NULL OR h.year BETWEEN ?3 AND ?3 + 9)
-    AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM plays p WHERE p.item_id = h.id AND p.played_on >= date(?5, '-' || ?4 || ' months')))
-    AND (?6 = 0 OR NOT EXISTS (SELECT 1 FROM plays p WHERE p.item_id = h.id))
+    AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM plays p WHERE p.item_id = h.id AND p.played_on >= ?4))
+    AND (?5 = 0 OR NOT EXISTS (SELECT 1 FROM plays p WHERE p.item_id = h.id))
 )`;
 
 const SPIN_COLUMNS = `id, title, creators, cover_key AS coverKey, media_type AS mediaType, formats, year,
@@ -206,8 +208,7 @@ const spinBinds = (f: SpinFilters, today: string) => [
   f.format,
   f.tag,
   f.decade,
-  typeof f.rest === 'number' ? f.rest : null,
-  today,
+  typeof f.rest === 'number' ? monthsBefore(today, f.rest) : null,
   f.rest === 'never' ? 1 : 0,
 ];
 
@@ -226,7 +227,7 @@ export async function recordsForTonight(
     ? d1
         .prepare(
           `${SPIN_CTE}
-           SELECT ${SPIN_COLUMNS}, count(*) OVER () AS n FROM c r ORDER BY id = ?7, random() LIMIT 1`,
+           SELECT ${SPIN_COLUMNS}, count(*) OVER () AS n FROM c r ORDER BY id = ?6, random() LIMIT 1`,
         )
         .bind(...spinBinds(filters, today), opts.notId ?? 0)
     : d1
@@ -235,7 +236,7 @@ export async function recordsForTonight(
            SELECT ${SPIN_COLUMNS}, n FROM (
              SELECT c.*, row_number() OVER (ORDER BY random()) AS rn, count(*) OVER () AS n FROM c
            ) r
-           WHERE rn <= ?7
+           WHERE rn <= ?6
            ORDER BY rn`,
         )
         .bind(...spinBinds(filters, today), opts.limit);

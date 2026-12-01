@@ -2,6 +2,7 @@
 import { and, asc, count, desc, eq, getTableColumns, gt, gte, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import { readsFromColumns } from '../../lib/reads';
 import { countName, nameKey, sortNames, splitCreators, type NameCount } from '../../lib/creators';
+import { monthsBefore } from '../../lib/dates';
 import type { EditionDraft } from '../../lib/formats';
 import { DEFAULT_LANGUAGE } from '../../lib/language';
 import { ftsMatch, parseSearch } from '../../lib/search';
@@ -139,12 +140,14 @@ export function itemFilterWhere(libraryId: number | null, f: ItemFilters, reader
   }
   if (reader) conds.push(readerFilterWhere(reader));
   if (stale?.addedYearsAgo !== undefined) {
-    conds.push(sql`substr(${s.items.addedAt}, 1, 10) <= date(${stale.today}, ${`-${stale.addedYearsAgo} years`})`);
+    // the days are worked out here, never by SQLite: its month and year arithmetic runs past a short month's end
+    // (a month before 31 March is "31 February", so 3 March; three years before 29 February is 1 March)
+    conds.push(sql`substr(${s.items.addedAt}, 1, 10) <= ${monthsBefore(stale.today, stale.addedYearsAgo * 12)}`);
   }
   if (stale?.unplayedMonths !== undefined) {
     conds.push(inArray(s.items.mediaType, [...PLAYABLE_TYPES]));
     conds.push(
-      sql`NOT EXISTS (SELECT 1 FROM ${s.plays} WHERE ${s.plays.itemId} = ${s.items.id} AND ${s.plays.playedOn} >= date(${stale.today}, ${`-${stale.unplayedMonths} months`}))`,
+      sql`NOT EXISTS (SELECT 1 FROM ${s.plays} WHERE ${s.plays.itemId} = ${s.items.id} AND ${s.plays.playedOn} >= ${monthsBefore(stale.today, stale.unplayedMonths)})`,
     );
   }
   if (stale?.holding?.length) {
