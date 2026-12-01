@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Item } from '../src/db/schema';
 import { csvEscape, csvLine, EXPORT_COLUMNS, looksLikeGoodreads, looksLikeNalandaExport, mapGoodreadsRow, mapLibibRow, mapLibraryThingRow, mapStoryGraphRow } from '../src/lib/csv';
 import { toPublicItem } from '../src/lib/share';
+import { bookRows, gameRows, vinylRows } from '../scripts/seed-rows.mjs';
 
 describe('csv escaping', () => {
   it('quotes only when needed and doubles quotes', () => {
@@ -30,6 +31,23 @@ describe('csv escaping', () => {
 
 describe('libib row mapping', () => {
   const opts = { defaultType: 'book' as const, musicAsVinyl: true };
+
+  it('knows every column the demo seed sends: a seeded book has its ISBN, and nothing falls into details', () => {
+    // scripts/seed-demo.mjs posts these rows to /api/import as a libib file. A header the import doesn't know is kept
+    // in `details` — which share pages render: 'EAN/ISBN13' once put every book's ISBN there and left isbn13 empty.
+    expect(bookRows.length + gameRows.length + vinylRows.length).toBeGreaterThan(0);
+    for (const [rows, type] of [[bookRows, 'book'], [gameRows, 'boardgame'], [vinylRows, 'vinyl']] as const) {
+      for (const row of rows) {
+        const mapped = mapLibibRow(row, opts)!;
+        expect(mapped.item.mediaType, row['Title']).toBe(type);
+        expect(mapped.item.details, row['Title']).toBe('{}');
+        if (type === 'book') expect(mapped.item.isbn13, row['Title']).toMatch(/^97[89]\d{10}$/);
+      }
+    }
+    // and what the old header did, so the reason stays written down
+    const old = mapLibibRow({ Title: 'Piranesi', 'EAN/ISBN13': '9781635575637' }, opts)!;
+    expect([old.item.isbn13, old.item.details]).toEqual([null, '{"ean/isbn13":"9781635575637"}']);
+  });
 
   it('maps the common libib columns', () => {
     const mapped = mapLibibRow(

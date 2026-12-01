@@ -4,7 +4,7 @@
 import { createExecutionContext, env, waitOnExecutionContext } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { createItem, createLibrary } from '../src/db/queries';
-import { todayFor, todayIn, zoneOf } from '../src/lib/dates';
+import { monthsBefore, todayFor, todayIn, zoneOf } from '../src/lib/dates';
 import { todayUtc } from '../src/lib/reads';
 import app from '../src/index';
 import { book, member, rows, type Member } from './member-helpers';
@@ -51,6 +51,21 @@ describe('the zone a tz cookie names', () => {
     expect(todayIn('Asia/Kolkata', Date.parse('2026-12-31T19:00:00Z'))).toBe('2027-01-01'); // a year turns there first
     expect(todayFor(undefined)).toBe(todayUtc());
     expect(todayFor('Mars/Olympus_Mons')).toBe(todayUtc());
+  });
+});
+
+describe('months before a day', () => {
+  it('is the same day of an earlier month, or that month’s last when it has none — never carried into the next', () => {
+    expect(monthsBefore('2026-03-30', 1)).toBe('2026-02-28'); // SQLite's date(…, '-1 months'): 2026-03-02
+    expect(monthsBefore('2026-03-31', 1)).toBe('2026-02-28'); // SQLite's: 2026-03-03
+    expect(monthsBefore('2026-05-31', 1)).toBe('2026-04-30'); // SQLite's: 2026-05-01
+    expect(monthsBefore('2028-03-31', 1)).toBe('2028-02-29'); // a leap year's February
+    expect(monthsBefore('2028-02-29', 12)).toBe('2027-02-28'); // SQLite's: 2027-03-01
+    expect(monthsBefore('2028-02-29', 48)).toBe('2024-02-29');
+    expect(monthsBefore('2028-02-29', 1)).toBe('2028-01-29');
+    expect(monthsBefore('2026-01-15', 1)).toBe('2025-12-15');
+    expect(monthsBefore('2026-01-31', 99)).toBe('2017-10-31');
+    expect(monthsBefore('2026-12-31', 6)).toBe('2026-06-30');
   });
 });
 

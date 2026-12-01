@@ -2,6 +2,7 @@
 import { and, asc, count, desc, eq, getTableColumns, gt, gte, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import { readsFromColumns } from '../../lib/reads';
 import { countName, nameKey, sortNames, splitCreators, type NameCount } from '../../lib/creators';
+import { monthsBefore } from '../../lib/dates';
 import type { EditionDraft } from '../../lib/formats';
 import { DEFAULT_LANGUAGE } from '../../lib/language';
 import { ftsMatch, parseSearch } from '../../lib/search';
@@ -139,12 +140,14 @@ export function itemFilterWhere(libraryId: number | null, f: ItemFilters, reader
   }
   if (reader) conds.push(readerFilterWhere(reader));
   if (stale?.addedYearsAgo !== undefined) {
-    conds.push(sql`substr(${s.items.addedAt}, 1, 10) <= date(${stale.today}, ${`-${stale.addedYearsAgo} years`})`);
+    // the days are worked out here, never by SQLite: its month and year arithmetic runs past a short month's end
+    // (a month before 31 March is "31 February", so 3 March; three years before 29 February is 1 March)
+    conds.push(sql`substr(${s.items.addedAt}, 1, 10) <= ${monthsBefore(stale.today, stale.addedYearsAgo * 12)}`);
   }
   if (stale?.unplayedMonths !== undefined) {
     conds.push(inArray(s.items.mediaType, [...PLAYABLE_TYPES]));
     conds.push(
-      sql`NOT EXISTS (SELECT 1 FROM ${s.plays} WHERE ${s.plays.itemId} = ${s.items.id} AND ${s.plays.playedOn} >= date(${stale.today}, ${`-${stale.unplayedMonths} months`}))`,
+      sql`NOT EXISTS (SELECT 1 FROM ${s.plays} WHERE ${s.plays.itemId} = ${s.items.id} AND ${s.plays.playedOn} >= ${monthsBefore(stale.today, stale.unplayedMonths)})`,
     );
   }
   if (stale?.holding?.length) {
@@ -812,16 +815,20 @@ export async function paletteMatches(d1: D1Database, query: string, limits: { it
     );
   }
 
-  // SQLite's lower() folds ASCII only, as everywhere a name is matched here (itemsByCreator): a shelf named in another
-  // script is found by its letters as written
-  add<{ id: number; name: string }>(
-    d1
-      .prepare('SELECT id, name FROM libraries WHERE instr(lower(name), ?1) > 0 ORDER BY instr(lower(name), ?1), name COLLATE NOCASE, id LIMIT ?2')
-      .bind(needle, limits.others),
-    (rows) => {
-      out.shelves = rows;
-    },
-  );
+  // Shelves and series are matched here, not in SQL: SQLite's lower() folds ASCII only, so a shelf called "Österreich"
+  // would meet neither "österreich" nor its own name as typed, the needle being folded already. Each statement reads
+  // its whole small table either way — instr() uses no index — so D1 reads the same rows; the folding is JavaScript's,
+  // as the needle's is. Earliest match first, then by name.
+  const named = <T extends { id: number; name: string }>(rows: T[]): T[] =>
+    rows
+      .map((row) => ({ row, at: row.name.replace(/\s+/g, ' ').toLowerCase().indexOf(needle) }))
+      .filter((m) => m.at >= 0)
+      .sort((x, y) => x.at - y.at || x.row.name.localeCompare(y.row.name, 'en', { sensitivity: 'base' }) || x.row.id - y.row.id)
+      .slice(0, limits.others)
+      .map((m) => m.row);
+  add<{ id: number; name: string }>(d1.prepare('SELECT id, name FROM libraries'), (rows) => {
+    out.shelves = named(rows);
+  });
   // tags are stored lowercase; one no item carries has no page (/tags/:name is a 404), so it isn't offered
   add<{ name: string }>(
     d1
@@ -834,17 +841,10 @@ export async function paletteMatches(d1: D1Database, query: string, limits: { it
       out.tags = rows.map((r) => r.name);
     },
   );
-  add<{ id: number; name: string }>(
-    d1
-      .prepare(
-        `SELECT id, name FROM series WHERE instr(lower(name), ?1) > 0 AND EXISTS (SELECT 1 FROM items WHERE series_id = series.id)
-         ORDER BY instr(lower(name), ?1), name COLLATE NOCASE, id LIMIT ?2`,
-      )
-      .bind(needle, limits.others),
-    (rows) => {
-      out.series = rows;
-    },
-  );
+  // a series no item is in has no volumes to show, so it isn't offered
+  add<{ id: number; name: string }>(d1.prepare('SELECT id, name FROM series WHERE id IN (SELECT series_id FROM items WHERE series_id IS NOT NULL)'), (rows) => {
+    out.series = named(rows);
+  });
   const results = await d1.batch(statements);
   results.forEach((r, i) => take[i]!((r.results ?? []) as unknown[]));
   return out;

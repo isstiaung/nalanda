@@ -283,6 +283,8 @@ export {
 export {
   STOCKTAKE_CODES,
   STOCKTAKE_SCANS,
+  STOCKTAKE_MATCHES,
+  STOCKTAKE_SEEN,
   STOCKTAKE_ROWS,
   STOCKTAKE_BY_EYE,
   type StocktakeScope,
@@ -342,6 +344,7 @@ export {
   itemHistoryStatements,
   historyOf,
   TRASH_DAYS,
+  TRASH_SEATS_BYTES,
   type Deleter,
   trashItems,
   type TrashRow,

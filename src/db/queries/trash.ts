@@ -62,6 +62,17 @@ export function historyOf(result: D1Result | undefined): HistoryEntry[] {
 /** How long a deleted item can be restored. Past it, the row and its cover's object are purged. */
 export const TRASH_DAYS = 30;
 
+/**
+ * How many bytes of players a snapshot nests under its plays (§16 #108). D1 refuses a value over 2,000,000 bytes, and
+ * a snapshot is one value: within the app's own caps — 5,000 plays, 20 players each, a guest's name 40 characters of
+ * up to four bytes — a game's seats alone come to some 19 MB, and its delete failed, whole. So the snapshot keeps every
+ * play, and the players of the newest plays up to this many bytes of them; an older play past it comes back from the
+ * trash without its players. A million bytes is some 29,000 members' seats (34 bytes each) or 13,000 guests' with
+ * 40-letter names — 5,000 plays of a household of five, entire — and leaves the other million for the plays
+ * themselves (at most 280 kB) and the rest of the item.
+ */
+export const TRASH_SEATS_BYTES = 1_000_000;
+
 /** SQL text for one JSON array of objects over `from`, in `order` — wrapped in json() so it nests as JSON, not as a string. */
 const jsonRows = (fields: string, from: string, order = 'id') =>
   `json((SELECT coalesce(json_group_array(json_object(${fields})), '[]') FROM (SELECT * FROM ${from} ORDER BY ${order})))`;
@@ -69,7 +80,9 @@ const jsonRows = (fields: string, from: string, order = 'id') =>
 /**
  * The snapshot an item leaves in the trash, built by SQLite in the delete's own batch. The item's columns come from
  * the schema, so a column added later is in the snapshot the day it exists (a test holds the keys to the table's);
- * what hangs off it is each dependent table as the import's row shape takes it back (ImportRow).
+ * what hangs off it is each dependent table as the import's row shape takes it back (ImportRow). Every play is in
+ * it, and its players while they fit: the newest plays' first — a running total of their bytes, newest play first —
+ * up to TRASH_SEATS_BYTES, so a game's delete can't fail on the size of who played it.
  */
 function trashPayloadSql(): string {
   const cols = Object.entries(getTableColumns(s.items))
@@ -84,10 +97,19 @@ function trashPayloadSql(): string {
     'reviews', ${jsonRows("'userId', user_id, 'rating', rating, 'review', review, 'reviewedAt', reviewed_at, 'ratedAt', rated_at", 'reviews WHERE item_id = i.id')},
     'loans', ${jsonRows("'borrower', borrower, 'loanedOn', loaned_on, 'dueOn', due_on, 'returnedOn', returned_on, 'contact', contact, 'note', note, 'edition', edition", 'loans WHERE item_id = i.id')},
     'borrows', ${jsonRows("'borrower', lender, 'loanedOn', borrowed_on, 'dueOn', due_on, 'returnedOn', returned_on, 'contact', contact, 'note', note", 'borrows WHERE item_id = i.id')},
-    'plays', json((SELECT coalesce(json_group_array(json_object('playedOn', pl.played_on, 'loggedBy', pl.logged_by,
-        'players', json((SELECT coalesce(json_group_array(json_object('userId', pp.user_id, 'name', pp.name, 'won', pp.won)), '[]')
-                         FROM (SELECT * FROM play_players WHERE play_id = pl.id ORDER BY id) pp)))), '[]')
-      FROM (SELECT * FROM plays WHERE item_id = i.id ORDER BY id) pl)),
+    'plays', json((SELECT coalesce(json_group_array(json_object('playedOn', pl.played_on, 'loggedBy', pl.logged_by, 'players', json(pl.seats))), '[]')
+      FROM (
+        SELECT played_on, logged_by,
+               CASE WHEN sum(CASE WHEN seats = '[]' THEN 0 ELSE length(CAST(seats AS BLOB)) END) OVER (ORDER BY id DESC) <= ${TRASH_SEATS_BYTES}
+                    THEN seats ELSE '[]' END AS seats
+        FROM (
+          SELECT p.id, p.played_on, p.logged_by,
+                 (SELECT coalesce(json_group_array(json_object('userId', pp.user_id, 'name', pp.name, 'won', pp.won)), '[]')
+                  FROM (SELECT * FROM play_players WHERE play_id = p.id ORDER BY id) pp) AS seats
+          FROM plays p WHERE p.item_id = i.id
+        )
+        ORDER BY id
+      ) pl)),
     'wants', ${jsonRows("'userId', user_id, 'at', created_at", 'wants WHERE item_id = i.id', 'created_at, user_id')},
     'links', ${jsonRows("'label', label, 'url', url", 'purchase_links WHERE item_id = i.id')},
     'editions', ${jsonRows("'format', format, 'isbn', isbn, 'publisher', publisher, 'year', year", 'editions WHERE item_id = i.id')},

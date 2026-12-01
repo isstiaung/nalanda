@@ -168,6 +168,9 @@ window.nalandaStocktake = (() => {
     const send = doFetch || ((...args) => fetch(...args));
     const parts = split(codes, size);
     const out = { parts: [], seen: [], sent: 0, failed: null };
+    // an item is named to the last part once, however many parts found it (two editions' barcodes, two parts): the
+    // server takes as many ids as the earlier parts of a full walk can name, so this list is never refused for its length
+    const named = new Set();
     for (let i = 0; i < parts.length; i++) {
       const last = i === parts.length - 1;
       let res = null;
@@ -198,7 +201,13 @@ window.nalandaStocktake = (() => {
       }
       const html = await res.text();
       const seen = /data-seen="([\d,]*)"/.exec(html);
-      if (seen && seen[1]) for (const id of seen[1].split(',')) out.seen.push(Number(id));
+      if (seen && seen[1]) {
+        for (const id of seen[1].split(',').map(Number)) {
+          if (named.has(id)) continue;
+          named.add(id);
+          out.seen.push(id);
+        }
+      }
       out.parts.push(html);
       out.sent += parts[i].length;
       if (onPart) await onPart(out.sent, codes.length);

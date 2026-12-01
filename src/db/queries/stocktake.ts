@@ -12,8 +12,17 @@ import type { MediaType } from '../schema';
 
 /** Barcodes one report request takes; the browser sends a longer walk in parts. */
 export const STOCKTAKE_CODES = 500;
-/** Scans one stocktake holds on the device — and so the most item ids the last part names as found by earlier parts. */
+/** Scans one stocktake holds on the device. */
 export const STOCKTAKE_SCANS = 2000;
+/** Items one part's answer can name: its matches are read up to this many rows, whatever its codes name. */
+export const STOCKTAKE_MATCHES = STOCKTAKE_CODES * 4;
+/**
+ * The most items the last part can be told earlier parts found here (`seen`): every part before it — a full walk is
+ * STOCKTAKE_SCANS / STOCKTAKE_CODES parts — naming as many as one answer can. One barcode can name several entries
+ * (two copies catalogued apart), so this is more than the scans; it is what the browser can ever have been told, each
+ * id once, so a walk the device holds is never refused for it. Only a hand-made request sends more, and gets a 400.
+ */
+export const STOCKTAKE_SEEN = (Math.ceil(STOCKTAKE_SCANS / STOCKTAKE_CODES) - 1) * STOCKTAKE_MATCHES;
 /**
  * Rows the Missing list shows, and the Can't-be-scanned list. One answer carries up to STOCKTAKE_CODES scanned rows
  * beside them, so the three together stay near the house limit of 1,000 rows a page (§16 #57) — what one request
@@ -56,11 +65,14 @@ export type StocktakeReport = {
 };
 
 /**
- * An identifier as the catalog may hold it — typed with hyphens, spaces or a small x — made comparable. A missing one
- * is '', never NULL: "not named by any key" must be true for it, not unknown, or Missing would lose every such row.
+ * An identifier as the catalog may hold it — typed with hyphens, dots, spaces or a small x, or pasted with a tab, a
+ * line break or a non-breaking space — made comparable: everything classifyBarcode() sets aside when the same number
+ * is scanned, so a row the Add page would find is one a stocktake finds. A missing one is '', never NULL: "not named
+ * by any key" must be true for it, not unknown, or Missing would lose every such row.
  */
-const norm = (col: string) => `replace(replace(upper(coalesce(${col}, '')), '-', ''), ' ', '')`;
-const plain = (v: string | null) => (v ?? '').replace(/[-\s]/g, '').toUpperCase();
+const SET_ASIDE = ["'-'", "'.'", "' '", 'char(9)', 'char(10)', 'char(13)', 'char(160)'];
+const norm = (col: string) => SET_ASIDE.reduce((sql, ch) => `replace(${sql}, ${ch}, '')`, `upper(coalesce(${col}, ''))`);
+const plain = (v: string | null) => (v ?? '').replace(/[-.\s]/g, '').toUpperCase();
 
 /** Whether item `i` is named by one of the keys in JSON parameter `k`: its ISBN-13, its ISBN-10 or barcode, or another edition's (§16 #75). */
 const named = (k: string) =>
@@ -102,7 +114,7 @@ export async function stocktake(
   opts: { rest: boolean; seen?: number[] } = { rest: false },
 ): Promise<StocktakeReport> {
   const keys = JSON.stringify([...new Set(probes.flatMap((p) => p.keys))]);
-  const seen = JSON.stringify(opts.seen ?? []);
+  const seen = JSON.stringify([...new Set(opts.seen ?? [])]);
   const missing = `${IN_SCOPE} AND i.copies > 0 AND ${BARCODED} AND NOT ${named('?3')} AND i.id NOT IN (SELECT value FROM json_each(?4))`;
   const statements = [
     d1.prepare('SELECT id, name FROM libraries WHERE id = ?1').bind(scope.libraryId),
@@ -111,7 +123,7 @@ export async function stocktake(
         `SELECT ${ITEM}, i.library_id AS libraryId, l.name AS shelf, i.isbn13, i.isbn10_upc AS isbn10Upc,
            (SELECT json_group_array(e.isbn) FROM editions e WHERE e.item_id = i.id AND e.isbn IS NOT NULL) AS also
          FROM items i JOIN libraries l ON l.id = i.library_id
-         WHERE ${named('?1')} ORDER BY i.id LIMIT ${STOCKTAKE_CODES * 4}`,
+         WHERE ${named('?1')} ORDER BY i.id LIMIT ${STOCKTAKE_MATCHES}`,
       )
       .bind(keys),
   ];
