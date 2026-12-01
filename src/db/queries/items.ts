@@ -160,6 +160,21 @@ export function itemFilterWhere(libraryId: number | null, f: ItemFilters, reader
   return and(...conds);
 }
 
+/**
+ * The ids of the items a set of filters selects, as SQL for a hand-written statement to put inside `IN (…)`, its binds
+ * numbered from `first` — so a statement written as text (the year in review's, §16 #115) counts over exactly the
+ * items a share link's listing shows, by the one definition above rather than a second one. Drizzle writes each bind
+ * as a bare `?`; they are numbered here so the statement's own `?1`, `?2`… stay what they were.
+ */
+export function itemIdsSql(d1: D1Database, libraryId: number | null, f: ItemFilters, first: number): { sql: string; binds: unknown[] } {
+  const query = db(d1).select({ id: s.items.id }).from(s.items).where(itemFilterWhere(libraryId, f)).toSQL();
+  let seen = 0;
+  const numbered = query.sql.replace(/\?/g, () => `?${first + seen++}`);
+  // a `?` that isn't a bind — none is written today — would shift every number after it: refuse rather than guess
+  if (seen !== query.params.length) throw new Error('itemIdsSql: the filter’s SQL and its binds disagree');
+  return { sql: numbered, binds: [...query.params] };
+}
+
 /** How many items a set of filters exposes, without paying for a page of rows. */
 export async function countMatchingItems(
   d1: D1Database,

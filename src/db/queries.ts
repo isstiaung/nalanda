@@ -108,7 +108,14 @@ export {
   deleteShare,
   feedItems,
   wantFeedItems,
+  type ShareReview,
+  shareReviews,
+  SHARE_NOW_READING,
+  SHARE_NOW_PLAYED,
+  type ShareNow,
+  shareNow,
 } from './queries/shares';
+export { type ShareGoal, type ShareYear, shareYear, shareYears } from './queries/yearreview';
 export {
   PAGE_SIZE,
   type ItemFilters,

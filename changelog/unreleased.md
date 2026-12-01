@@ -11,6 +11,12 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   (`2026-09-14@asha|asha*,ravi,~Guest`). Older versions of Nalanda import such a file but drop the players and credit
   that play to whoever imports it; files from older versions import here exactly as before.
 - `npm run backup` now backs up `play_players` as well.
+- **Migration 0064** adds one column, `site_settings.reviews_on_shares`, off. It changes no existing data and nothing
+  any share link serves: the new page and feeds exist only once an admin turns them on under **Shared links**.
+- **Migration 0065** adds one column, `site_settings.now_on_shares`, off, in the same way: nothing changes until an
+  admin turns it on.
+- **Migration 0066** adds two columns, `site_settings.year_on_shares` and `goals_on_shares`, both off, likewise. None
+  of 0064–0066 needs a backup beyond your usual one, and no switch you had is changed.
 
 ### Changed
 
@@ -25,6 +31,28 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Added
 
+- **Ratings and reviews on a share link — off until you turn it on.** A new switch under **Shared links** gives every
+  shelf and tag link a Ratings and reviews page (`/share/…/reviews`) and an Atom and an RSS feed, linked from its share
+  page: each member's rating and review of the items inside that link, a rating alone included, newest first, with
+  the day it was written. Entries are unsigned unless names are on for share pages; then each carries its writer's
+  display name, or "A member". Never a username, a time of day, or when a book was read; never on a gift list. Off —
+  as every instance starts, new or upgraded — the pages don't exist and share links serve exactly what they did
+  (ARCH.md §16 #113).
+- **Reading now on a share link — off until you turn it on.** A second switch under **Shared links** gives every shelf
+  and tag link a Reading now page (`/share/…/now`): the books inside that link someone is reading at the moment, and
+  below it up to twelve of its games and records in the order they were last played. A book shows how far along it
+  is only while reading progress is on for share pages, and names its readers — by display name, or "A member" —
+  only while names are; otherwise one line a book and nobody. Never a start date, how long a book has taken, a play's
+  date or who played; never a book you don't own; no feed; never on a gift list (ARCH.md §16 #114).
+- **Year in review on a share link, and reading goals on it — each off until you turn it on.** A third switch under
+  **Shared links** gives every shelf and tag link a Year in review page for each year it has something for
+  (`/share/…/year/2026`): the household's year counted over the items inside that link only — books finished and
+  pages, a month-by-month chart, most-read authors, most-used tags, average and highest rated, the longest and
+  shortest book, records spun and games played. The chart shows how many books were finished in each month, which no
+  share page said before; never a day, and nothing about any one member. A pasted link previews as "Our 2026 in
+  books — 42 finished". A fourth switch, which needs names on for share pages, adds each member's reading goal for
+  that year — "Asha: 14 of 24" — for members with a display name only; a goal counts everything its reader finished
+  that year, not just the link's books, and the page says so (ARCH.md §16 #115).
 - **Who played, and who won.** A board game's play can name its players — members of the household, and guests typed
   by hand — and tick whoever won (several, for a tie or a co-op win). It is optional: **Played** is still one tap, with
   "Who played?" folded beside it, and each play has a **Players** link to fill in or fix later, which anyone in the

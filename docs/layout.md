@@ -59,7 +59,8 @@ src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's devi
                    language.ts (every ISO 639-1 language by name, the household default, what a provider's
                    or a file's code means — ARCH.md §16 #76),
                    feeds.ts (a share link's Atom and RSS: the XML, the dates, an entry's HTML — ARCH.md §16 #86;
-                   the route is in routes/share.tsx, the queries in db/queries.ts),
+                   the route is in routes/share.tsx, the queries in db/queries.ts; a link's ratings-and-reviews
+                   feeds are written by it too — §16 #113),
                    quotes.ts (a quote's shape and tidying, the `quotes` CSV cell, what the Kindle import posts —
                    ARCH.md §16 #77; its pages are routes/quotes.tsx and views/quotes.tsx, the file's parsing
                    public/kindle.js),
@@ -79,7 +80,8 @@ src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's devi
                    display only; public/scan-review.js writes a scan's time the same way — and today
                    where the device is, from its `tz` cookie: `todayOf(c)` in views/layout.tsx, ARCH.md §16 #69),
                    yearreview.ts (the Year in review page's shapes and arithmetic; its one batch is
-                   yearInReview() in queries.ts, its page routes/yearreview.tsx — ARCH.md §16 #59)
+                   yearInReview() in queries.ts, its page routes/yearreview.tsx — ARCH.md §16 #59; a share
+                   link's twin is shareYear(), drawn by views/share-year.tsx from routes/share.tsx — §16 #115)
                    games.ts (a board game's weight bands, the play-tonight filters, and what "Refresh
                    from BGG" may fill; the filtering SQL is gamesForTonight in queries.ts, the page
                    routes/play.tsx, ARCH.md §16 #60),
