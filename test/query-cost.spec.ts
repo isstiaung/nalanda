@@ -16,7 +16,14 @@ const READ_ONLY = /^\s*(select|with)\b/i;
  * and `raw()` return no meta, so a read made through them is run again through `all()` for its count: D1 runs the whole
  * statement for `first()` (it adds no LIMIT), so the count is the same.
  */
-function counting(d1: D1Database, total: { rows: number }): D1Database {
+type Cost = { rows: number; calls: number; batches: number };
+
+function counting(d1: D1Database, total: { rows: number; calls?: number; batches?: number }): D1Database {
+  // a D1 call: one statement run on its own, or one batch — however many statements it holds (ARCH.md §16 #37)
+  const call = (batch = false) => {
+    total.calls = (total.calls ?? 0) + 1;
+    if (batch) total.batches = (total.batches ?? 0) + 1;
+  };
   const recount = async (sql: string, binds: unknown[]) => {
     if (!READ_ONLY.test(sql)) return;
     // awaited before adding: `total.rows += await …` reads the total first, and a page's concurrent reads would lose counts
@@ -29,21 +36,25 @@ function counting(d1: D1Database, total: { rows: number }): D1Database {
       inner,
       bind: (...values: unknown[]) => wrap(inner.bind(...values), sql, values),
       first: async (...args: unknown[]) => {
+        call();
         const r = await (inner.first as (...a: unknown[]) => Promise<unknown>)(...args);
         await recount(sql, binds);
         return r;
       },
       raw: async (...args: unknown[]) => {
+        call();
         const r = await (inner.raw as (...a: unknown[]) => Promise<unknown>)(...args);
         await recount(sql, binds);
         return r;
       },
       all: async () => {
+        call();
         const r = await inner.all();
         total.rows += r.meta.rows_read;
         return r;
       },
       run: async () => {
+        call();
         const r = await inner.run();
         total.rows += r.meta.rows_read;
         return r;
@@ -52,6 +63,7 @@ function counting(d1: D1Database, total: { rows: number }): D1Database {
   return {
     prepare: (sql: string) => wrap(d1.prepare(sql), sql, []),
     batch: async (statements: D1PreparedStatement[]) => {
+      call(true);
       const results = await d1.batch(statements.map((st) => (st as unknown as Wrapped).inner ?? st));
       for (const r of results) total.rows += r.meta.rows_read;
       return results;
@@ -70,6 +82,17 @@ async function rowsRead(who: Member | null, path: string): Promise<number> {
   expect(res.status, path).toBe(200);
   await res.text();
   return total.rows;
+}
+
+/** What an htmx request costs D1: calls (a batch is one), how many of them were batches, and rows read. */
+async function costOf(who: Member, path: string): Promise<Cost> {
+  const total: Cost = { rows: 0, calls: 0, batches: 0 };
+  const ctx = createExecutionContext();
+  const res = await app.fetch(new Request(`http://nalanda.test${path}`, { headers: { cookie: who.cookie, 'HX-Request': 'true' } }), { ...env, DB: counting(env.DB, total) }, ctx);
+  await waitOnExecutionContext(ctx);
+  expect(res.status, path).toBe(200);
+  await res.text();
+  return total;
 }
 
 const ITEMS = 2000;
@@ -131,6 +154,35 @@ describe('rows read per page, on 2,000 items', () => {
     for (const [name, who, path, perItem] of pages) {
       const read = await rowsRead(who, path);
       expect(read, `${name}: ${read} rows read, ${(read / ITEMS).toFixed(2)} per item`).toBeLessThanOrEqual(ITEMS * perItem);
+    }
+  });
+
+  // The command palette (ARCH.md §16 #111) is asked on every pause in typing, so its cost is per keystroke, not per
+  // page: everything it finds — items, shelves, tags, creators, series — is ONE D1 call, a batch, beyond
+  // what any signed-in request spends on its session; nothing typed, or a single letter, asks D1 nothing at all.
+  it('the command palette: one D1 call for whatever is typed, none for nothing typed', async () => {
+    const { asha } = await household();
+    const session = await costOf(asha, '/palette?q='); // the session middleware's own reads, and no more
+    const letter = await costOf(asha, '/palette?q=b');
+    expect(letter).toEqual(session);
+    // Rows read: a few dozen, whatever the catalogue's size — the rows it shows, the creators strings it splits and
+    // three small tables (the full-text index's own rows aren't counted). Beside each, what it read on this household
+    // of 2,000 items; with publishers matched too (a pass over `items`, no index holds one) each read 2,010 to 2,047,
+    // which is why they are left out (§16 #111). The budget is a number of rows, not a share of the catalogue.
+    const queries: Array<[string, string]> = [
+      ['a word every title has', 'book'], // 25
+      ['a narrow one', 'book 123'], // 17
+      ['an author', 'author 42'], // 45
+      ['a tag operator', 'tag:small'], // 39
+      ['nothing there', 'zzzzqqq'], // 8
+    ];
+    const budget = 100;
+    for (const [name, q] of queries) {
+      const cost = await costOf(asha, `/palette?q=${encodeURIComponent(q)}`);
+      expect(cost.calls - session.calls, `${name}: D1 calls`).toBe(1);
+      expect(cost.batches - session.batches, `${name}: the call is a batch`).toBe(1);
+      const read = cost.rows - session.rows;
+      expect(read, `${name}: ${read} rows read`).toBeLessThanOrEqual(budget);
     }
   });
 });

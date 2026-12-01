@@ -630,6 +630,8 @@ GET  /api/lookup               ?barcode=… | ?q=…&type=boardgame → JSON can
 POST /items/:id/loan           lend    ·  POST /loans/:id/return
 GET  /loans                    out + overdue + history
 GET  /search                   ?q= — FTS5 across title/creators/description/notes
+GET  /palette                  ?q= — the command palette's list (§16 #111), an htmx partial: pages, and in one
+                               batch items, shelves, tags, creators, series; as a page → /search
 GET  /tags · GET /tags/:id     browse by tag
 GET  /series · GET /series/:id  series: volumes in order, missing numbers, the viewer's next up (§16 #52)
 POST /series/:id                rename (a taken name merges) and set its total
@@ -946,6 +948,7 @@ is a section of this document and "#N" another decision.
 | 106 | 2026-12-02 | [The queries by domain: `src/db/queries.ts`'s statements moved, unedited, into `src/db/queries/` — one module per domain, `core.ts` for what they share — and `queries.ts` re-exports by name exactly what it exported before; everything outside `src/db/` still imports from it, never from a module; a constant read at load time lives in `core.ts`](docs/decisions/106-queries-by-domain.md) |
 | 107 | 2026-12-02 | ["What should we spin tonight?" (`/spin`) is the game picker's twin for records: format, tag, decade and "not played lately" — each from what the catalogue already holds — filter the records that are here, in SQL, in random order, with "Pick one for us" and "Not this one"; it shares `/play`'s list and pick, costs one D1 call, adds no column, and stays in the app](docs/decisions/107-what-should-we-spin-tonight.md) |
 | 108 | 2026-12-02 | [A board game's play may say who played and who won: `play_players`, one row a seat — a member, or a guest's name typed by hand — with `won` on as many as won; optional at logging and editable after by anyone in the household; a game's page tallies each person's plays and wins; a member removed leaves an unnamed seat; the export's `plays` cell carries them after a `|`, the trash snapshot nests them; private — `playCount` stays all that is published](docs/decisions/108-players-and-winners-on-a-play.md) |
+| 111 | 2026-12-02 | [A command palette: Ctrl+K, ⌘K, `/` outside a field or a "Jump to…" button opens a native dialog — a combobox over the sidebar's own pages and, in one D1 batch, a few items (the search index), shelves, tags, creators and series (not publishers: no index holds one); a link to Search without script; in the app only](docs/decisions/111-command-palette.md) |
 
 ## 17. Appendix: why SSR + htmx and not Next.js / Vite + React
 
@@ -1014,7 +1017,7 @@ pages have no repeated navigation to skip); keyboard focus survives an htmx swap
   from the keyboard and audits what comes back, failing one that drops focus to `<body>`; submits the
   refused and one-time forms (a temporary password, an invitation link, a bulk delete's
   confirmation, a bulk action's notice); loads the Add page with scans held offline, and
-  `/offline.html`; opens the phone menu; presses a shelf's Filters and audits its panel open (#103); drives the Refresh from Discogs and Refresh from BGG buttons
+  `/offline.html`; opens the phone menu; opens the command palette from the keyboard and audits it on the pages and with results swapped in, checking the active option, the count said and focus handed back (#111); presses a shelf's Filters and audits its panel open (#103); drives the Refresh from Discogs and Refresh from BGG buttons
   (#55, #60) on a second scratch server (:8819) with placeholder provider tokens — the main one keeps
   none, since a token would send its Add-page lookups to Discogs — where the browser answers each
   refresh itself (a fill in the handler's shape, a dropped connection, a 500) or lets it reach a Worker

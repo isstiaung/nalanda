@@ -35,5 +35,10 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   a format (LP, 7", CD…), a tag, a decade, something not played in a while or never played — and see the records
   that fit, in random order, or let it pick one ("Not this one" draws another). Only records in the collection with
   a copy not out on loan. Linked from the Overview and from any shelf showing records. In the app only (ARCH.md §16 #107).
+- **Jump to anything.** Ctrl+K (⌘K on a Mac), `/` when you aren't typing in a field, or the new "Jump to…" button
+  in the sidebar — the magnifier in a phone's bar — opens a palette: type a few letters to reach an item, a shelf, a
+  tag, a creator, a series or any of the app's pages, move with the arrow keys and press Enter. Its last
+  line searches the catalog for what you typed. The `/` key can be switched off in the palette. Without JavaScript the
+  button is a link to Search (ARCH.md §16 #111).
 - A canary test of the privacy rules (`test/privacy-canary.spec.ts`): a sentinel in every private field, then every
   share page, feed, gift list and connection endpoint searched for it, with every switch on.

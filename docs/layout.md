@@ -102,7 +102,9 @@ src/federation/    connections between instances (docs/proposals/connections.md)
                    shelves/requests/Borrowed and the Loans-page section in routes/borrowing — Borrowed
                    is every household's page since ARCH.md §16 #82, its people section first,
                    in-app notifications in routes/notifications (recorded in src/db/federation.ts)
-public/            app.css, scanner.js, import.js, translations.js (the Members page reads a translation file in the
+public/            app.css, palette.js (the command palette's opening, closing and keyboard — ARCH.md §16 #111; its
+                   dialog is views/palette.tsx, rendered by views/layout.tsx on every signed-in page, its answers
+                   routes/palette.tsx, its one batch paletteMatches() in db/queries/items.ts), scanner.js, import.js, translations.js (the Members page reads a translation file in the
                    browser and posts it as JSON — ARCH.md §16 #93), qr.js (each share link's QR code, drawn on the Shared links
                    page from the vendored qrcode.js — ARCH.md §16 #85), app.js (also shrinks a chosen cover photo before the form
                    sends it, ARCH.md §16 #73), covers.js (swaps a cover that fails to

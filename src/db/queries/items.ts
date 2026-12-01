@@ -661,6 +661,25 @@ const PUBLISHED_YEAR_SQL = `CASE WHEN published GLOB '[0-9][0-9][0-9][0-9]*' THE
  * page makes the same two calls whatever was typed. A query of operators alone lists by title instead of by rank.
  */
 export async function searchItems(d1: D1Database, query: string, limit = 50, reader?: ReaderFilter): Promise<Item[]> {
+  const found = searchIdQuery(query, limit, reader);
+  if (!found) return [];
+  const idRows = await d1
+    .prepare(found.sql)
+    .bind(...found.params)
+    .all<{ id: number }>();
+  const ids = idRows.results.map((r) => r.id);
+  if (!ids.length) return [];
+  const rows = await db(d1).select().from(s.items).where(inArray(s.items.id, ids));
+  const pos = new Map(ids.map((id, i) => [id, i]));
+  return rows.sort((a, b) => (pos.get(a.id) ?? 0) - (pos.get(b.id) ?? 0));
+}
+
+/**
+ * The one id query a search is: the ids of up to `limit` items, best first, with its parameters — null when the query
+ * asks for nothing. searchItems() runs it and reads the rows; the command palette (§16 #111) joins the few columns it
+ * shows onto it, inside its one batch.
+ */
+function searchIdQuery(query: string, limit: number, reader?: ReaderFilter): { sql: string; params: unknown[] } | null {
   const parsed = parseSearch(query);
   const match = ftsMatch(parsed);
   const params: unknown[] = [];
@@ -687,7 +706,7 @@ export async function searchItems(d1: D1Database, query: string, limit = 50, rea
     );
   }
   if (parsed.types.length) conds.push(`media_type IN (${parsed.types.map(p).join(', ')})`);
-  if (!match && !conds.length) return [];
+  if (!match && !conds.length) return null;
   // "Read by" narrows the match inside the query too, so a filtered search still finds up to `limit` items
   const readerSql = (idCol: string) => {
     if (!reader) return '';
@@ -700,15 +719,120 @@ export async function searchItems(d1: D1Database, query: string, limit = 50, rea
         conds.length ? `AND rowid IN (SELECT id FROM items WHERE ${conds.join(' AND ')})` : ''
       } ${readerSql('rowid')} ORDER BY rank LIMIT ${p(limit)}`
     : `SELECT id FROM items WHERE ${conds.join(' AND ')} ${readerSql('id')} ORDER BY title COLLATE NOCASE, id LIMIT ${p(limit)}`;
-  const idRows = await d1
-    .prepare(idSql)
-    .bind(...params)
-    .all<{ id: number }>();
-  const ids = idRows.results.map((r) => r.id);
-  if (!ids.length) return [];
-  const rows = await db(d1).select().from(s.items).where(inArray(s.items.id, ids));
-  const pos = new Map(ids.map((id, i) => [id, i]));
-  return rows.sort((a, b) => (pos.get(a.id) ?? 0) - (pos.get(b.id) ?? 0));
+  return { sql: idSql, params };
+}
+
+// ---------- the command palette (ARCH.md §16 #111) ----------
+
+export type PaletteItem = { id: number; title: string; creators: string | null; mediaType: MediaType; shelf: string | null };
+export type PaletteMatches = {
+  items: PaletteItem[];
+  shelves: Array<{ id: number; name: string }>;
+  tags: string[];
+  creators: string[];
+  series: Array<{ id: number; name: string }>;
+};
+
+/** How many creators strings the palette reads to find a few names in: distinct ones, so one prolific author is one row. */
+const PALETTE_CREATOR_ROWS = 40;
+
+/**
+ * Everything the palette offers for what was typed, in ONE D1 call — a batch of up to five statements, a few rows each.
+ * Items are the search page's own id query (the full-text index, operators and all) with the columns a row shows
+ * joined on, best first; creators come from the index's `creators` column — there is no creators table (§16 #72) — as
+ * distinct strings, split and matched here; shelves, tags and series are substring matches on their own small tables.
+ * Publishers are left out: no index holds `items.publisher`, so matching one is a pass over every item on every pause
+ * in typing — a row read per item, which is what D1's free plan rations (§16 #68); the Publishers page, one of the palette's pages,
+ * narrows by name.
+ * Signed-in only: the index matches notes and `location`, so nothing here may ever serve a share page or a connection.
+ */
+export async function paletteMatches(d1: D1Database, query: string, limits: { items: number; others: number } = { items: 6, others: 4 }): Promise<PaletteMatches> {
+  const out: PaletteMatches = { items: [], shelves: [], tags: [], creators: [], series: [] };
+  const needle = query.replace(/\s+/g, ' ').trim().toLowerCase();
+  if (!needle) return out;
+  const statements: D1PreparedStatement[] = [];
+  const take: Array<(rows: unknown[]) => void> = [];
+  const add = <T>(statement: D1PreparedStatement, read: (rows: T[]) => void) => {
+    statements.push(statement);
+    take.push(read as (rows: unknown[]) => void);
+  };
+
+  const found = searchIdQuery(query, limits.items);
+  if (found) {
+    // CROSS JOIN: SQLite never reorders one, so the hits — sorted and cut by the subquery — stay the outer loop and
+    // the rows come back best first, as the search page lists them
+    add<PaletteItem>(
+      d1
+        .prepare(
+          `SELECT i.id AS id, i.title AS title, i.creators AS creators, i.media_type AS mediaType,
+                  (SELECT name FROM libraries WHERE id = i.library_id) AS shelf
+           FROM (${found.sql}) hits CROSS JOIN items i ON i.id = hits.id`,
+        )
+        .bind(...found.params),
+      (rows) => {
+        out.items = rows;
+      },
+    );
+  }
+
+  // creators: the words typed, as prefixes in the index's creators column; a name is kept when it holds every word
+  const parsed = parseSearch(query);
+  const words = [...parsed.text, ...parsed.author];
+  const creatorMatch = ftsMatch({ text: [], title: [], author: words, tags: [], statuses: [], years: [], languages: [], types: [] });
+  if (creatorMatch) {
+    add<{ creators: string | null }>(
+      d1.prepare('SELECT DISTINCT creators FROM items_fts WHERE items_fts MATCH ?1 LIMIT ?2').bind(creatorMatch, PALETTE_CREATOR_ROWS),
+      (rows) => {
+        const keys = words.map(nameKey).filter(Boolean);
+        const seen = new Set<string>();
+        for (const r of rows) {
+          for (const name of splitCreators(r.creators)) {
+            const key = nameKey(name);
+            if (seen.has(key) || !keys.every((w) => key.includes(w))) continue;
+            seen.add(key);
+            if (out.creators.length < limits.others) out.creators.push(name.replace(/\s+/g, ' ').trim());
+          }
+        }
+      },
+    );
+  }
+
+  // SQLite's lower() folds ASCII only, as everywhere a name is matched here (itemsByCreator): a shelf named in another
+  // script is found by its letters as written
+  add<{ id: number; name: string }>(
+    d1
+      .prepare('SELECT id, name FROM libraries WHERE instr(lower(name), ?1) > 0 ORDER BY instr(lower(name), ?1), name COLLATE NOCASE, id LIMIT ?2')
+      .bind(needle, limits.others),
+    (rows) => {
+      out.shelves = rows;
+    },
+  );
+  // tags are stored lowercase; one no item carries has no page (/tags/:name is a 404), so it isn't offered
+  add<{ name: string }>(
+    d1
+      .prepare(
+        `SELECT name FROM tags WHERE instr(name, ?1) > 0 AND EXISTS (SELECT 1 FROM item_tags WHERE tag_id = tags.id)
+         ORDER BY instr(name, ?1), name LIMIT ?2`,
+      )
+      .bind(needle, limits.others),
+    (rows) => {
+      out.tags = rows.map((r) => r.name);
+    },
+  );
+  add<{ id: number; name: string }>(
+    d1
+      .prepare(
+        `SELECT id, name FROM series WHERE instr(lower(name), ?1) > 0 AND EXISTS (SELECT 1 FROM items WHERE series_id = series.id)
+         ORDER BY instr(lower(name), ?1), name COLLATE NOCASE, id LIMIT ?2`,
+      )
+      .bind(needle, limits.others),
+    (rows) => {
+      out.series = rows;
+    },
+  );
+  const results = await d1.batch(statements);
+  results.forEach((r, i) => take[i]!((r.results ?? []) as unknown[]));
+  return out;
 }
 
 /**

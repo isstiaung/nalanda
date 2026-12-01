@@ -200,7 +200,7 @@ describe('mobile bar', () => {
     const cookie = await sessionCookie('member');
     const bar = (html: string) => html.slice(html.indexOf('<header class="mobile-bar">'), html.indexOf('</header>'));
     const home = bar(await (await instanceA(env).get('/', cookie)).text());
-    expect(home).toContain('<a href="/search" class="mobile-action" aria-label="Search">');
+    expect(home).toContain('<a href="/search" class="mobile-action" aria-label="Jump to…" data-palette-open="">');
     expect(home).toContain('<a href="/add" class="mobile-action" aria-label="Add items">');
     expect(home).not.toContain('aria-current');
     // the icons are drawings, hidden: each link's name is its label
