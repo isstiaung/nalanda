@@ -132,6 +132,20 @@ describe('the stylesheet’s spines', () => {
       // vermilion is circulation and danger, gold is ratings: neither is a spine
       expect(['stamp', 'brass']).not.toContain(bg);
     }
+    // two of the six are bookcloth — madder and moss — tokens of the spines' own, used by nothing else
+    expect(tones.map((t) => t[1])).toEqual(expect.arrayContaining(['spine-madder', 'spine-moss']));
+    for (const own of ['spine-madder', 'spine-moss']) {
+      const uses = [...css.matchAll(new RegExp(`^.*var\\(--${own}(-ink)?\\).*$`, 'gm'))].map((m) => m[0]);
+      expect(uses.length).toBeGreaterThan(0);
+      for (const line of uses) expect(line, own).toMatch(/^\.spine-tone\d /);
+      // and neither sits near vermilion or gold: a red or yellow spine beside a Lent mark would read as a warning
+      for (const set of [light, dark]) {
+        const [r, g, b] = [1, 3, 5].map((i) => parseInt(set.get(own)!.slice(i, i + 2), 16)) as [number, number, number];
+        const max = Math.max(r, g, b);
+        const saturation = max === 0 ? 0 : (max - Math.min(r, g, b)) / max;
+        expect(saturation, `${own} ${set.get(own)}`).toBeLessThan(0.65); // --stamp is 0.85 and 0.69, --brass 0.91 and 0.78
+      }
+    }
   });
 });
 

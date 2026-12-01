@@ -29,8 +29,11 @@ commonest colour wins, and the title's ink is whichever of lampblack or palm-lea
 contrast formula — a colour on which neither reaches 4.5:1 (a mid grey) is moved until one does. The sampled
 colour is kept in `localStorage` as `nalanda:spine:<cover key>`: the key is a random UUID, the value six hex
 digits, nothing about anyone. Before the script runs, without it, with no cover, or where a canvas can't be read,
-the spine wears one of six tones chosen by the same hash — pairs of existing tokens (never vermilion, never
-gold), each at 4.5:1 or better in both themes, which a test works out from app.css. Forced colours replace all of
+the spine wears one of six tones chosen by the same hash: four pairs of existing tokens (indigo, lampblack, two
+palm-leaf shades) and two bookcloth colours that are the spines' own tokens and mean nothing elsewhere — madder
+brown (`--spine-madder`) and moss green (`--spine-moss`). Never vermilion, which is circulation and danger, nor
+turmeric gold, which is ratings: a red spine beside a Lent mark would read as a warning. Each pair is at 4.5:1 or
+better in both themes, which a test works out from app.css. A sampled cover may of course be any colour. Forced colours replace all of
 it with the system's link colours and an outline.
 
 **The service worker** lists `spines.js` in `STATIC` (`VERSION` 4), as every static script it may need; it still
