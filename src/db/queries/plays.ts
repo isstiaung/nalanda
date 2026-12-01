@@ -2,7 +2,7 @@
 import { count, desc, sql } from 'drizzle-orm';
 import { FEWEST_PLAYERS, WEIGHT_BANDS, type GameFilters } from '../../lib/games';
 import type { SpinFilters } from '../../lib/spin';
-import { MAX_PLAYS_PER_ITEM, normalizePlayers, RECENT_PLAYS, type CellPlay, type CellPlayer, type PersonPlay, type PlayerDraft } from '../../lib/plays';
+import { guestKey, MAX_PLAYS_PER_ITEM, normalizePlayers, RECENT_PLAYS, type CellPlay, type CellPlayer, type PersonPlay, type PlayerDraft } from '../../lib/plays';
 import * as s from '../schema';
 import type { Item, MediaType } from '../schema';
 import { type Actor, actorBinds, allowed, db, PLAYABLE_SQL } from './core';
@@ -295,6 +295,8 @@ export type PlayerTally = { userId: number | null; name: string | null; plays: n
 
 /** At most this many people in a game's tally — the household, and its regular guests. */
 export const PLAYER_TALLY_LIMIT = 30;
+/** Rows the tally reads before folding: a member, or a guest's name as written, each — the most-played first. */
+const PLAYER_TALLY_SPELLINGS = 500;
 
 const PLAYERS_OF_LISTED = `
   SELECT pp.play_id AS playId, pp.user_id AS userId, pp.name AS name, pp.won AS won FROM play_players pp
@@ -326,12 +328,13 @@ export async function playLog(
       ? [
           d1
             .prepare(
-              `SELECT pp.user_id AS userId, CASE WHEN pp.user_id IS NULL THEN min(pp.name) END AS name, count(*) AS plays, sum(pp.won) AS wins
+              // by name as written: the spellings of one guest are folded together below, as a play folds them
+              `SELECT pp.user_id AS userId, CASE WHEN pp.user_id IS NULL THEN pp.name END AS name, count(*) AS plays, sum(pp.won) AS wins
                FROM play_players pp JOIN plays p ON p.id = pp.play_id
                WHERE p.item_id = ?1
-               GROUP BY pp.user_id, CASE WHEN pp.user_id IS NULL THEN lower(pp.name) END
+               GROUP BY pp.user_id, CASE WHEN pp.user_id IS NULL THEN pp.name END
                ORDER BY plays DESC, wins DESC, pp.user_id IS NULL, pp.user_id, name
-               LIMIT ${PLAYER_TALLY_LIMIT}`,
+               LIMIT ${PLAYER_TALLY_SPELLINGS}`,
             )
             .bind(itemId),
         ]
@@ -347,8 +350,33 @@ export async function playLog(
   return {
     count,
     plays: results.map(({ id, playedOn, loggedBy }) => ({ id, playedOn, loggedBy, players: byPlay.get(id) ?? [] })),
-    tally: (people?.results ?? []) as PlayerTally[],
+    tally: foldTally((people?.results ?? []) as PlayerTally[]),
   };
+}
+
+/**
+ * The tally's rows — one a member, one a guest's name as written — as one a person: a guest's spellings that differ
+ * only in case are one guest, by the folding a play itself seats them with (guestKey, JavaScript's: SQLite's lower()
+ * folds ASCII only, so "Élan" and "élan" stayed two people). The name shown is the first in code-point order, as
+ * min() gave it. Most plays first, then most wins, members before guests, then by name; at most PLAYER_TALLY_LIMIT.
+ */
+function foldTally(rows: PlayerTally[]): PlayerTally[] {
+  const people = new Map<string, PlayerTally>();
+  for (const row of rows) {
+    const key = row.userId !== null ? `m${row.userId}` : row.name === null ? 'former' : `g${guestKey(row.name)}`;
+    const had = people.get(key);
+    if (!had) {
+      people.set(key, { userId: row.userId, name: row.name, plays: row.plays, wins: row.wins });
+    } else {
+      had.plays += row.plays;
+      had.wins += row.wins;
+      if (row.name !== null && had.name !== null && row.name < had.name) had.name = row.name;
+    }
+  }
+  const rank = (t: PlayerTally) => (t.userId === null ? 1 : 0);
+  return [...people.values()]
+    .sort((a, b) => b.plays - a.plays || b.wins - a.wins || rank(a) - rank(b) || (a.userId ?? 0) - (b.userId ?? 0) || (a.name ?? '').localeCompare(b.name ?? '', 'en'))
+    .slice(0, PLAYER_TALLY_LIMIT);
 }
 
 /** How many times the household has played an item — all a share page may say of its plays (§9). */

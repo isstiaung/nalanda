@@ -345,6 +345,23 @@ describe('a game’s tally', () => {
     expect(await html(mira, `/items/${quiet.id}`)).not.toContain('play-tally');
   });
 
+  it('counts a guest once whatever the case in any script, as a play seats them — and a removed member’s seats together', async () => {
+    const { asha, ravi, game } = await household();
+    // within one play the two spellings are one seat (normalizePlayers); across plays they were two rows of the tally
+    expect(normalizePlayers([guest('Élan'), guest('élan', true)])).toEqual([guest('Élan', true)]);
+    await logPlay(env.DB, game.id, daysAgo(30), asha.id, [guest('élan', true), m(ravi)]);
+    await logPlay(env.DB, game.id, daysAgo(20), asha.id, [guest('Élan'), m(ravi)]);
+    await logPlay(env.DB, game.id, daysAgo(10), asha.id, [guest('ÉLAN', true), guest('Ωmega')]);
+    await logPlay(env.DB, game.id, daysAgo(5), asha.id, [guest('ωmega', true)]);
+    expect((await playLog(env.DB, game.id, 5, 0, true)).tally).toEqual([
+      { userId: null, name: 'ÉLAN', plays: 3, wins: 2 }, // the first spelling in code-point order, as before
+      { userId: null, name: 'Ωmega', plays: 2, wins: 1 },
+      { userId: ravi.id, name: null, plays: 2, wins: 0 },
+    ]);
+    expect(await deleteUser(env.DB, ravi.id, asha.id)).toBe(true);
+    expect((await playLog(env.DB, game.id, 5, 0, true)).tally).toContainEqual({ userId: null, name: null, plays: 2, wins: 0 });
+  });
+
   it('costs the item page and the Played swap no D1 call more', async () => {
     const { asha, ravi, game } = await household();
     const calls = async (path: string, init?: RequestInit) => {
