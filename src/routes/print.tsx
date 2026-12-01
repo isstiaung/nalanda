@@ -165,7 +165,8 @@ print.get('/libraries/:id/cards', async (c) => {
 print.get('/bookplates', async (c) => {
   const typed = plateText(c.req.query('text'));
   const per = platesPerSheet(c.req.query('per'));
-  const name = typed ?? (await getFederationSettings(c.env.DB))?.householdName.trim().slice(0, MAX_PLATE_TEXT) ?? '';
+  // the household's name is cut as a typed line is: by characters, never through one
+  const name = typed ?? plateText((await getFederationSettings(c.env.DB))?.householdName) ?? '';
   const { t } = c.get('i18n');
   const plate = (hidden: boolean) => (
     // one plate is read out; its copies are the same words over again

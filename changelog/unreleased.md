@@ -11,6 +11,12 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   (`2026-09-14@asha|asha*,ravi,~Guest`). Older versions of Nalanda import such a file but drop the players and credit
   that play to whoever imports it; files from older versions import here exactly as before.
 - `npm run backup` now backs up `play_players` as well.
+- **Migration 0064** adds one column, `site_settings.reviews_on_shares`, off. It changes no existing data and nothing
+  any share link serves: the new page and feeds exist only once an admin turns them on under **Shared links**.
+- **Migration 0065** adds one column, `site_settings.now_on_shares`, off, in the same way: nothing changes until an
+  admin turns it on.
+- **Migration 0066** adds two columns, `site_settings.year_on_shares` and `goals_on_shares`, both off, likewise. None
+  of 0064–0066 needs a backup beyond your usual one, and no switch you had is changed.
 - **Pages now carry a Content-Security-Policy** (see Added). Nothing to do on a `workers.dev` address or a plain
   custom domain. If your library is on a custom domain **proxied by Cloudflare with features that inject code into
   pages**, switch them off for it, or the browser will refuse what they add (and say so in its console): **Rocket
@@ -26,20 +32,103 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 - Inside the code only: `src/db/queries.ts` (6,014 lines) is now eighteen modules in `src/db/queries/`, one per
   domain, and re-exports exactly what it did. Nothing a household sees changes (ARCH.md §16 #106).
 
+### Security
+
+- **A share link could be used to spend the household's database reads.** Share pages are kept in memory for an hour
+  so that a busy link costs the database nothing, but there were ways round it: a page number past the last
+  (`?page=2`, `?page=3`… without end), an item's number spelt differently (`/items/01`, `/items/1.0`), a `HEAD`
+  request — each was rendered afresh every time — and anyone at all could empty the whole cache by posting to the
+  logout or login address. On Cloudflare's free plan that could use up the day's reads and take the library offline
+  until midnight UTC. Now a page past the last is sent to the last page without asking the database, an item has
+  one address, `HEAD` is answered from memory, and only a signed-in change clears the cache (ARCH.md §16 #19).
+- **A restored copy with `FEDERATION_OFFLINE` set still contacted a connected household in one case**: pressing
+  **Want** on a recommendation fetched the cover from that household's own address. It no longer does — the item
+  joins the want list without a cover (ARCH.md §16 #92).
+- **A cover URL typed into an item's form is held to stricter rules.** Any member could have the library fetch a
+  cover from any address — one by number, or the machine itself — and whatever came back with no type was stored
+  as a "JPEG" and served publicly at `/covers/…`. Now a cover is fetched only from a public host by name
+  (redirects are followed one at a time under the same rule), and it is kept only if its bytes are a JPEG, PNG,
+  GIF, WebP or AVIF — stored as what the bytes are, whatever the host called it. A URL that no longer qualifies
+  saves the item without a cover, as an unreachable one always did. Covers already stored are untouched, and are
+  served sandboxed as before. A development instance (`npm run dev`) can still fetch from `localhost`.
+
 ### Fixed
+
+- **A shelf's name now takes up to 100 characters.** It had no limit, and every page lists the shelves: a name of a
+  million characters, which any member could save, made each page megabytes and many times the work a request is
+  allowed, for everyone — the shelf's own page, with its Rename, included. Shelves already named keep their names.
+- **A long run of spaces in an item's creators slowed pages for everyone.** The creators field takes any length, and
+  the trim that splits it into people took time with the square of a run of spaces: one item saved with forty
+  thousand of them between two letters added seconds of work to the creators index, that item's page and every
+  import's title matching, where a request is allowed 10 ms, until someone edited it. The trim now takes time in
+  proportion to the length.
+- The same slowness, one request at a time: a quote, a quote's note or a Kindle highlight with a long run of spaces
+  that no line break ends took seconds to tidy, before it was cut to its length. Tidying now takes time in proportion
+  to the length.
+- And a purchase price typed with tens of thousands of zeros after the point and a digit after them took over a
+  second to refuse. It is refused at once.
+- A title of thousands of opening brackets, or of spaces, cost every later import, Kindle file, "Add all" and cover
+  backfill that matched titles against it seconds too. Matching and a provider's query now read a title's first 500
+  characters, as the series parser already did; no real title is longer.
+- A LibraryThing file whose Publication cell held a long run of spaces took seconds a row to import. The publisher is
+  now cut at the first bracket without a pattern.
+- A provider's description made of thousands of `<`, `[` or `](` that nothing closed — Open Library's text is edited
+  by the public — took seconds to clean, in the lookup or cover-backfill pass that met it. Cleaning now takes time in
+  proportion to the length. One reading changes: of two `<` in a row before a `>`, only the second starts the tag.
+- The test that keeps typed and received names out of inline event handlers knew ten events, read a line at a time,
+  and looked at `src/` alone: `onerror`, camelCase `onClick`, a handler spread in from an object or split over two
+  lines, htmx's `hx-vals`, `hx-headers` and `hx-trigger` filters, `srcdoc`, and anything a browser script wrote with
+  `innerHTML` all passed. It now refuses every `on…` attribute but names it is told are not handlers, those htmx
+  attributes, and unescaped markup beyond the five places that have it. No page was affected.
+- A JSON body that wasn't an object (`null`, a number), or an import row with a cell that wasn't text, ended the
+  CSV import, the Kindle import, "Add all" and the cover backfill in a 500. They now answer 400, or skip the row and
+  count it.
+- The test that keeps migrations additive (ARCH.md §16 #102) listed what a migration may not open with, and let
+  through an upsert's `DO UPDATE`, `WITH … DELETE`, `DROP TABLE [name]`, `ALTER TABLE … DROP` without `COLUMN`, a
+  full-text `'delete-all'`, a trigger fired by its own migration, and any new file numbered under 0063. It now lists
+  what a migration may be, and knows the 63 older migrations by name. No migration was affected. SECURITY.md now says
+  what syncing a fork trusts.
 
 - A test of bulk moves used a fixed date that aged out of a connection view's 90-day window on 2026-11-30 and has
   failed since; it now counts back from today. CI now also runs every Monday on `main`, and by hand, so a test that
   fails with the calendar is seen that week.
+- A shelf's **Not played lately** and **Unread for years** views counted back wrongly from the last days of a long
+  month: on 30 or 31 March, "a month ago" came out as 2 or 3 March, so a game played four weeks earlier was listed as
+  not played in the last month; and on 29 February "three years ago" was 1 March. They now count back to the same day
+  of the earlier month, or its last day (28 February from 31 March), from your device's today.
 
 ### Added
 
+- **Ratings and reviews on a share link — off until you turn it on.** A new switch under **Shared links** gives every
+  shelf and tag link a Ratings and reviews page (`/share/…/reviews`) and an Atom and an RSS feed, linked from its share
+  page: each member's rating and review of the items inside that link, a rating alone included, newest first, with
+  the day it was written. Entries are unsigned unless names are on for share pages; then each carries its writer's
+  display name, or "A member". Never a username, a time of day, or when a book was read; never on a gift list. Off —
+  as every instance starts, new or upgraded — the pages don't exist and share links serve exactly what they did
+  (ARCH.md §16 #113).
+- **Reading now on a share link — off until you turn it on.** A second switch under **Shared links** gives every shelf
+  and tag link a Reading now page (`/share/…/now`): the books inside that link someone is reading at the moment, and
+  below it up to twelve of its games and records in the order they were last played. A book shows how far along it
+  is only while reading progress is on for share pages, and names its readers — by display name, or "A member" —
+  only while names are; otherwise one line a book and nobody. Never a start date, how long a book has taken, a play's
+  date or who played; a book you don't own is listed too, marked Not owned and without its page; no feed; never on a gift list (ARCH.md §16 #114).
+- **Year in review on a share link, and reading goals on it — each off until you turn it on.** A third switch under
+  **Shared links** gives every shelf and tag link a Year in review page for each year it has something for
+  (`/share/…/year/2026`): the household's year counted over the items inside that link only — books finished and
+  pages, a month-by-month chart, most-read authors, most-used tags, average and highest rated, the longest and
+  shortest book, records spun and games played. The chart shows how many books were finished in each month, which no
+  share page said before; never a day, and nothing about any one member. Books you don't own count too when they are
+  inside the link. A pasted link previews as "Our 2026 in
+  books — 42 finished". A fourth switch, which needs names on for share pages, adds each member's reading goal for
+  that year — "Asha: 14 of 24" — for members with a display name only; a goal counts everything its reader finished
+  that year, not just the link's books, and the page says so (ARCH.md §16 #115).
 - **Who played, and who won.** A board game's play can name its players — members of the household, and guests typed
   by hand — and tick whoever won (several, for a tie or a co-op win). It is optional: **Played** is still one tap, with
   "Who played?" folded beside it, and each play has a **Players** link to fill in or fix later, which anyone in the
   household may use. A game's page shows each person's plays and wins. Players and winners are private: share pages
   still say only how many times a game was played, and nothing goes to connections. They round-trip through the
-  export's `plays` column, and a deleted game's come back with it from the Trash (ARCH.md §16 #108).
+  export's `plays` column, and a deleted game's come back with it from the Trash (ARCH.md §16 #108) — every play, and
+  the players of as many of the newest plays as fit a megabyte: thousands of plays of a household of five, entire.
 - **What should we spin tonight?** (`/spin`) — the game picker's twin for records. Say what you're in the mood for —
   a format (LP, 7", CD…), a tag, a decade, something not played in a while or never played — and see the records
   that fit, in random order, or let it pick one ("Not this one" draws another). Only records in the collection with

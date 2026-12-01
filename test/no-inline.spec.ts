@@ -4,6 +4,13 @@
 // script never ran — and no test of the markup notices. So the source itself is held here: every file under src/ and
 // every script and page of our own in public/, as text, so that a feature which adds one fails in CI with what to do
 // instead, before a browser ever refuses it. test/csp.spec.ts is the other half: the pages as served.
+//
+// Two files read the source, and each owns its own ground. test/inline-handlers.spec.ts owns "can a string become
+// script": every on…= handler however spelled, htmx's evaluating attributes (hx-on, js: values, trigger filters),
+// unescaped markup (dangerouslySetInnerHTML, hono/html, srcdoc), and eval, innerHTML and handlers written from a
+// browser script. THIS file owns the rest of what the policy refuses, which that one never looks at: inline <script>
+// and <style> elements, style attributes, javascript: addresses in markup, a timer given a string, a style or a
+// <script> made from a browser script, where a page's scripts come from, and who may set the header.
 import { describe, expect, it } from 'vitest';
 
 declare global {
@@ -21,13 +28,6 @@ const PAGES = import.meta.glob('../public/*.html', { query: '?raw', import: 'def
 
 type Rule = { what: string; pattern: RegExp; instead: string };
 
-// every event a handler attribute exists for that anyone is likely to reach for; `on` + a word + `=` alone would
-// take a prop named `once` or `only` for one
-const EVENTS =
-  'abort|animationend|auxclick|beforeinput|beforetoggle|blur|cancel|change|click|close|contextmenu|copy|cut|dblclick|drag|dragend|dragenter|dragleave|dragover|dragstart|drop|' +
-  'error|focus|focusin|focusout|input|invalid|keydown|keypress|keyup|load|mousedown|mouseenter|mouseleave|mousemove|mouseout|mouseover|mouseup|paste|play|pointerdown|pointerup|' +
-  'reset|resize|scroll|select|submit|toggle|touchend|touchmove|touchstart|transitionend|unload|wheel';
-
 const HOW = 'See docs/conventions.md, "No inline code" (ARCH.md §16 #118).';
 
 /** What markup — JSX, or HTML built as a string — must never hold. */
@@ -36,11 +36,6 @@ const MARKUP: Rule[] = [
     what: 'an inline <script> (a script tag with a body, or without a src)',
     pattern: /<script\b(?![^>]*\ssrc=)[^>]*>|<script\b[^>]*>\s*[^<\s{]|<script\b[^>]*>\s*\{(?!\/\*)/i,
     instead: 'put the code in a file under public/ and load it with <script src="/name.js" defer></script>; what must run before first paint goes in public/boot.js. Pass data to it in data-* attributes.',
-  },
-  {
-    what: 'dangerouslySetInnerHTML',
-    pattern: /dangerouslySetInnerHTML/,
-    instead: 'render JSX, which escapes. It was how inline <script> and <style> got into a page, and neither is allowed any more.',
   },
   {
     what: 'an inline <style>',
@@ -53,43 +48,28 @@ const MARKUP: Rule[] = [
     instead: 'use a class in public/app.css (.section-gap, .section-break for spacing); for a size that is a number per item, ProgressFill or an SVG attribute; from a script, el.style.setProperty() — the CSSOM is allowed, the attribute is not.',
   },
   {
-    what: 'an inline event handler attribute',
-    pattern: new RegExp(`[\\s"'\`]on(?:${EVENTS})=["'\`{]`, 'i'),
-    instead: 'listen from the script that owns the element (addEventListener in a file under public/). A confirmation is data-confirm="…" (public/boot.js); a Print button is data-print (public/app.js).',
-  },
-  {
     what: 'a javascript: address',
     pattern: /["'`]\s*javascript:/i,
     instead: 'use a <button type="button"> and a listener, or a real href.',
-  },
-  {
-    what: 'htmx running a string as code (hx-on, hx-vars, a js: value, or an event filter in hx-trigger)',
-    pattern: /\bhx-on\b|\bhx-on[:-]|\bhx-vars\b|\bhx-(?:vals|headers)=["'`{]+\s*(?:js|javascript):|\bhx-trigger=["'`{][^"'`}\n]*\[/,
-    instead: 'htmx is configured with allowEval off (the top of public/app.js), so these do nothing. Use hx-get/hx-post with plain values, hidden inputs for data, and a listener on htmx:* events in public/app.js for behaviour.',
   },
 ];
 
 /** What a script of ours must never do: each is refused by `script-src 'self'` or `style-src 'self'`. */
 const SCRIPT: Rule[] = [
   {
-    what: 'eval, new Function, or a timer given a string',
-    pattern: /\beval\s*\(|\bnew\s+Function\b|\bFunction\s*\(\s*["'`]|\bset(?:Timeout|Interval)\s*\(\s*["'`]|\bexecScript\b/,
-    instead: 'call a function. No page allows eval — only WebAssembly, and only on the scanner’s pages.',
+    what: 'a timer given a string, or Function called with one',
+    pattern: /\bFunction\s*\(\s*["'`]|\bset(?:Timeout|Interval)\s*\(\s*["'`]|\bexecScript\b/,
+    instead: 'pass a function. No page allows eval — only WebAssembly, and only on the scanner’s pages.',
   },
   {
-    what: 'a style or handler attribute written from script (setAttribute, or inside an HTML string)',
-    pattern: /setAttribute\s*\(\s*["'`](?:style|on[a-z]+)["'`]|[\s"'`]style=\\?["'`]|<style\b|createElement\s*\(\s*["'`]style["'`]\)/i,
-    instead: 'set styles through the CSSOM — el.style.setProperty("--name", value), el.style.left = … — or toggle a class or a data-* attribute that public/app.css matches; listen with addEventListener.',
+    what: 'a style written as an attribute or an element from script (setAttribute, an HTML string, a <style>)',
+    pattern: /setAttribute\s*\(\s*["'`]style["'`]|[\s"'`]style=\\?["'`]|<style\b|createElement\s*\(\s*["'`]style["'`]\)/i,
+    instead: 'set styles through the CSSOM — el.style.setProperty("--name", value), el.style.left = … — or toggle a class or a data-* attribute that public/app.css matches.',
   },
   {
-    what: 'a <script> element or document.write made from script',
-    pattern: /createElement\s*\(\s*["'`]script["'`]\)|\bdocument\.write(?:ln)?\s*\(|<script\b/i,
+    what: 'a <script> element made from script',
+    pattern: /createElement\s*\(\s*["'`]script["'`]\)|<script\b/i,
     instead: 'load the file with a <script src> tag in the page that needs it, or import() a same-origin module (as scanner.js loads ZXing).',
-  },
-  {
-    what: 'a javascript: address',
-    pattern: /["'`]\s*javascript:/i,
-    instead: 'use a listener.',
   },
 ];
 
@@ -125,7 +105,7 @@ describe('no inline code in the source', () => {
     expect(Object.keys(PAGES)).toEqual(['../public/offline.html']);
   });
 
-  it('src/ builds no inline script, style or handler, no javascript: address, and nothing htmx would eval', () => {
+  it('src/ builds no inline <script> or <style>, no style attribute and no javascript: address', () => {
     expect(offenders(SRC, MARKUP)).toEqual([]);
   });
 
@@ -133,7 +113,7 @@ describe('no inline code in the source', () => {
     expect(offenders(PAGES, MARKUP)).toEqual([]);
   });
 
-  it('public/*.js never evaluates a string, and never writes a style, a handler or a script into the page', () => {
+  it('public/*.js never gives a timer a string, and never writes a style or a script into the page', () => {
     expect(offenders(SCRIPTS, [...SCRIPT])).toEqual([]);
   });
 
@@ -166,24 +146,16 @@ describe('the guard itself', () => {
 
   it('catches each thing the policy refuses in markup', () => {
     for (const line of [
-      '<script dangerouslySetInnerHTML={{ __html: code }} />',
       '<script>go()</script>',
+      '<script src="/a.js">go()</script>',
       '<script type="module">',
       '<script src="/a.js">{code}</script>',
       '<style>{css}</style>',
       '<div class="bar" style={`width:${n}%`} />',
       '<section style="margin-top:2rem">',
       "'<p style=\"color:red\">'",
-      '<form id="f" onsubmit="return false">',
-      '<button onClick={go}>',
-      '<img src={u} onerror="x()" />',
       '<a href="javascript:void(0)">',
       "<a href={'javascript:' + x}>",
-      '<button hx-on:click="go()">',
-      '<div hx-on--after-request="x()">',
-      '<form hx-vals=\'js:{a: 1}\'>',
-      '<input hx-trigger="keyup[key==\'Enter\']" />',
-      '<div hx-vars="a:1">',
     ]) {
       expect(caught(MARKUP, line), line).toBe(true);
     }
@@ -210,17 +182,13 @@ describe('the guard itself', () => {
 
   it('catches each thing the policy refuses in a script, and lets the CSSOM through', () => {
     for (const line of [
-      'eval(text)',
-      "const f = new Function('a', 'return a');",
       "setTimeout('go()', 10)",
+      "const f = Function('return 1');",
       'setInterval("tick()", 1000)',
       "el.setAttribute('style', 'left:0')",
-      "el.setAttribute('onclick', 'go()')",
       "box.innerHTML = '<b style=\"color:red\">x</b>';",
       "const s = document.createElement('style');",
       "document.head.appendChild(document.createElement('script'));",
-      "document.write('<p>')",
-      "a.href = 'javascript:void 0';",
     ]) {
       expect(caught(SCRIPT, line), line).toBe(true);
     }

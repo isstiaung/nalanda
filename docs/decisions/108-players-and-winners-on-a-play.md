@@ -62,6 +62,24 @@ statement (a JSON subquery), so an export page is the same number of D1 calls.
 removed in between comes back as an unnamed seat (`who()`), and a snapshot from before players restores as it did.
 `scripts/backup.mjs` backs `play_players` up after `plays`.
 
+**The snapshot's players are bounded: `TRASH_SEATS_BYTES`, one million bytes.** A snapshot is one value and D1 refuses
+a value over 2,000,000 bytes (local D1 too: `SQLITE_TOOBIG`). Within this decision's own caps a game's seats alone can
+be about 19 MB — 5,000 plays × 20 guests × some 190 bytes each (a 40-character name of four-byte characters) — and the
+delete of such a game failed whole, as did any bulk delete it was part of. So the snapshot always holds **every play**,
+and the players of the **newest** plays while a running total of their JSON, newest play first, stays within the
+bound; a play past it is kept with no players, a play's players are kept whole or not at all, and a restore brings
+back exactly what the snapshot holds. What fits: a member's seat is 34 bytes, so 5,000 plays of a household of five
+(880 kB) are kept entire, as are 5,000 plays of three members and two named guests (925 kB); six members at every one
+of 5,000 plays (1.06 MB) lose the players of the oldest 5 % of plays on a delete-and-restore; at the worst case above,
+the newest 261 plays keep theirs. The other million bytes are for the plays themselves (5,000 are 261 kB) and the rest
+of the item. Not fixed here, because it predates players: the rest of the snapshot is not bounded the same way — 500
+quotes at their own caps (5,000 characters of text and 2,000 of note each) are 3.5 MB and that item's delete fails the
+same way; 500 quotes of 1,000 characters (550 kB) are fine.
+
+**One folding for a guest's name.** A play seats a guest once whatever the name's case, and the tally counts them the
+same way: both by `guestKey()` (JavaScript's `toLowerCase()`), the tally's rows folded in the Worker (`foldTally()`) —
+SQLite's `lower()` folds ASCII only, and had "Élan" and "élan" as one seat on a play and two people in the tally.
+
 **Chosen without asking, overrulable:** the unnamed seat over a snapshotted name; 20 players; four blank guest rows;
 a page for editing rather than an in-place swap; any member editing any play's players; no scores, positions, teams or
 durations; guests not offered as suggestions from earlier plays; the tally on the item page only, capped at 30 people;

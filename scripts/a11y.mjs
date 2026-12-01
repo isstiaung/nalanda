@@ -482,6 +482,11 @@ async function furnish(admin, member) {
   // names and progress on share pages, so their fullest form is audited; a tag share and a board-game share too
   await post(admin, '/shares/settings', { setting: 'progress', progressOnShares: 'on' });
   await post(admin, '/shares/settings', { setting: 'names', namesOnShares: 'on' });
+  // and each page a share link has only by its own switch (§16 #113), so it exists to be audited
+  await post(admin, '/shares/settings', { setting: 'reviews', reviewsOnShares: 'on' });
+  await post(admin, '/shares/settings', { setting: 'now', nowOnShares: 'on' });
+  await post(admin, '/shares/settings', { setting: 'year', yearOnShares: 'on' });
+  await post(admin, '/shares/settings', { setting: 'goals', goalsOnShares: 'on' });
   await post(admin, '/shares', { libraryId: String(shelves.books), name: 'Everything on the book shelf', sort: 'title' });
   await post(admin, '/shares', { libraryId: String(shelves.games), name: 'Our games', sort: 'title' });
   await post(admin, '/shares', { tag: 'favourites', name: 'Favourites' });
@@ -541,7 +546,7 @@ async function furnish(admin, member) {
   await post(admin, `/items/${reading}/quotes`, { text: 'A line worth keeping, for the audit.', page: 'p. 12', note: 'And a note on it.', shared: '1' });
   // one item deleted, so the trash has a row to show (§16 #74)
   await post(admin, '/items', { title: 'Doomed Volume', libraryId: String(shelves.books), mediaType: 'book', creators: 'Nobody Much' });
-  // A stocktake's report with a row in every group (§16 #112). The seed's books carry no ISBN, so these do, all on
+  // A stocktake's report with a row in every group (§16 #112). Its own four books, apart from the seed's, all on
   // the books shelf: at one location, one to be scanned (Here), one never scanned (Missing) and one with nothing to
   // scan (Can't be scanned); at another, one scanned all the same (Elsewhere).
   const bay = { libraryId: String(shelves.books), mediaType: 'book', creators: 'A. Counter', location: 'Audit bay' };
@@ -642,6 +647,11 @@ function pageList(ids) {
     ['Not found (signed in)', '/no-such-page', 404],
   ];
   for (const [i, token] of ids.shares.entries()) list.push([`Share ${i + 1}${token === ids.giftToken ? ' (gift list)' : ''}: list`, `/share/${token}`]);
+  // the pages a shelf's link has by a switch of their own (§16 #113), on the first shelf link — a gift list has none
+  const shelfToken = ids.shares.find((token) => token !== ids.giftToken);
+  list.push(['Share: ratings and reviews', `/share/${shelfToken}/reviews`]);
+  list.push(['Share: reading now', `/share/${shelfToken}/now`]);
+  list.push(['Share: year in review', `/share/${shelfToken}/year`]); // the newest year the link has anything for, or its empty page
   list.push(['Share: not found', '/share/not-a-real-token', 404]);
   return list;
 }

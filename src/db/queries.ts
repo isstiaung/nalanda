@@ -108,7 +108,14 @@ export {
   deleteShare,
   feedItems,
   wantFeedItems,
+  type ShareReview,
+  shareReviews,
+  SHARE_NOW_READING,
+  SHARE_NOW_PLAYED,
+  type ShareNow,
+  shareNow,
 } from './queries/shares';
+export { type ShareGoal, type ShareYear, shareYear, shareYears } from './queries/yearreview';
 export {
   PAGE_SIZE,
   type ItemFilters,
@@ -276,6 +283,8 @@ export {
 export {
   STOCKTAKE_CODES,
   STOCKTAKE_SCANS,
+  STOCKTAKE_MATCHES,
+  STOCKTAKE_SEEN,
   STOCKTAKE_ROWS,
   STOCKTAKE_BY_EYE,
   type StocktakeScope,
@@ -335,6 +344,7 @@ export {
   itemHistoryStatements,
   historyOf,
   TRASH_DAYS,
+  TRASH_SEATS_BYTES,
   type Deleter,
   trashItems,
   type TrashRow,

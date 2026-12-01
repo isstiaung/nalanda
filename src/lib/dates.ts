@@ -63,3 +63,16 @@ export const todayFor = (cookie: string | undefined): string => todayIn(zoneOf(c
 export function daysBefore(day: string, days: number): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
 }
+
+/**
+ * "2026-02-28": the same day of the month `months` months before `day` (a YYYY-MM-DD) — or that month's last day,
+ * when it has no such day: a month before 31 March is 28 February (the 29th in a leap year), never 3 March. SQLite's
+ * `date(day, '-1 months')` gives 3 March — 31 February, carried over — which called a record played on 1 March "not
+ * played in the last month" on the 30th. Twelve months a year, so years before a day are `months = 12 × years`.
+ */
+export function monthsBefore(day: string, months: number): string {
+  const [year, month, date] = day.split('-').map(Number) as [number, number, number];
+  const first = new Date(Date.UTC(year, month - 1 - months, 1));
+  const lastDay = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), Math.min(date, lastDay))).toISOString().slice(0, 10);
+}

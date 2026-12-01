@@ -38,6 +38,12 @@ export const MAX_GUEST_NAME = MAX_DISPLAY_NAME;
 export const cleanGuestName = (raw: unknown): string | null => (typeof raw === 'string' ? cleanVisibleText(raw, MAX_GUEST_NAME) : null);
 
 /**
+ * What makes two spellings one guest: the name whatever its case, in any script. A play seats a guest once by it
+ * (normalizePlayers) and a game's tally counts them by it (playLog) — the one folding, so the two can't disagree.
+ */
+export const guestKey = (name: string): string => name.toLowerCase();
+
+/**
  * A player as stored: a member by id, or a guest by name — never both. Neither is a member removed since, kept so the
  * play still counts them: only an import or a restore writes one.
  */
@@ -67,7 +73,7 @@ export function normalizePlayers(players: PlayerDraft[]): PlayerDraft[] {
       out.push({ userId: null, name: null, won: !!p.won });
     } else {
       const name = cleanGuestName(p.name);
-      if (name !== null) seat(guests, name.toLowerCase(), { userId: null, name, won: !!p.won });
+      if (name !== null) seat(guests, guestKey(name), { userId: null, name, won: !!p.won });
     }
   }
   return out.slice(0, MAX_PLAYERS_PER_PLAY);

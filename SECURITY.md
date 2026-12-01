@@ -84,6 +84,15 @@ entirely on keys being `crypto.randomUUID()` values that are never derived from 
 and never enumerable. Anything that makes cover keys guessable, listable, or derivable is a
 vulnerability even though the route is "already public".
 
+What is stored there is only ever a raster image, by its own bytes: an upload and a cover fetched
+from a URL are both typed by their magic numbers (`sniffImageType()`), never by what a browser or a
+host declared. A cover URL — any member can type one — is fetched only from a public host by name:
+`fetchCover()` refuses an address by number in any spelling, `localhost` and a name with no dot,
+follows redirects by hand under the same rule at every hop, and never fetches from Discogs. (An
+instance served at a loopback address — `wrangler dev` — may fetch from loopback, and nothing
+deployed is one.) A way to make the Worker fetch from a host that rule refuses, or to have
+`/covers/` serve bytes that are not a raster image, is a vulnerability.
+
 ## Already known, and intended
 
 Please don't file these:
@@ -107,6 +116,12 @@ Please don't file these:
   for the `SESSION_SECRET` that whoever deployed it set: compared in constant time, throttled, and
   never echoed back. The value this repository once published as an example counts as no secret at
   all, and nobody can sign in with it.
+- **A fork that syncs trusts this repository** (ARCH.md §16 #101, #102). Pressing Sync fork has
+  Cloudflare build whatever the synced commit holds — its build script, its dependencies' install
+  scripts, its migrations, then the Worker itself — with the household's Cloudflare token and its
+  data. The additive-migrations test runs in this repository's CI and guards against a mistake here;
+  it is not a boundary in a fork's build. Read a release's notes before syncing, and give the build
+  the narrowest token that deploys (`runbooks/deploy.md`).
 - **Signing in from another device** (ARCH.md §16 #99). Either a code shown on a signed-in
   device's Account page (about 40 bits, five minutes, once, ten wrong an address in ten minutes on a
   counter apart from logins), or a QR on the new device that a signed-in phone approves by **typing** the two-digit

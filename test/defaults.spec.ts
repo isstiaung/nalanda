@@ -36,6 +36,10 @@ describe('the switches a household starts with', () => {
       namesOnShares: true,
       namesToConnections: true,
       goalsToConnections: true,
+      reviewsOnShares: false, // §16 #113: off for every instance, new or upgraded
+      nowOnShares: false, // §16 #114: likewise
+      yearOnShares: false, // §16 #115: likewise, and the goals on it
+      goalsOnShares: false,
       currency: null, // §16 #61: none until an admin sets one
       language: 'en', // §16 #76: English until an admin picks another
     });
@@ -62,6 +66,10 @@ describe('the switches a household starts with', () => {
       namesOnShares: false,
       namesToConnections: false,
       goalsToConnections: false,
+      reviewsOnShares: false, // §16 #113: off for every instance, new or upgraded
+      nowOnShares: false, // §16 #114: likewise
+      yearOnShares: false, // §16 #115: likewise, and the goals on it
+      goalsOnShares: false,
       currency: null, // §16 #61: an upgrade sets none; the item form asks an admin to
       language: 'en', // §16 #76
     });
@@ -80,7 +88,7 @@ describe('the switches a household starts with', () => {
       await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
       const after = (await settingsRow())[0] as Record<string, unknown>;
       // updated_at and all; 0037 adds the household currency, unset (§16 #61)
-      expect(after, JSON.stringify(row)).toEqual({ ...before, goals_to_connections: 0, currency: null, language: 'en' });
+      expect(after, JSON.stringify(row)).toEqual({ ...before, goals_to_connections: 0, currency: null, language: 'en', reviews_on_shares: 0, now_on_shares: 0, year_on_shares: 0, goals_on_shares: 0 }); // and each page that is a switch of its own, off (§16 #113)
     }
   });
 

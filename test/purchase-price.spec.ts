@@ -97,6 +97,18 @@ describe('money: parsing and formatting', () => {
     expect([currencyDigits('INR'), currencyDigits('USD'), currencyDigits('JPY'), currencyDigits('KWD')]).toEqual([2, 2, 0, 3]);
   });
 
+  // Trailing zeros were dropped with `/0+$/`, which starts over at every zero of a run that a later digit ends: "1.",
+  // forty thousand zeros and a 1 took over a second to refuse, and longer here; taken from the run's first zero, it
+  // takes under a millisecond.
+  it('reads or refuses a fraction of any length in time that grows with it, not with its square', () => {
+    const zeros = '0'.repeat(40_000);
+    const started = Date.now();
+    expect(parseMoney(`1.${zeros}1`, 'USD')).toMatchObject({ ok: false });
+    expect(parseMoney(`1.5${zeros}`, 'USD')).toEqual({ ok: true, minor: 150 });
+    expect(parseMoney(`1.${zeros}`, 'JPY')).toEqual({ ok: true, minor: 1 });
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
   it('takes Indian grouping as well as Western — a lakh, ten lakh, a crore — and never a decimal comma', () => {
     expect(parseMoney('1,00,000', 'INR')).toEqual({ ok: true, minor: 10000000 });
     expect(parseMoney('10,00,000', 'INR')).toEqual({ ok: true, minor: 100000000 });

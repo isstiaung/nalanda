@@ -120,7 +120,7 @@ type PageProps = Flash & {
 };
 
 // Peer household names come from the peer's own server. They are only ever rendered as text,
-// which hono/jsx escapes — never inside an inline handler such as onsubmit="confirm('…')", where
+// which hono/jsx escapes — never inside an inline handler (a form's onsubmit calling confirm('…')), where
 // the browser decodes HTML escapes back into quotes before running the script.
 const ConnectionTable: FC<{
   title: string;

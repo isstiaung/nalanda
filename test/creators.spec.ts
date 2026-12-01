@@ -34,6 +34,20 @@ describe('splitCreators', () => {
     expect(splitCreators(input)).toEqual(expected);
   });
 
+  // The column has no length of its own, and the trim was `/^ +| +$/g`: " +$" started over at every space of a run
+  // that didn't reach the end, so forty thousand spaces between two letters took most of a second — on the creators
+  // index, the item's page and every import's title matching, for everyone, until the row was edited. At this length
+  // the old trim took seconds here; walking in from the ends takes well under a millisecond.
+  it('trims around a run of spaces of any length in time that grows with it, not with its square', () => {
+    const gap = ' '.repeat(40_000);
+    const started = Date.now();
+    expect(splitCreators(`a${gap}b`)).toEqual([`a${gap}b`]);
+    expect(splitCreators(`${gap}Le Guin,${gap}Ursula K.${gap}`)).toEqual(['Ursula K. Le Guin']);
+    expect(splitCreators(`Terry Pratchett${gap},${gap}Neil Gaiman`)).toEqual(['Terry Pratchett', 'Neil Gaiman']);
+    expect(splitCreators(gap)).toEqual([]);
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
   it('agrees with YEAR_CREATORS, the SQL it twins, on every case', async () => {
     // the SQL expects a `scoped` CTE with scope, work, ended_on and creators; feed it the cases as rows, and number
     // each name as the recursion finds it (a CTE has no rowid to order by)

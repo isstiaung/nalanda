@@ -11,7 +11,7 @@ import { fetchCover, isDiscogsUrl } from '../src/lib/covers';
 import { findCover } from '../src/metadata';
 import { pickRelease, recordCover, releaseByBarcode, resetMusicBrainzPacing, type MbRelease } from '../src/metadata/musicbrainz';
 import { CandidateCard } from '../src/views/components';
-import { activateFetchMock, assertNoPendingInterceptors, intercept, json } from './fetch-mock';
+import { activateFetchMock, assertNoPendingInterceptors, intercept, jpegBytes, json } from './fetch-mock';
 import { as, member, rows } from './member-helpers';
 
 const MB = 'https://musicbrainz.org';
@@ -20,7 +20,7 @@ const RELEASE = 'b527f0f7-7735-3c77-add1-09a9e4a20abb';
 const GROUP = 'fb3770f6-83fb-32b7-85c4-1f522a92287e';
 const DISCOGS_IMAGE = 'https://i.discogs.com/cover/R-7700123.jpeg';
 /** The archive's bytes: told apart from anything else a test serves. */
-const ARCHIVE_BYTES = new Uint8Array(1500).fill(9);
+const ARCHIVE_BYTES = jpegBytes(1500, 9);
 
 const release = (over: Record<string, unknown> = {}) => ({
   id: RELEASE,
@@ -39,7 +39,7 @@ function archiveServes(path: string) {
     headers: { location: 'http://ia800905.us.archive.org/1/items/mbid-1/mbid-1-2_thumb500.jpg' }, // asked over https regardless
   });
   intercept('https://ia800905.us.archive.org', '/1/items/mbid-1/mbid-1-2_thumb500.jpg', {
-    body: new TextDecoder('latin1').decode(ARCHIVE_BYTES),
+    body: ARCHIVE_BYTES,
     headers: { 'content-type': 'image/jpeg' },
   });
 }
@@ -181,7 +181,7 @@ describe('a cover URL typed by hand', () => {
   it('is the person’s own: stored for a record, and nothing is looked up', async () => {
     const asha = await member('asha', 'admin');
     const shelf = await createLibrary(env.DB, 'Records');
-    intercept('https://covers.example', '/mine.jpg', { body: 'y'.repeat(900), headers: { 'content-type': 'image/jpeg' } });
+    intercept('https://covers.example', '/mine.jpg', { body: jpegBytes(900), headers: { 'content-type': 'image/jpeg' } });
     const urls = requested();
     const res = await as(asha, '/items', {
       body: { libraryId: String(shelf.id), mediaType: 'vinyl', title: 'Home Recording', creators: 'Us', coverUrl: 'https://covers.example/mine.jpg' },

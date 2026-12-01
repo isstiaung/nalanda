@@ -354,6 +354,13 @@ describe('goodreads match-and-merge import', () => {
     // the ASCII-only stem reduced every Cyrillic or Devanagari title to "", so two books by one author met on the surname alone
     expect(titleKey('Война и мир', 'Лев Толстой')).not.toBe(titleKey('Анна Каренина', 'Лев Толстой'));
     expect(titleKey('गोदान', 'Premchand')).not.toBe(titleKey('निर्मला', 'Premchand'));
+    // A title is read only as far as any real one goes: the bracket pattern reads to the end from every "(" nothing
+    // closes, and a stored title of twenty thousand of them cost each import, Kindle file and "Add all" after it its
+    // CPU. At this length the unbounded pattern took seconds here; bounded, it takes well under a millisecond.
+    const started = Date.now();
+    expect(titleKey('('.repeat(40_000), 'Frank Herbert')).toBe('|herbert');
+    expect(titleKey(`Dune (Dune, #1)${'('.repeat(40_000)}`, 'Frank Herbert')).toBe(titleKey('Dune', 'Frank Herbert'));
+    expect(Date.now() - started).toBeLessThan(500);
     const anna = await createItem(env.DB, { libraryId: lib.id, mediaType: 'book', title: 'Анна Каренина', creators: 'Лев Толстой', copies: 1, details: '{}' });
     const dune = await createItem(env.DB, { libraryId: lib.id, mediaType: 'book', title: 'Dune', creators: 'Frank Herbert', copies: 1, details: '{}' });
     const dots = await createItem(env.DB, { libraryId: lib.id, mediaType: 'book', title: '...', creators: 'Someone', copies: 1, details: '{}' });
