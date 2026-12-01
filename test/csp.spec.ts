@@ -7,7 +7,8 @@
 // same words from public/_headers. test/no-inline.spec.ts is the other half: the source itself.
 import { createExecutionContext, env, waitOnExecutionContext } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { addPastRead, createItem, createLibrary, createShare, listShares, setGoal } from '../src/db/queries';
+import { createSubscription, storeEntries } from '../src/db/federation';
+import { addPastRead, createItem, createLibrary, createShare, listShares, setGoal, startRead, updateSiteSettings } from '../src/db/queries';
 import type { Bindings } from '../src/env';
 import { giftListStamp } from '../src/lib/auth';
 import { BARE_POLICY, cspSource, pagePolicy, PERMISSIONS_POLICY, policyFor } from '../src/lib/csp';
@@ -18,7 +19,7 @@ import { clearDiscoverCache } from '../src/routes/discover';
 import { clearSharePageCache } from '../src/routes/share';
 import { budgeted } from '../src/federation/budget';
 import { captureErrors } from './console';
-import { connectPeer, instanceA, makeKeys, makePeer, setUpA } from './federation-helpers';
+import { answerOutbound, connectPeer, instanceA, json as peerJson, makeKeys, makePeer, setUpA, sqlAgo } from './federation-helpers';
 import { activateFetchMock, intercept, json } from './fetch-mock';
 import { as, book, member, type Member } from './member-helpers';
 import { peerSide, theirRecommendation } from './recommend-helpers';
@@ -153,8 +154,8 @@ describe('every page carries it', () => {
     await addPastRead(env.DB, novel.id, { status: 'completed', beganOn: null, endedOn: `${new Date().getUTCFullYear()}-01-10` }, ravi.id);
     await setGoal(env.DB, ravi.id, new Date().getUTCFullYear(), 12, { id: ravi.id, admin: false });
     const reading = await book(ravi, { libraryId: shelf.id, title: 'Half read', length: 200 });
-    await as(ravi, `/items/${reading.id}/reads`, { body: { status: 'in_progress', beganOn: '2026-01-02' } });
-    await as(ravi, `/items/${reading.id}/progress`, { body: { page: '80' } });
+    expect(await startRead(env.DB, reading.id, '2026-01-02', ravi.id)).toBe(true);
+    expect((await as(ravi, `/items/${reading.id}/progress`, { body: { page: '80' } })).status).toBeLessThan(400);
 
     const both = [
       '/', '/now', '/search', '/search?q=dispossessed', '/tags', '/series', '/creators', '/publishers', `/libraries/${shelf.id}`,
@@ -168,6 +169,7 @@ describe('every page carries it', () => {
     // the bars are drawn — a goal's, a book's, the year's chart — by attributes, never a style
     const overview = await (await as(ravi, '/')).text();
     expect(overview).toMatch(/<svg class="progress-fill" width="\d{1,3}%" aria-hidden="true" focusable="false"><\/svg>/);
+    expect(await (await as(ravi, `/items/${reading.id}`)).text()).toContain('<svg class="progress-fill" width="40%" aria-hidden="true" focusable="false"></svg>');
     expect(overview).toMatch(/<rect class="goal-pace" x="\d{1,3}%" width="2" height="14" rx="1">/);
     expect(await (await as(ravi, '/year-in-review')).text()).toMatch(/<svg class="yr-fill" height="100%" aria-hidden="true" focusable="false"><\/svg>/);
   });
@@ -329,5 +331,110 @@ describe('the offline page, which the Worker never serves', () => {
     for (const path of ['/app.js', '/boot.js', '/app.css', '/sw.js', '/logo.svg', '/vendor/htmx.min.js']) {
       expect(cspOf(await env.ASSETS.fetch(`http://nalanda.test${path}`)), path).toBeNull();
     }
+  });
+});
+
+// The pages a share link may also have (ARCH.md §16 #113–#115): Ratings and reviews with its feeds, Reading now, Year
+// in review. Public, kept per isolate like the listing, each behind an admin's switch.
+describe('a share link’s other pages', () => {
+  const year = new Date().getUTCFullYear();
+  async function furnished() {
+    const { asha, ravi, shelf, novel } = await household();
+    await updateSiteSettings(env.DB, { reviewsOnShares: true, nowOnShares: true, yearOnShares: true, goalsOnShares: true, progressOnShares: true, namesOnShares: true });
+    await addPastRead(env.DB, novel.id, { status: 'completed', beganOn: null, endedOn: `${year}-01-10` }, ravi.id);
+    await book(ravi, { libraryId: shelf.id, title: 'Reviewed', status: 'completed', completedOn: `${year}-02-01`, rating: 9, review: 'An ambiguous utopia.' });
+    const reading = await book(ravi, { libraryId: shelf.id, title: 'Half read', length: 200 });
+    expect(await startRead(env.DB, reading.id, `${year}-01-02`, ravi.id)).toBe(true);
+    expect((await as(ravi, `/items/${reading.id}/progress`, { body: { page: '80' } })).status).toBeLessThan(400);
+    const token = newShareToken();
+    await createShare(env.DB, { token, name: 'Ours', libraryId: shelf.id });
+    clearSharePageCache();
+    return { asha, token };
+  }
+
+  it('carry the policy on a miss and on a hit, hold nothing it refuses, and draw their bars by attributes', async () => {
+    const { token } = await furnished();
+    const pages: Record<string, string> = {};
+    for (const path of ['reviews', 'now', 'year', `year/${year}`]) {
+      const miss = await as(null, `/share/${token}/${path}`);
+      expect(miss.headers.get('x-cache'), path).toBe('miss');
+      const first = await expectPage(miss, `${path} (miss)`);
+      const hit = await as(null, `/share/${token}/${path}`);
+      expect(hit.headers.get('x-cache'), path).toBe('hit');
+      expect(await expectPage(hit, `${path} (hit)`), path).toBe(first);
+      expect(first, path).not.toMatch(/nonce/i);
+      pages[path] = first;
+    }
+    // the year's link preview is tags other programs read, never something the page loads
+    expect(pages.year).toContain('<meta property="og:title"');
+    expect(pages.year).toMatch(/<svg class="yr-fill" height="100%" aria-hidden="true" focusable="false"><\/svg>/);
+    expect(pages.now).toMatch(/<svg class="progress-fill" width="40%" aria-hidden="true" focusable="false"><\/svg>/);
+  });
+
+  it('their feeds are XML, and a redirect from the cache’s middleware is a redirect: default-src none', async () => {
+    const { token } = await furnished();
+    for (const feed of ['reviews.atom', 'reviews.rss']) {
+      for (const expected of ['miss', 'hit']) {
+        const res = await as(null, `/share/${token}/${feed}`);
+        expect(res.status, feed).toBe(200);
+        expect(res.headers.get('x-cache'), feed).toBe(expected);
+        expect(res.headers.get('content-type'), feed).toMatch(/xml/);
+        expect(cspOf(res), `${feed} (${expected})`).toBe(BARE_POLICY);
+      }
+    }
+    // a page past the listing's last: the first ask renders and redirects, the second is sent away by the middleware
+    for (const round of ['rendered', 'remembered']) {
+      const away = await as(null, `/share/${token}?page=99`);
+      expect(away.status, round).toBe(302);
+      expect(cspOf(away), round).toBe(BARE_POLICY);
+      expect(away.headers.get('permissions-policy'), round).toBe(PERMISSIONS_POLICY);
+    }
+  });
+
+  it('switched off, each is the share page’s own 404 — a page, with the policy', async () => {
+    const { token } = await furnished();
+    await updateSiteSettings(env.DB, { reviewsOnShares: false, nowOnShares: false, yearOnShares: false });
+    clearSharePageCache();
+    for (const path of ['reviews', 'now', 'year']) await expectPage(await as(null, `/share/${token}/${path}`), `${path}, off`, 404);
+  });
+});
+
+describe('a connected household’s covers, page by page', () => {
+  const COVER = '1b4e28ba-2fa1-11d2-883f-0016d3cca427';
+  async function connected() {
+    const keys = await makeKeys();
+    const a = instanceA({ ...env, FEDERATION_PRIVATE_KEY: keys.secret } as Bindings);
+    await setUpA();
+    const peer = await makePeer('Riverbank library');
+    const connection = await connectPeer(peer);
+    return { a, peer, connection, cookie: (await member('ravi')).cookie };
+  }
+  const withPeer = (url: string) => BASE.replace('data: blob:', `data: blob: ${url}`);
+
+  it('/feed names the origins of the households whose cards it shows', async () => {
+    const { a, peer, connection, cookie } = await connected();
+    const sub = await createSubscription(env.DB, { connectionId: connection.id, viewId: 7, viewName: 'Reading', intervalMinutes: 60, retentionDays: 90, maxEntries: 500 });
+    answerOutbound((req) => (new URL(req.url).pathname === '/federation/feed/check' ? peerJson({ invalid: [], viewGone: false }) : peerJson({ view: 7, latest: 0, more: false, entries: [] })));
+    expect(cspOf(await a.get('/feed', cookie))).toBe(BASE); // nothing of theirs to show yet
+    const item = JSON.stringify({ id: 5, mediaType: 'book', title: 'Piranesi', creators: 'Susanna Clarke', published: '2020', coverKey: COVER, rating: null, review: null, reviewTruncated: false, inCollection: true, completedOn: null, stamp: '0123456789abcdef' });
+    await storeEntries(env.DB, sub!.id, [{ remoteId: 1, itemRemoteId: 5, itemStamp: '0123456789abcdef', kind: 'started', publishedAt: sqlAgo(60), item, bytes: item.length }]);
+    const html = await expectPage(await a.get('/feed', cookie), '/feed', 200, withPeer(peer.url));
+    expect(html).toContain(`src="${peer.url}/covers/${COVER}"`);
+  });
+
+  it('a household’s shelf and its item page name that household’s origin', async () => {
+    const { a, peer, connection, cookie } = await connected();
+    const stamp = '0123456789abcdef';
+    const shelf = { view: { id: 7, name: 'Their shelf' }, total: 1, page: 1, pages: 1, items: [{ id: 70, mediaType: 'book', title: 'Free one', creators: 'Someone', published: '2001', coverKey: COVER, rating: null, inCollection: true, available: true, stamp }] };
+    const detail = { id: 70, mediaType: 'book', title: 'Free one', creators: 'Someone', publisher: null, published: '2001', description: 'A book.', length: null, coverKey: COVER, rating: null, review: null, inCollection: true, details: {}, completedOn: null, updatedAt: '2026-09-01 10:00:00', available: true, tags: [], stamp };
+    answerOutbound((req) => {
+      const path = new URL(req.url).pathname;
+      return path === '/federation/shelf' ? peerJson(shelf) : path === '/federation/item' ? peerJson(detail) : peerJson({}, 404);
+    });
+    for (const path of [`/households/${connection.id}/views/7`, `/households/${connection.id}/views/7/items/70`]) {
+      const html = await expectPage(await a.get(path, cookie), path, 200, withPeer(peer.url));
+      expect(html, path).toContain(`src="${peer.url}/covers/${COVER}"`);
+    }
+    expect(cspOf(await a.get(`/households/${connection.id}`, cookie))).toBe(BASE); // their list of shelves shows no cover
   });
 });

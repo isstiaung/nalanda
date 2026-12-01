@@ -99,10 +99,19 @@ A new need gets a new named function there, with its reason; a route never write
 
 **Held by tests, not by this page.** `test/csp.spec.ts`: the policy word for word; every kind of page crawled and
 its markup checked against its own policy (so an `<img>` from an origin the route did not allow fails); each
-allowance present on its pages and absent elsewhere; `_headers`. `test/no-inline.spec.ts` reads `src/**` and
-`public/*.js|html` as text and refuses an inline `<script>` or `<style>`, `dangerouslySetInnerHTML`, a `style` or
-`on…` attribute, a `javascript:` address, `hx-on` and its kin, `eval`, `new Function`, a string timer — each with
-what to do instead, because the browser refuses these silently and no markup test would notice.
+allowance present on its pages and absent elsewhere; `_headers`; a share link's other pages (#113–#115) on a cache
+miss and a hit, their feeds, and the cache's own redirects. Two files read the source as text, each with its own
+ground and neither repeating the other, and each says what to do instead — the browser refuses these silently, so
+no markup test would notice:
+
+- `test/inline-handlers.spec.ts` — *can a string become script?* Every `on…=` handler however it is spelled, htmx's
+  evaluating attributes (`hx-on`, a `js:` value, a trigger filter), unescaped markup (`dangerouslySetInnerHTML`,
+  `hono/html`, `srcdoc`), and `eval`, `innerHTML` and handlers written by a browser script. Its allow-list is now
+  empty of handlers and of unescaped markup: no constant `onsubmit`, no `dangerouslySetInnerHTML` site at all.
+- `test/no-inline.spec.ts` — *the rest of what the policy refuses*: an inline `<script>` or `<style>`, a `style`
+  attribute, a `javascript:` address in markup, a timer given a string, a style or `<script>` made from a browser
+  script, a page script that isn't a same-origin path, and any file but the middleware (and the covers' and fonts'
+  sandbox) writing the header or naming `'unsafe-inline'`, `'unsafe-eval'` or a nonce.
 
 **Also sent.** `Permissions-Policy`: the camera and clipboard-write for this origin alone, and the features the app
 never uses (microphone, geolocation, payment, USB, …) switched off. The `Cross-Origin-*` headers were already sent

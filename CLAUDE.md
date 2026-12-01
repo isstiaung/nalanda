@@ -262,8 +262,8 @@ Long forms in [docs/conventions.md](docs/conventions.md).
   a file in `public/` (before-paint code in `boot.js`), a style a class in `app.css` (a per-item size is an SVG
   attribute: `ProgressFill`), a handler a listener. The policy is set only by the middleware in `src/index.ts` from
   `src/lib/csp.ts`; a route adds a named need with `cspAllowWasm(c)` / `cspAllowImages(c, origins)`, never a header,
-  never `'unsafe-inline'`, never a nonce (share pages are cached). `test/no-inline.spec.ts` and `test/csp.spec.ts`
-  enforce it; `public/offline.html`'s copy is in `public/_headers`.
+  never `'unsafe-inline'`, never a nonce (share pages are cached). `test/inline-handlers.spec.ts` (handlers, unescaped
+  markup), `test/no-inline.spec.ts` (inline script/style, the header) and `test/csp.spec.ts` (the pages) enforce it; `public/offline.html`'s copy is in `public/_headers`.
 - Mutations are POSTs; CSRF = `SameSite=Lax` session cookie + Origin check. Cookies set `Secure`
   only on https.
 - A write and whatever depends on it are **one batch** (ARCH.md §16 #39) — its queued message,

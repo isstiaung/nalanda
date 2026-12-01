@@ -154,7 +154,9 @@ constraints bullets.
   origin's own files and nothing inline: no `<script>` with a body, no `<style>`, no `style=""` or `on…=""`
   attribute, no `javascript:` address, no `eval`/`new Function`, nothing htmx would evaluate (`hx-on`, a `js:`
   value, an event filter in `hx-trigger`). The browser refuses these silently, so the source is checked instead:
-  `test/no-inline.spec.ts` fails with what to do, and `test/csp.spec.ts` holds every page to its policy. Instead:
+  `test/inline-handlers.spec.ts` (can a string become script: handlers, htmx's evaluating attributes, unescaped
+  markup) and `test/no-inline.spec.ts` (the rest: inline `<script>`/`<style>`, `style` attributes, who sets the
+  header) fail with what to do, and `test/csp.spec.ts` holds every page to its policy. Instead:
   - a script is a file in `public/` loaded with `<script src="/name.js" defer>`, its data in `data-*` attributes;
     what must run before first paint goes in `public/boot.js` (the one script without `defer`); a new file the
     offline page needs joins `STATIC` in `public/sw.js`;
