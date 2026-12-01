@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import doc from '../docs/state-machines.md?raw';
 import { BORROW_REQUEST, canMove, CONNECTION, diagram, fromSql, LIFECYCLES, RECOMMENDATION, terminal } from '../src/lib/lifecycles';
 
-const dbSources = import.meta.glob('../src/db/*.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+const dbSources = import.meta.glob('../src/db/**/*.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 
 describe('the lifecycle tables', () => {
   for (const l of LIFECYCLES) {

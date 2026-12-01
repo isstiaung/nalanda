@@ -59,7 +59,7 @@ their decision files in [docs/decisions/](decisions/) show each step done.
 ## 5. A filter, if it is one
 
 - A column a shelf can filter by goes through `ItemFilters` and `itemFilterWhere()` in
-  `src/db/queries.ts`, and `parseShelfQuery()` in `src/routes/libraries.tsx`, which reads the bar's
+  `src/db/queries/items.ts`, and `parseShelfQuery()` in `src/routes/libraries.tsx`, which reads the bar's
   URL and a saved view's stored query alike (§16 #81) — so a saved view carries it for free.
 - Share links capture `ItemFilters` (`shareFilters()`), and the public item route checks the same
   thing item by item (`itemMatchesShare()`): **the twins must agree**, and a test holds every share
@@ -70,7 +70,7 @@ their decision files in [docs/decisions/](decisions/) show each step done.
 
 ## 6. The trash
 
-The trash snapshot (`trashPayloadSql()` in `src/db/queries.ts`) takes every `items` column from
+The trash snapshot (`trashPayloadSql()` in `src/db/queries/trash.ts`) takes every `items` column from
 the schema, so a new column is carried and restored without a change. Check the restore test
 still passes; if the column has a foreign key, the restore needs the same care `series_id` gets.
 

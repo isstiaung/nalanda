@@ -184,7 +184,9 @@ npm run reset-admin -- <admin> --url=https://…  # a locked-out admin's one-tim
 File by file: [docs/layout.md](docs/layout.md). The rules it carries:
 - `src/index.ts`: route order matters — public (share, covers, fonts, auth) first, then `requireAuth`,
   then protected routes; Origin-check CSRF on mutations.
-- `src/db/` is the ONLY code touching D1 (`schema.ts`, `queries.ts`, `federation.ts`);
+- `src/db/` is the ONLY code touching D1 (`schema.ts`, `queries.ts`, `federation.ts`). `queries.ts` re-exports
+  `src/db/queries/`, one module per domain (ARCH.md §16 #106): a new query goes in its module and, if the app calls
+  it, in `queries.ts`'s list; nothing outside `src/db/` imports a module; a constant read at load time lives in `core.ts`;
   `src/metadata/` the only code calling external APIs; `src/lib/covers.ts` and `src/lib/fonts.ts`
   (a household's display fonts, §16 #96) the only R2 code.
 - `src/routes/share.tsx` is the public share pages, `shares.tsx` admin share management — don't

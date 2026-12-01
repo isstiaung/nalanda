@@ -33,7 +33,10 @@ src/i18n/          the interface strings (ARCH.md §16 #93): strings.ts the Engl
                    The download is routes/strings.tsx; the import lives in routes/settings.tsx with
                    public/translations.js reading the file in the browser; the per-request reads are
                    sessionAccount(), householdLocale(), shareWithLocale() in db/queries.ts
-src/db/            schema.ts (Drizzle) + queries.ts — the ONLY code touching D1
+src/db/            schema.ts (Drizzle) + queries.ts — the ONLY code touching D1. queries.ts is the public face of
+                   queries/, one module per domain (core, settings, accounts, libraries, shares, items, series,
+                   bulk, loans, reads, quotes, reviews, wants, plays, yearreview, importexport, trash, custom):
+                   import from queries.ts, never from a module (ARCH.md §16 #106)
 src/metadata/      provider.ts + index.ts (chain/merge) + openlibrary, googlebooks, bgg,
                    discogs, itunes, musicbrainz — nothing else calls external APIs
 src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's device name from its User-Agent —
