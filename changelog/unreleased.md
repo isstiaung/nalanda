@@ -19,6 +19,12 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Fixed
 
+- The test that keeps migrations additive (ARCH.md §16 #102) listed what a migration may not open with, and let
+  through an upsert's `DO UPDATE`, `WITH … DELETE`, `DROP TABLE [name]`, `ALTER TABLE … DROP` without `COLUMN`, a
+  full-text `'delete-all'`, a trigger fired by its own migration, and any new file numbered under 0063. It now lists
+  what a migration may be, and knows the 63 older migrations by name. No migration was affected. SECURITY.md now says
+  what syncing a fork trusts.
+
 - A test of bulk moves used a fixed date that aged out of a connection view's 90-day window on 2026-11-30 and has
   failed since; it now counts back from today. CI now also runs every Monday on `main`, and by hand, so a test that
   fails with the calendar is seen that week.

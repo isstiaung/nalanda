@@ -86,6 +86,12 @@ Please don't file these:
   for the `SESSION_SECRET` that whoever deployed it set: compared in constant time, throttled, and
   never echoed back. The value this repository once published as an example counts as no secret at
   all, and nobody can sign in with it.
+- **A fork that syncs trusts this repository** (ARCH.md §16 #101, #102). Pressing Sync fork has
+  Cloudflare build whatever the synced commit holds — its build script, its dependencies' install
+  scripts, its migrations, then the Worker itself — with the household's Cloudflare token and its
+  data. The additive-migrations test runs in this repository's CI and guards against a mistake here;
+  it is not a boundary in a fork's build. Read a release's notes before syncing, and give the build
+  the narrowest token that deploys (`runbooks/deploy.md`).
 - **Signing in from another device** (ARCH.md §16 #99). Either a code shown on a signed-in
   device's Account page (about 40 bits, five minutes, once, ten wrong an address in ten minutes on a
   counter apart from logins), or a QR on the new device that a signed-in phone approves by **typing** the two-digit
