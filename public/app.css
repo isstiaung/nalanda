@@ -2130,12 +2130,14 @@ html.js .print-button { display: inline-flex; }
 .cat-props { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.6mm 4mm; margin: auto 0 0; padding-top: 2mm; font-family: var(--mono); font-size: 11px; line-height: 1.4; }
 .cat-props dt { color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; }
 .cat-props dd { margin: 0; overflow-wrap: anywhere; }
-.card-sheet { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 82mm), 1fr)); gap: 5mm; }
+/* each card its own height: a long one doesn't stretch the short one beside it into a blank */
+.card-sheet { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 82mm), 1fr)); gap: 5mm; align-items: start; }
 .card-sheet .cat-card { width: auto; min-height: 58mm; }
 
 /* bookplates: two or three across; each count's height fills an A4 or a Letter sheet */
 .plate-form { align-items: flex-end; }
 .plate-form small { flex-basis: 100%; }
+.plate-form .filter-field input { margin: 0; } /* as its select: the two labels then sit on one line */
 .plate-sheet { display: grid; gap: 5mm; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .plates-9, .plates-12 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .plate { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3mm; min-width: 0; height: 78mm; padding: 6mm 5mm; text-align: center; background: var(--surface); color: var(--ink); border: 3px double var(--ink-2); outline: 1px solid var(--line-strong); outline-offset: -3mm; break-inside: avoid; }
@@ -2151,6 +2153,9 @@ html.js .print-button { display: inline-flex; }
 @media screen and (max-width: 640px) {
   /* a phone's preview of three across is two: the paper still takes three */
   .plates-9, .plates-12 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* and its narrower plates set the name smaller, so a long word breaks where the paper's does — at its hyphen */
+  .plate-name { font-size: 16px; }
+  .plates-9 .plate-name, .plates-12 .plate-name { font-size: 12.5px; }
 }
 
 @media print {

@@ -386,9 +386,10 @@ libraries.get('/libraries/:id', async (c) => {
               {t('shelf.spin_tonight')}
             </a>
           ) : null}
-          {/* this page's items as catalogue cards on a sheet (§16 #110): the same filters, sort and page */}
+          {/* this page's items as catalogue cards on a sheet (§16 #110): the same filters, sort and page — and the view,
+              which the cards don't use but "Back to the shelf" returns to */}
           {items.length ? (
-            <a href={makeHref(current, 'table').replace(`/libraries/${id}`, `/libraries/${id}/cards`)} class="btn">
+            <a href={makeHref(current, view).replace(`/libraries/${id}`, `/libraries/${id}/cards`)} class="btn">
               {t('shelf.print_cards')}
             </a>
           ) : null}

@@ -205,13 +205,21 @@ describe('a shelf page’s cards', () => {
       // the way back, and the other pages of cards, keep the shelf's address
       expect(third).toContain(`<a href="/libraries/${shelf.id}?sort=title&amp;page=3" class="btn">Back to the shelf</a>`);
       expect(third).toContain(`href="/libraries/${shelf.id}/cards?sort=title&amp;page=2"`);
+      // reached from the spines or the covers, the way back returns to them — and so do the other pages of cards
+      const fromSpines = await html(who, `/libraries/${shelf.id}/cards?sort=title&view=spines&page=3`);
+      expect(titles(fromSpines)).toEqual(titles(third));
+      expect(fromSpines).toContain(`<a href="/libraries/${shelf.id}?sort=title&amp;view=spines&amp;page=3" class="btn">Back to the shelf</a>`);
+      expect(fromSpines).toContain(`href="/libraries/${shelf.id}/cards?sort=title&amp;view=spines&amp;page=2"`);
+      // a view that isn't one is no part of the address
+      expect(await html(who, `/libraries/${shelf.id}/cards?sort=title&view=zzz&page=3`)).toContain(`<a href="/libraries/${shelf.id}?sort=title&amp;page=3" class="btn">Back to the shelf</a>`);
     }
   });
 
-  it('is linked from the shelf page with its filters, sort and page, whatever the display', async () => {
+  it('is linked from the shelf page with its filters, sort, page and display', async () => {
     const { asha, shelf } = await shelfOf(70);
-    expect(await html(asha, `/libraries/${shelf.id}?sort=title&owned=1&view=spines`)).toContain(`<a href="/libraries/${shelf.id}/cards?owned=1&amp;sort=title" class="btn">Print cards</a>`);
-    expect(await html(asha, `/libraries/${shelf.id}?page=2&view=grid`)).toContain(`<a href="/libraries/${shelf.id}/cards?page=2" class="btn">Print cards</a>`);
+    expect(await html(asha, `/libraries/${shelf.id}?sort=title&owned=1&view=spines`)).toContain(`<a href="/libraries/${shelf.id}/cards?owned=1&amp;sort=title&amp;view=spines" class="btn">Print cards</a>`);
+    expect(await html(asha, `/libraries/${shelf.id}?page=2&view=grid`)).toContain(`<a href="/libraries/${shelf.id}/cards?view=grid&amp;page=2" class="btn">Print cards</a>`);
+    expect(await html(asha, `/libraries/${shelf.id}?page=2`)).toContain(`<a href="/libraries/${shelf.id}/cards?page=2" class="btn">Print cards</a>`);
     // nothing listed, nothing to print
     expect(await html(asha, `/libraries/${shelf.id}?q=nothing-matches`)).not.toContain('Print cards');
     const none = await html(asha, `/libraries/${shelf.id}/cards?q=nothing-matches`);
