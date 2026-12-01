@@ -285,6 +285,13 @@ there; a new surface outside the app adds its crawl.
   (`scanOwner`) for anyone else. "Add all" sends the barcodes, the shelf and the device's stamp,
   nothing about anyone; nothing new leaves the app. Bump `VERSION` in sw.js when `STATIC` or its
   behaviour changes.
+- **A stocktake stores nothing on the server** (ARCH.md §16 #112): its walk is on the device — a
+  barcode and a time per scan, in a database of its own, and a note of which shelf and location it
+  is of — and is the signed-in account's exactly as held scans are: another account's pages and
+  logout empty it (`public/app.js`), and `POST /libraries/:id/stocktake/report` refuses another
+  account's `scanOwner`. The page, the check and the report are in the app only, behind the session
+  middleware (`no-store`); the report names a borrower only as the item's own page does, and none of
+  it — the location least of all — reaches a share page, a feed, a gift list or a connection.
 - **The browser keeps no signed-in answer either** (ARCH.md §16 #48, amended 2026-10-01): every
   response served behind the session middleware carries `Cache-Control: no-store` (set in
   `src/index.ts` after the handler), so Back or a restored tab on a shared device after a logout

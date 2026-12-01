@@ -32,6 +32,7 @@ import searchRoutes from './routes/search';
 import settingsRoutes from './routes/settings';
 import stringsRoutes from './routes/strings';
 import shareRoutes, { clearSharePageCache } from './routes/share';
+import stocktakeRoutes from './routes/stocktake';
 import shareAdminRoutes from './routes/shares';
 import seriesRoutes from './routes/series';
 import creatorRoutes from './routes/creators';
@@ -191,6 +192,7 @@ app.route('/', nowRoutes); // what's being read and played, in the app only (§1
 app.route('/', yearReviewRoutes); // in the app only: never on share pages or to connections (§16 #59)
 app.route('/', playRoutes);
 app.route('/', libraryRoutes);
+app.route('/', stocktakeRoutes); // a shelf checked against what was scanned along it, in the app only (§16 #112)
 app.route('/', shareAdminRoutes);
 app.route('/', itemRoutes);
 app.route('/', bulkRoutes);

@@ -22,15 +22,25 @@
 // in order, and IndexedDB serves a delete before any open queued after it).
 (() => {
   const OWNER_KEY = 'nalanda:scan-owner';
-  const dropQueue = () =>
+  const drop = (name) =>
     new Promise((resolve) => {
       try {
-        const req = indexedDB.deleteDatabase('nalanda-scans');
+        const req = indexedDB.deleteDatabase(name);
         req.onsuccess = req.onerror = req.onblocked = () => resolve();
       } catch {
         resolve();
       }
     });
+  // the held scans, and a stocktake's walk with the note of which shelf it is of (§16 #112): the same account's, so
+  // they go together
+  const dropQueue = () => {
+    try {
+      localStorage.removeItem('nalanda:stocktake');
+    } catch {
+      // nothing stored, nothing to forget
+    }
+    return Promise.all([drop('nalanda-scans'), drop('nalanda-stocktake')]);
+  };
 
   // A signed-in page names its account's stamp. A different stamp from the one this device remembers means someone
   // else signed in: their predecessor's held scans go, unseen, before anything can show them.

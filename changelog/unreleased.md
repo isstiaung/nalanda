@@ -16,5 +16,11 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Added
 
+- **Stocktake.** A shelf page has a Stocktake button: walk along the shelf — or one location on it — scanning every
+  barcode with the camera, a handheld scanner or by typing, and each scan is listed and said aloud ("Scanned 12: The
+  Dispossessed"). The report then shows what is **Here**, what is **Missing** (owned, has a barcode, not scanned —
+  with who has it on loan), what is **Elsewhere** (with a one-tap "Move here"), what is **Not catalogued** (hand
+  those to Add items) and what **Can't be scanned** (no barcode: tick off by eye). The scans stay on the device, as
+  held scans do, until you start over; the server stores nothing, and nothing leaves the app (ARCH.md §16 #112).
 - A canary test of the privacy rules (`test/privacy-canary.spec.ts`): a sentinel in every private field, then every
   share page, feed, gift list and connection endpoint searched for it, with every switch on.

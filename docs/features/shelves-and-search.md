@@ -65,6 +65,17 @@ and not owned skip an item held in two or more copies, and a copy out on loan, a
 skipped. Admins can **Delete** in bulk, after a page naming the count and the first titles; the
 items go to the trash. It works without JavaScript.
 
+## Stocktake
+
+**Stocktake** on a shelf page checks the shelf against the catalog
+([#112](../decisions/112-stocktake.md)). Choose the whole shelf or one location on it, then walk
+along it scanning every barcode — with the camera, a handheld scanner, or by typing. Each scan is
+listed and said in words. **Show the report** sorts the walk into **Here**, **Missing** (owned, has
+a barcode, not scanned — with who has it on loan), **Elsewhere** (with **Move here**), **Not
+catalogued** (hand those to Add items) and **Can't be scanned** (no barcode: tick off by eye). One
+scan counts for every copy. The scans stay on the device, up to 2,000, until you start over;
+nothing is stored on the server.
+
 ## Search
 
 **Search** covers titles, creators, descriptions, notes, locations and original titles, full-text,

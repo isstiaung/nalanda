@@ -528,6 +528,14 @@ async function furnish(admin, member) {
   await post(admin, `/items/${reading}/quotes`, { text: 'A line worth keeping, for the audit.', page: 'p. 12', note: 'And a note on it.', shared: '1' });
   // one item deleted, so the trash has a row to show (§16 #74)
   await post(admin, '/items', { title: 'Doomed Volume', libraryId: String(shelves.books), mediaType: 'book', creators: 'Nobody Much' });
+  // A stocktake's report with a row in every group (§16 #112). The seed's books carry no ISBN, so these do, all on
+  // the books shelf: at one location, one to be scanned (Here), one never scanned (Missing) and one with nothing to
+  // scan (Can't be scanned); at another, one scanned all the same (Elsewhere).
+  const bay = { libraryId: String(shelves.books), mediaType: 'book', creators: 'A. Counter', location: 'Audit bay' };
+  await post(admin, '/items', { ...bay, title: 'Stocktake: Here', isbn13: '9780306406157' });
+  await post(admin, '/items', { ...bay, title: 'Stocktake: Missing', isbn13: '9780804429573' });
+  await post(admin, '/items', { ...bay, title: 'Stocktake: By eye' });
+  await post(admin, '/items', { ...bay, title: 'Stocktake: Elsewhere', isbn13: '9780060512750', location: 'Another bay' });
   const doomed = await find('Doomed Volume');
   if (!doomed) throw new Error('furnishing: the doomed volume was not added');
   await post(admin, `/items/${doomed}/delete`, {});
@@ -566,6 +574,7 @@ function pageList(ids) {
     ['Shelf: by author', `/libraries/${s.books}?sort=author`],
     ['Shelf: empty', `/libraries/${ids.wishlist}`],
     ['Shelf: books, second page', `/libraries/${s.books}?page=2`],
+    ['Stocktake: a shelf, nothing scanned', `/libraries/${s.books}/stocktake`],
     ['Item: book, being read', `/items/${ids.reading}`],
     ['Item: book, read twice', `/items/${ids.reread}`],
     ['Item: book with cover', `/items/${ids.book}`],
@@ -1139,6 +1148,38 @@ async function interactions(context, ids, variant) {
       await axe(page, 'Add → scans held offline, the review list', variant.name);
       if (variant.scheme === 'light') await keyboard(page, 'Add → scans held offline, the review list', variant.name);
       await page.evaluate(() => window.nalandaScanQueue.clear());
+    });
+
+    // a shelf's stocktake (ARCH.md §16 #112), narrowed to one location: three barcodes typed as a handheld scanner
+    // types them — one that location holds, one another location holds, one nothing has — each said in the live line
+    // and listed, then the report the page builds from the server's answer, a row in every group: Here, Missing,
+    // Elsewhere (with its Move here), Not catalogued and Can't be scanned
+    await step('Stocktake → scans and the report', async () => {
+      const walk = `/libraries/${ids.shelves.books}/stocktake?location=Audit+bay`;
+      await open(page, walk);
+      await page.locator('#stocktake[data-stocktake="ready"], #stocktake[data-stocktake="other"]').waitFor({ timeout: 10_000 });
+      await page.evaluate(() => window.nalandaStocktake.clear());
+      await open(page, walk);
+      await page.locator('#stocktake[data-stocktake="ready"]').waitFor({ timeout: 10_000 });
+      const field = page.locator('#stocktake-code');
+      for (const code of ['9780306406157', '9780060512750', '9780000009999']) {
+        await field.fill(code);
+        await field.press('Enter');
+        await page.locator(`#stocktake-list li[data-code="${code}"][data-where]`).waitFor({ timeout: 10_000 });
+      }
+      const said = await page.locator('#stocktake-live').textContent();
+      if (!/\b3\b/.test(said ?? '')) failures.push(`state · Stocktake → scans and the report [${variant.name}]: the live line doesn't count the third scan: "${said}"`);
+      await axe(page, 'Stocktake → three scans on the list', variant.name);
+      await page.locator('#stocktake-report-button').click();
+      await page.locator('#stocktake-report [data-group="unscannable"] li').waitFor({ timeout: 10_000 });
+      for (const name of ['here', 'missing', 'elsewhere', 'unknown']) {
+        if (!(await page.locator(`#stocktake-report [data-group="${name}"] li`).count())) failures.push(`state · Stocktake → scans and the report [${variant.name}]: the report's "${name}" group has no row`);
+      }
+      const focus = await page.evaluate(() => document.activeElement?.id ?? '');
+      if (focus !== 'stocktake-report-title') failures.push(`state · Stocktake → scans and the report [${variant.name}]: focus is on ${focus || 'nothing'} once the report is in, not its heading`);
+      await axe(page, 'Stocktake → the report', variant.name);
+      if (variant.scheme === 'light') await keyboard(page, 'Stocktake → the report', variant.name);
+      await page.evaluate(() => window.nalandaStocktake.clear());
     });
 
     // ── the browser's state machines (ARCH.md §16 #105, docs/state-machines.md) ──
