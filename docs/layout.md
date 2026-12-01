@@ -99,6 +99,9 @@ src/federation/    connections between instances (docs/proposals/connections.md)
                    shelves/requests/Borrowed and the Loans-page section in routes/borrowing — Borrowed
                    is every household's page since ARCH.md §16 #82, its people section first,
                    in-app notifications in routes/notifications (recorded in src/db/federation.ts)
+src/routes/print.tsx  what is printed on paper (ARCH.md §16 #110): an item's catalogue card, a shelf page's cards
+                   (the shelf's own listing, shelfListing() in routes/libraries.tsx) and bookplates; what a card
+                   may carry is toCatalogueCard() in src/lib/cards.ts, a whitelist; the print rules are app.css's
 public/            app.css, scanner.js, import.js, translations.js (the Members page reads a translation file in the
                    browser and posts it as JSON — ARCH.md §16 #93), qr.js (each share link's QR code, drawn on the Shared links
                    page from the vendored qrcode.js — ARCH.md §16 #85), app.js (also shrinks a chosen cover photo before the form

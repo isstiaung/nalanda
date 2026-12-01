@@ -1958,3 +1958,66 @@ a.want-note { text-decoration: underline; text-underline-offset: 2px; }
   .item-meta strong { font-size: 13px; }
   .item-meta small { font-size: 12px; }
 }
+
+/* ── on paper: catalogue cards and bookplates (ARCH.md §16 #110) ───────────── */
+
+/* Each is an ordinary page — a preview in the theme's own paper and ink, and a Print button — until it is printed:
+   then the rules at the foot of this section leave the sheet alone on the page, black on white whatever the theme.
+   Sizes are in millimetres, so the preview is the size of the paper. Titles and the plate's name are in --serif,
+   which is the household's display font where it has one (§16 #96). No image is printed: a cover is not a card's. */
+.print-bar { display: flex; flex-wrap: wrap; gap: 0.5rem 0.9rem; align-items: center; margin: 0 0 1rem; }
+.print-button { display: none; } /* it needs a script to press it; without one the hint beside it says what to do */
+html.js .print-button { display: inline-flex; }
+.print-sheet { margin: 0 0 1rem; max-width: 190mm; }
+
+/* a catalogue card: 125 × 75 mm, the drawer's 3 × 5 inches, alone; two across a sheet, eight to A4 or Letter */
+.cat-card { position: relative; display: flex; flex-direction: column; width: 125mm; max-width: 100%; min-height: 75mm; padding: 5mm 6mm 9mm; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: 2px; break-inside: avoid; }
+.cat-card::after { content: ''; position: absolute; left: 50%; bottom: 2.5mm; width: 4mm; height: 4mm; margin-left: -2mm; border: 1px solid var(--line-strong); border-radius: 50%; } /* the drawer rod's hole */
+.cat-head { display: flex; justify-content: space-between; gap: 0.3rem 1rem; flex-wrap: wrap; margin: 0 0 3mm; padding-bottom: 1.5mm; border-bottom: 3px double var(--ink-3); font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+.cat-acc { font-weight: 600; white-space: nowrap; }
+.cat-creators { margin: 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.cat-title { margin: 0.5mm 0 1mm; font-family: var(--serif); font-size: 18px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.cat-imprint { margin: 0 0 2mm; font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+.cat-props { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.6mm 4mm; margin: auto 0 0; padding-top: 2mm; font-family: var(--mono); font-size: 11px; line-height: 1.4; }
+.cat-props dt { color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; }
+.cat-props dd { margin: 0; overflow-wrap: anywhere; }
+.card-sheet { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 82mm), 1fr)); gap: 5mm; }
+.card-sheet .cat-card { width: auto; min-height: 58mm; }
+
+/* bookplates: two or three across; each count's height fills an A4 or a Letter sheet */
+.plate-form { align-items: flex-end; }
+.plate-form small { flex-basis: 100%; }
+.plate-sheet { display: grid; gap: 5mm; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.plates-9, .plates-12 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.plate { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3mm; min-width: 0; height: 78mm; padding: 6mm 5mm; text-align: center; background: var(--surface); color: var(--ink); border: 3px double var(--ink-2); outline: 1px solid var(--line-strong); outline-offset: -3mm; break-inside: avoid; }
+.plates-4 .plate { height: 118mm; }
+.plates-12 .plate { height: 58mm; }
+.plate-ex { font-family: var(--mono); font-size: 11px; letter-spacing: 0.3em; text-transform: uppercase; color: var(--ink-2); }
+.plate-name { max-width: 100%; font-family: var(--serif); font-size: 22px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+.plates-9 .plate-name, .plates-12 .plate-name { font-size: 16px; }
+.plate-line { width: 70%; height: 8mm; border-bottom: 1px solid var(--ink-2); } /* no name: a line to sign */
+.plate-no { font-family: var(--mono); font-size: 11px; color: var(--ink-2); white-space: nowrap; }
+.plate-no::after { content: ''; display: inline-block; width: 18mm; margin-left: 1.5mm; border-bottom: 1px solid currentColor; } /* the accession number, by hand */
+
+@media screen and (max-width: 640px) {
+  /* a phone's preview of three across is two: the paper still takes three */
+  .plates-9, .plates-12 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media print {
+  /* Only a page with a sheet on it: every other page prints as it always has. Black on white, whatever the theme —
+     the tokens themselves, so nothing on the sheet keeps a lamp-lit colour. */
+  html:has(.print-sheet) {
+    color-scheme: light;
+    --paper: #fff; --surface: #fff; --surface-2: #fff; --line: #000; --line-strong: #000;
+    --ink: #000; --ink-2: #000; --ink-3: #000; --accent: #000; --accent-strong: #000; --stamp: #000; --brass: #000;
+    background: #fff;
+  }
+  html:has(.print-sheet) body { background: #fff; color: #000; }
+  html:has(.print-sheet) :is(.sidebar, .mobile-bar, .skip-link, .app-status, .no-print) { display: none !important; }
+  html:has(.print-sheet) .app { display: block; min-height: 0; }
+  html:has(.print-sheet) :is(.content, .content-inner) { padding: 0; margin: 0; max-width: none; }
+  .print-sheet { margin: 0; max-width: none; }
+  .card-sheet { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :is(.cat-card, .plate) { background: #fff; color: #000; box-shadow: none; }
+}

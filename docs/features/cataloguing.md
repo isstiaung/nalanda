@@ -193,3 +193,15 @@ of them ever reaches a connected household. They round-trip through the CSV as a
 keyed by field name, so a file moves between households, and a deleted field takes its values
 with it, named in the item's history ([#95](../decisions/095-custom-fields.md),
 [runbooks/accounts-and-access.md → Custom fields](../../runbooks/accounts-and-access.md)).
+
+## On paper
+
+**Print catalogue card** on an item's page prints it as a library card: accession number, title,
+who made it, publisher and year, ISBN, format, series, tags, its shelf and where it is kept. **Print
+cards** on a shelf prints the page you are looking at — the same filters, sort and page — eight
+cards to a sheet. A card never carries notes, prices, a record's condition, loans or reading: it may
+stay in a book that is lent. **Bookplates**, under Settings, prints a sheet of 4, 6, 9 or 12
+"Ex libris" plates with the household's name, a line you type for that sheet (never saved), or a
+blank line to sign. Any member may print; everything prints black on white, without the app around
+it, in the household's display font where it has one
+([#110](../decisions/110-bookplates-and-catalogue-cards.md)).

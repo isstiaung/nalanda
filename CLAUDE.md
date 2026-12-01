@@ -120,6 +120,10 @@ column adds its sentinel there, a new outside surface its crawl.
   `toPublicItem()`/`toConnectionItem()`, and never move a price into `details` (`toPublicItem()`
   strips `MONEY_DETAIL_KEYS`). Money is never a float (`parseMoney()`, `CAST(sum(…) AS TEXT)`,
   `formatMoney()`); never add two currencies together.
+- **Printed pages** (§16 #110) — an item's catalogue card, a shelf page's cards, bookplates — are signed-in pages
+  only. A card renders only `toCatalogueCard()` (`src/lib/cards.ts`): `location` is the one private field on it;
+  never notes, money, condition, loans, reads, reviews, the copy count or custom fields — it may stay in a book
+  that is lent. A bookplate's typed line is a GET parameter, escaped, never stored.
 - **Custom fields** (`items.custom`, never `details`) are private unless a field's own "Show on share
   pages" switch is on — then by name, on the share item page only (`toPublicItem(item, { customFields })`);
   never to connections (`ConnectionItem` omits the key). The export's `custom` cell is by name (§16 #95).

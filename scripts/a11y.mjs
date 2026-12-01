@@ -570,6 +570,11 @@ function pageList(ids) {
     ['Shelf: empty', `/libraries/${ids.wishlist}`],
     ['Shelf: books, second page', `/libraries/${s.books}?page=2`],
     ['Item: book, being read', `/items/${ids.reading}`],
+    // on paper (§16 #110): the previews as the screen shows them
+    ['Print: a catalogue card', `/items/${ids.reading}/card`],
+    ['Print: a shelf page’s cards', `/libraries/${s.books}/cards?sort=title`],
+    ['Print: bookplates', '/bookplates'],
+    ['Print: bookplates, twelve with a typed line', '/bookplates?per=12&text=From+the+shelves+of+Asha'],
     ['Item: book, read twice', `/items/${ids.reread}`],
     ['Item: book with cover', `/items/${ids.book}`],
     ['Item: board game (BGG)', `/items/${ids.game}`],
