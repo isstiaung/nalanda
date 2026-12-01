@@ -19,6 +19,9 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Fixed
 
+- **A shelf's name now takes up to 100 characters.** It had no limit, and every page lists the shelves: a name of a
+  million characters, which any member could save, made each page megabytes and many times the work a request is
+  allowed, for everyone — the shelf's own page, with its Rename, included. Shelves already named keep their names.
 - **A long run of spaces in an item's creators slowed pages for everyone.** The creators field takes any length, and
   the trim that splits it into people took time with the square of a run of spaces: one item saved with forty
   thousand of them between two letters added seconds of work to the creators index, that item's page and every

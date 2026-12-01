@@ -31,6 +31,30 @@ async function send(path: string, cookie: string, init: { method?: string; form?
   return res;
 }
 
+// Every signed-in page lists the shelves in its sidebar, and a shelf's name had no length: a member who saved one of a
+// million characters made each page megabytes — 6.6 MB for the Overview, 9.9 MB for Add items, measured — and many
+// times a request's CPU, for everyone, the shelf's own page with its Rename included.
+describe('a shelf’s name', () => {
+  it('takes up to a hundred characters, made or renamed, and a longer one changes nothing', async () => {
+    const me = await admin();
+    const shelf = await createLibrary(env.DB, 'Main');
+    const long = 'x'.repeat(101);
+
+    const made = await send('/libraries', me.cookie, { form: { name: long } });
+    expect(made.status).toBe(400);
+    const renamed = await send(`/libraries/${shelf.id}`, me.cookie, { form: { name: long } });
+    expect(renamed.status).toBe(400);
+    expect((await env.DB.prepare('SELECT name FROM libraries ORDER BY id').all()).results).toEqual([{ name: 'Main' }]);
+
+    expect((await send('/libraries', me.cookie, { form: { name: 'y'.repeat(100) } })).status).toBe(302);
+    expect((await send(`/libraries/${shelf.id}`, me.cookie, { form: { name: `  ${'z'.repeat(100)}  ` } })).status).toBe(302);
+    expect((await env.DB.prepare('SELECT length(name) AS n FROM libraries ORDER BY id').all()).results).toEqual([{ n: 100 }, { n: 100 }]);
+    // and both forms say so before anything is sent
+    expect(await (await send('/', me.cookie)).text()).toMatch(/<input name="name"[^>]*maxlength="100"/);
+    expect(await (await send(`/libraries/${shelf.id}`, me.cookie)).text()).toMatch(/<input name="name"[^>]*maxlength="100"/);
+  });
+});
+
 describe('requests that used to 500', () => {
   it('removes a member who added items, keeping the items unattributed', async () => {
     const me = await admin();
