@@ -81,7 +81,7 @@ delete the row, so no status ends a connection.
 | A plain borrow | borrowed · overdue · returned | the same, on `borrows` |
 | A read | reading · finished · stopped | `reads.status`, set freely from the item page's Edit (any outcome to any other); `items.status` is the household's summary, written only by `refreshReadState()` (ARCH.md §16 #41) |
 | A one-time account link | live · used · expired | the row exists and `expires_at` is ahead; using it deletes it (§16 #97) |
-| A device pairing | waiting · approved · claimed · expired | `approved_at`, `expires_at`; claiming deletes the row (§16 #99) |
+| A device pairing | waiting · approved · claimed · expired | `approved_at`, `expires_at`; claiming deletes the row (§16 #99) — the new device's `POST /pair/scan/status` claims, never a GET (§16 #120) |
 | A session | live · ended | the row exists, its key and generation match the account's, last used within 30 days (§16 #98) |
 | A connection invite | open · used · expired | `used_at`, `expires_at` |
 | An outbox message | queued · delivered | `delivered_at`; `attempted_at` paces the retries |
@@ -95,3 +95,4 @@ delete the row, so no status ends a connection.
 | The review list (`public/scan-review.js`) | idle · loading · loading with another load asked for | `loading`, `reloadAsked` | the list and its count. A barcode held during a load is read by one more pass |
 | Add all (`public/scan-review.js`) | idle · adding | `addingAll` | the button disabled, and the status line counting |
 | A stocktake's walk (`public/stocktake.js`, §16 #112) | loading · ready · reporting · other · unavailable | `state` | `data-stocktake` on the section. A barcode is taken, and the report asked for, only when ready (so a second tap sends nothing); reporting shows `aria-busy` on the button and the report; `other` is a device holding another shelf's walk, until "Start over here" |
+| What a page asks once shown (`public/shown.js`, §16 #120) | waiting · sent · done · failed | `state` | `data-shown` on `<html>`. The page's form is posted once, when the page is first visible; a failure is left for the next visit, and the page reads the same either way |

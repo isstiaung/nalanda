@@ -91,13 +91,20 @@ app.use(async (c, next) => {
   // all the same. And only a session's: `user` is set by the session middleware alone for these methods (the API's
   // tokens are GET-only), so nobody without a cookie can empty the cache — a bare POST /auth/logout or a failed login
   // used to, as often as it was sent, turning every share view into a fresh render against D1. No public POST needs
-  // the clear, because none changes what a share page shows: login, logout, /pair and /pair/scan write sessions and
+  // the clear, because none changes what a share page shows: login, logout, /pair, /pair/scan and /pair/scan/status (the new device's poll, a POST since §16 #120) write sessions and
   // throttle rows; /join and /recover set a password; /setup makes the first admin and empty shelves, before any
   // share can exist; the federation inbox, /federation/connect and /federation/feed/check write connections' own
   // tables (requests, comments, recommendations, a loan's return), none of which a share page reads. A public POST
   // that ever does write an item, a review, a want, a share or a setting must clear here too.
-  if (mutation && c.res.status < 400 && c.get('user')) clearSharePageCache();
+  // Nor do the POSTs a page sends for having been shown (§16 #120): they move the asker's own read marks, prune old
+  // notifications and start the pull of connections' news — the tables the inbox writes, as above — and they ran from
+  // GETs, which never cleared anything, until a GET stopped writing. One arrives with every visit to Feed or Loans;
+  // clearing for each would re-render every share page after every such visit.
+  if (mutation && c.res.status < 400 && c.get('user') && !SHOWN_POSTS.has(c.req.path)) clearSharePageCache();
 });
+
+/** The POSTs public/shown.js sends (§16 #120): none writes anything a share page shows. */
+const SHOWN_POSTS: ReadonlySet<string> = new Set(['/notifications/seen', '/feed/seen', '/feed/pull']);
 
 // ---- public: setup/login/logout, share links, cover images, the household's display fonts ----
 app.route('/', authRoutes);

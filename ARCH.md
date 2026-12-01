@@ -612,7 +612,8 @@ GET  /setup                    first-run admin creation (404 once a user exists)
 GET  /login                    POST /auth/login · POST /auth/logout
 GET  /join/:token              a one-time invite or reset link: choose a password, signed in (§16 #97) · POST to set it
 GET  /pair                     sign in with a code from a signed-in device (?code= fills it in) · POST to sign in (§16 #99)
-POST /pair/scan                sign in with your phone: a QR and two digits · GET /pair/scan/status (the poll; claims)
+POST /pair/scan                sign in with your phone: a QR and two digits · POST /pair/scan/status (the poll; claims — a
+                               POST since §16 #120, by htmx every 2 s or the form's Continue button)
 GET  /pair/approve/:token      signed in: approve a device by typing its number · POST to answer · POST /account/pair (a code)
 GET  /recover                  an admin's recovery code: a new password, signed in, a new code (§16 #100) · POST to use it
                                · POST /account/recovery (admins, with their password: a new code, shown once)
@@ -700,7 +701,10 @@ POST /connections/…            admin: settings · invites · redeem · confirm
                                 views · follow · purge · unfollow · progress-sharing · names-sharing ·
                                 goals-sharing (§16 #49)
 GET  /connections/:id/feed      admin: that household's shared views, what you follow, storage
-GET  /feed                      members: activity from followed views, with comment threads
+GET  /feed                      members: activity from followed views, with comment threads (writes nothing, §16 #120)
+POST /feed/seen                 the Feed page, once shown: seen up to the entry it rendered, then the pull of news
+POST /feed/pull                 Loans, Borrowed and Recommended, once shown: connections' outboxes pulled
+POST /notifications/seen        the Notifications page, once shown: seen up to the newest it rendered; the prune
 POST /items/:id/comments        members: reply in a connection's thread on one of our reviews
 POST /feed/comments             members: comment on a connection's review we follow
 POST /comments/:id/delete       members: delete our own comment, or any on our review
@@ -981,6 +985,7 @@ is a section of this document and "#N" another decision.
 | 113 | 2026-12-02 | [A share link may have a Ratings and reviews page and Atom/RSS feeds: `reviews_on_shares`, an admin's switch, off for every instance new or upgraded; one entry per member's rating or review of an item inside the link, the item through the whitelist, dated by the day it was written — never a time, never a read's date — and signed with a display name only while names are on; off, the routes 404 as an unknown path and every other byte is unchanged; never on a gift list](docs/decisions/113-share-reviews-feed.md) |
 | 114 | 2026-12-02 | [A share link may have a Reading now page: `now_on_shares`, an admin's switch, off for every instance new or upgraded; the link's books with a read still open, owned or not — one line a book, or a reader by display name while names are on; a page only while progress is on and only for an owned book; never a start date — and up to twelve of its games and records in the order last played, titles only, no date, count or player; off, the route 404s as an unknown path and every other byte is unchanged; no feed, never on a gift list](docs/decisions/114-share-reading-now.md) |
 | 115 | 2026-12-02 | [A share link may have Year in review pages: `year_on_shares`, off for every instance; the household's year counted over the link's items alone by the app's own statements with the link's filter added — books, pages, finishes by month (the one thing a share page says about when), authors, tags, ratings, longest and shortest, plays; books owned or not, as the app counts; no per-member figure, no fastest read; only years with data exist — and, by `goals_on_shares` with names on, each goal of a member with a display name, counted as the app counts, the one figure not scoped to the link; never on a gift list](docs/decisions/115-share-year-in-review.md) |
+| 120 | 2026-12-02 | [A GET never writes: Notifications and Feed mark themselves seen, and Feed, Loans, Borrowed and Recommended pull connections' news, with one POST the page's script (`public/shown.js`) sends once the page is shown — a button without JavaScript; the Trash lists and no longer purges (the next delete or either button does, covers included); the pairing poll is `POST /pair/scan/status`; `test/get-never-writes.spec.ts` crawls every GET route the app registers, HEAD and OPTIONS too, for a write — one named exception, a device session's daily slide](docs/decisions/120-a-get-never-writes.md) |
 
 ## 17. Appendix: why SSR + htmx and not Next.js / Vite + React
 

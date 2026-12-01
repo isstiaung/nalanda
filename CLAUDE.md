@@ -256,8 +256,10 @@ Long forms in [docs/conventions.md](docs/conventions.md).
 - Accessibility (ARCH.md §18): WCAG 2.2 AA in both themes. `hx-*` only on forms, buttons and links;
   every field labelled; errors `role="alert"` (+ `invalid()`); colour never the only signal; a new
   page or htmx swap joins `scripts/a11y.mjs`; `npm run lint` + `npm run a11y` pass.
-- Mutations are POSTs; CSRF = `SameSite=Lax` session cookie + Origin check. Cookies set `Secure`
-  only on https.
+- Mutations are POSTs; CSRF = `SameSite=Lax` session cookie + Origin check, and a test crawls every GET
+  for a write (`test/get-never-writes.spec.ts`, §16 #120: HEAD and OPTIONS too; one named exception, the
+  session's daily slide). What a page does because it was opened is a `<ShownPost>` form that
+  `public/shown.js` posts — never the GET, never `waitUntil` from one. Cookies set `Secure` only on https.
 - A write and whatever depends on it are **one batch** (ARCH.md §16 #39) — its queued message,
   notification, replay marker, an item and its tags. Nothing after the batch may be able to fail
   the request.

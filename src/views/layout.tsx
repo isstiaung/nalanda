@@ -150,6 +150,69 @@ const NavLink: FC<{ href: string; label: string; path: string; count?: number; u
 };
 
 export type Unread = { notifications: number; feed: number };
+
+/**
+ * The unread counts as the "shown" POSTs answer them (§16 #120), for public/shown.js to set the badges to without a
+ * page load: each count, how its badge writes it, and the labels the sidebar's and the phone bar's badges carry — in
+ * the request's language, as the page rendered them.
+ */
+export function unreadBadges(i18n: Translator, unread: Unread) {
+  const text = (n: number) => (n > 99 ? '99+' : String(n));
+  const of = (count: number, mobile: 'nav.unread_notifications' | 'nav.new_in_feed') => ({
+    count,
+    text: text(count),
+    label: i18n.t('nav.unread_count', { count }),
+    mobile: i18n.t(mobile, { count }),
+  });
+  const total = unread.notifications + unread.feed;
+  return {
+    notifications: of(unread.notifications, 'nav.unread_notifications'),
+    feed: of(unread.feed, 'nav.new_in_feed'),
+    total: { count: total, text: text(total) },
+  };
+}
+
+/**
+ * What a "shown" POST answers (§16 #120): the badges' counts as JSON to the page's script (public/shown.js, which
+ * asks for JSON), or — the form's own button, pressed without JavaScript — a redirect back to the page.
+ */
+export function shownAnswer(c: Context<AppEnv>, unread: Unread, back: string) {
+  if (!(c.req.header('accept') ?? '').includes('application/json')) return c.redirect(back, 303);
+  return c.json({ unread: unreadBadges(c.get('i18n'), unread) });
+}
+
+/**
+ * The form a page carries for what it used to do as it was opened (§16 #120): public/shown.js posts it once the
+ * page is visible; without JavaScript its button does, and says what pressing it is for. `fields` are the page's own
+ * values — the mark it was rendered with — sent back as they are.
+ */
+export const ShownPost: FC<{ action: string; fields?: Record<string, string | number>; button: string; note?: string }> = ({ action, fields = {}, button, note }) => (
+  <form method="post" action={action} data-shown-post class="shown-post">
+    {Object.entries(fields).map(([name, value]) => (
+      <input type="hidden" name={name} value={String(value)} />
+    ))}
+    <noscript>
+      {note ? <p class="muted">{note}</p> : null}
+      <button type="submit" class="btn">
+        {button}
+      </button>
+    </noscript>
+    <script src="/shown.js" defer></script>
+  </form>
+);
+
+/**
+ * On the pages that used to pull connections' news as they were opened — Loans, Borrowed, Recommended (§16 #120): the
+ * form that asks for the pull once the page is shown (POST /feed/pull). `back` is where its button returns to.
+ */
+export const PullNews: FC<{ back: '/loans' | '/borrowed' | '/recommendations' }> = ({ back }) => (
+  <ShownPost
+    action="/feed/pull"
+    fields={{ back }}
+    button="Check connected households for news"
+    note="Without JavaScript this page doesn’t fetch what connected households have sent by itself."
+  />
+);
 const NONE_UNREAD: Unread = { notifications: 0, feed: 0 };
 
 /**

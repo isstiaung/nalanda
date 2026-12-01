@@ -5,6 +5,7 @@ import { createItem, createLibrary, createUser, updateSiteSettings } from '../sr
 import type { Item, NewItem } from '../src/db/schema';
 import { createSessionToken, SESSION_COOKIE } from '../src/lib/auth';
 import app from '../src/index';
+import { shownForms, shownPost } from './shown-helpers';
 
 export type Member = { id: number; name: string; cookie: string; admin: boolean; sessionKey: string };
 
@@ -54,6 +55,23 @@ export async function as(
 }
 
 export const html = async (who: Member | null, path: string) => (await as(who, path)).text();
+
+/**
+ * A page as a browser with JavaScript opens it (ARCH.md §16 #120): the GET, then the POST public/shown.js sends for the
+ * form the page carries — what marks Feed and Notifications seen, which the GET no longer does. The page's HTML.
+ */
+export async function visit(who: Member, path: string, bindings: typeof env = env): Promise<string> {
+  const origin = 'http://nalanda.test';
+  const send = async (request: Request) => {
+    const ctx = createExecutionContext();
+    const res = await app.fetch(request, bindings, ctx);
+    await waitOnExecutionContext(ctx);
+    return res;
+  };
+  const page = await (await send(new Request(`${origin}${path}`, { headers: { cookie: who.cookie } }))).text();
+  for (const form of shownForms(page)) await send(new Request(`${origin}${form.action}`, shownPost(form, who.cookie, origin)));
+  return page;
+}
 
 export const rows = async <T = Record<string, unknown>>(query: string, ...binds: unknown[]) =>
   (await env.DB.prepare(query).bind(...binds).all<T>()).results;

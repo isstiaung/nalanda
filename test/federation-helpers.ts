@@ -12,6 +12,7 @@ import type { PublicJwk } from '../src/federation/keys';
 import { parseSignature, signRequest, verifyRequest } from '../src/federation/signatures';
 import { createSessionToken, SESSION_COOKIE } from '../src/lib/auth';
 import app from '../src/index';
+import { shownForms, shownPost } from './shown-helpers';
 
 export const A = { url: 'https://a.example', name: 'Hillside library' };
 const ED25519 = { name: 'Ed25519' } as const;
@@ -96,6 +97,20 @@ export function instanceA(bindings: Bindings) {
   return {
     get: (path: string, cookie?: string) =>
       send(new Request(`${A.url}${path}`, { headers: cookie ? { cookie } : {} }), bindings),
+
+    /**
+     * A page as a browser with JavaScript opens it (§16 #120): the GET, then the POST public/shown.js sends for the
+     * form the page carries — what marks Feed and Notifications seen and starts the pull of connections' news, which
+     * the GET itself no longer does. Answers the GET's response; the POSTs' are on it as `shown`.
+     */
+    visit: async (path: string, cookie: string) => {
+      const res = await send(new Request(`${A.url}${path}`, { headers: { cookie } }), bindings);
+      const shown: Response[] = [];
+      if (res.status === 200 && (res.headers.get('content-type') ?? '').startsWith('text/html')) {
+        for (const form of shownForms(await res.clone().text())) shown.push(await send(new Request(`${A.url}${form.action}`, shownPost(form, cookie, A.url)), bindings));
+      }
+      return Object.assign(res, { shown });
+    },
 
     postForm: (path: string, fields: Record<string, string>, cookie: string) =>
       send(

@@ -130,8 +130,12 @@ describe('a QR the new device shows, scanned by a signed-in phone', () => {
     const html = await res.text();
     const token = /data-qr="http:\/\/nalanda\.test\/pair\/approve\/([A-Za-z0-9_-]{43})"/.exec(html)![1]!;
     const digits = /class="pair-digits mono">(\d\d)</.exec(html)![1]!;
-    const request = /hx-get="\/pair\/scan\/status\?r=([0-9a-f]{12})"/.exec(html)![1]!;
-    const poll = (cookie = pollCookie, r = request) => send(`/pair/scan/status?r=${r}`, { cookie, htmx: true });
+    // the poll is a POST (§16 #120: the one that finds the request approved claims it, and a GET writes nothing):
+    // htmx's every two seconds, and the same form's Continue button without JavaScript
+    const request = /hx-post="\/pair\/scan\/status\?r=([0-9a-f]{12})"/.exec(html)![1]!;
+    expect(html).toContain(`<form method="post" action="/pair/scan/status?r=${request}" hx-post=`);
+    expect(html).not.toContain('hx-get="/pair/scan/status');
+    const poll = (cookie = pollCookie, r = request) => send(`/pair/scan/status?r=${r}`, { cookie, htmx: true, form: {} });
     const pollCookie = cookieNamed(res, 'nalanda_pair')!;
     return { pollCookie, token, digits, request, poll, setCookie: res.headers.get('set-cookie') ?? '' };
   }
@@ -180,7 +184,7 @@ describe('a QR the new device shows, scanned by a signed-in phone', () => {
     const laptop = await ask();
     expect((await send(`/pair/approve/${laptop.token}`)).status).toBe(302); // signed out: to log in
     await send(`/pair/approve/${laptop.token}`, { cookie: phone, form: { digits: laptop.digits } });
-    const stranger = await send('/pair/scan/status', { htmx: true });
+    const stranger = await send('/pair/scan/status', { htmx: true, form: {} });
     expect(cookieNamed(stranger, SESSION_COOKIE)).toBeNull();
     expect(await stranger.text()).toContain('This request is over');
   });
@@ -265,6 +269,59 @@ describe('a QR the new device shows, scanned by a signed-in phone', () => {
     const over = await (await laptop.poll()).text();
     expect(over).toContain('यह अनुरोध खत्म हो गया');
     expect(over).not.toContain('This request is over');
+  });
+
+  it('is claimed only by the new device’s POST (§16 #120): a GET claims nothing, another site’s POST is refused, and Continue without JavaScript is the same POST', async () => {
+    const phone = await ravi();
+    const laptop = await ask();
+    const address = `/pair/scan/status?r=${laptop.request}`;
+    const sessions = async () => (await rows('SELECT id FROM sessions')).length;
+    const before = await sessions();
+
+    // without JavaScript, waiting: the page again, with its number and the button to press once the phone has approved
+    const early = await send(address, { cookie: laptop.pollCookie, form: {} });
+    expect(early.status).toBe(200);
+    const page = await early.text();
+    expect(page).toContain(`class="pair-digits mono">${laptop.digits}<`);
+    expect(page).toMatch(/<noscript>.*<button type="submit" class="btn-primary">Continue<\/button>.*<\/noscript>/s);
+    expect(page).not.toContain('Scanning needs JavaScript');
+
+    await send(`/pair/approve/${laptop.token}`, { cookie: phone, form: { digits: laptop.digits } });
+    expect(await rows('SELECT approved_at IS NOT NULL AS approved FROM device_pairings')).toEqual([{ approved: 1 }]);
+
+    // a GET of the poll's address is no route any more: approved and with its cookie, it still claims nothing
+    for (const htmx of [true, false]) {
+      const got = await send(address, { cookie: laptop.pollCookie, htmx });
+      expect(got.status).not.toBe(200);
+      expect(cookieNamed(got, SESSION_COOKIE)).toBeNull();
+    }
+    // a POST from another site is refused before any route (and a browser would not have sent the Lax cookie with it)
+    const ctx = createExecutionContext();
+    const forged = await app.fetch(
+      new Request(`${ORIGIN}${address}`, {
+        method: 'POST',
+        headers: { origin: 'https://evil.example', 'sec-fetch-site': 'cross-site', cookie: laptop.pollCookie, 'content-type': 'application/x-www-form-urlencoded' },
+        body: '',
+        redirect: 'manual',
+      }),
+      env,
+      ctx,
+    );
+    await waitOnExecutionContext(ctx);
+    expect(forged.status).toBe(403);
+    expect(cookieNamed(forged, SESSION_COOKIE)).toBeNull();
+    // nothing so far signed anything in or used the request up
+    expect(await sessions()).toBe(before);
+    expect(await rows('SELECT approved_at IS NOT NULL AS approved FROM device_pairings')).toEqual([{ approved: 1 }]);
+
+    // Continue: the form's own POST, no htmx — into the app, signed in, the request gone
+    const claimed = await send(address, { cookie: laptop.pollCookie, form: {} });
+    expect([claimed.status, claimed.headers.get('location')]).toEqual([302, '/']);
+    expect(await signedInAs(cookieNamed(claimed, SESSION_COOKIE)!)).toContain('ravi');
+    expect(await rows('SELECT * FROM device_pairings')).toEqual([]);
+    expect(await sessions()).toBe(before + 1);
+    // once: pressed again, it is over
+    expect(await (await send(address, { cookie: laptop.pollCookie, form: {} })).text()).toContain('This request is over');
   });
 });
 

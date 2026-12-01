@@ -47,7 +47,22 @@ current-password check under Account counts against the same limits, so a stolen
 cookie can't be turned into the password by guessing.
 
 **CSRF.** `SameSite=Lax` cookies plus an Origin-check middleware on every mutation. All
-mutations are POSTs; a state-changing GET would itself be a bug.
+mutations are POSTs; a state-changing GET would itself be a bug — and since ARCH.md §16 #120 a
+test finds one: `test/get-never-writes.spec.ts` asks every GET route the app registers (read
+off its own route table, so a new route is included), signed out, as a member, as an admin,
+with an API token and as a signed peer, and fails on any `INSERT`, `UPDATE`, `DELETE` or
+`REPLACE` the request or its deferred work sends to the database. HEAD and OPTIONS are held to
+the same. What a page used to do as it was opened — mark notifications or the feed seen, purge
+the trash, pull connections' news, claim an approved device pairing — is a POST the page (or
+its button, without JavaScript) sends, and passes the Origin check like any other.
+
+One write is exempt, by name, and it is the only one: **a device session's slide**. The session
+middleware records that a signed-in device was used, at most once a day, on whatever request
+comes first that day, GET included (ARCH.md §16 #98) — otherwise a session that only ever reads
+would expire under its reader. It moves one timestamp on the asker's own session row; no other
+account can trigger it, and it changes nothing anyone sees but "last used" on that member's own
+Account page. Any other write on a GET, HEAD or OPTIONS is a vulnerability report worth
+filing.
 
 **Share links.** Tokens are 128-bit random, one per published view. Two mechanisms keep them
 honest, and defeating either is a vulnerability:

@@ -125,7 +125,7 @@ describe('sending to a household on an older version', () => {
     const cookie = await sessionCookie('member');
     for (let load = 0; load < 4; load++) {
       await retryDue();
-      await a.get('/recommendations', cookie);
+      await a.visit('/recommendations', cookie);
     }
     expect(to(side.log, '/federation/inbox')).toHaveLength(1);
   });
@@ -137,7 +137,7 @@ describe('sending to a household on an older version', () => {
     const cookie = await sessionCookie('member');
     for (let load = 0; load < 4; load++) {
       await retryDue();
-      await a.get('/recommendations', cookie);
+      await a.visit('/recommendations', cookie);
     }
     expect(to(side.log, '/federation/inbox')).toHaveLength(1);
     expect(await rows('SELECT status FROM recommendations')).toEqual([{ status: 'refused' }]);

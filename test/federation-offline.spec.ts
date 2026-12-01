@@ -54,13 +54,13 @@ describe('the switch', () => {
 describe('with FEDERATION_OFFLINE set', () => {
   it('pulls no outbox and no feed after a page load — where the same load otherwise does', async () => {
     const member = await sessionCookie('member');
-    expect((await offline.get('/borrowed', member)).status).toBe(200);
-    expect((await offline.get('/feed', member)).status).toBe(200);
-    expect((await offline.get('/loans', member)).status).toBe(200);
+    expect((await offline.visit('/borrowed', member)).status).toBe(200);
+    expect((await offline.visit('/feed', member)).status).toBe(200);
+    expect((await offline.visit('/loans', member)).status).toBe(200);
     expect(outbound).toEqual([]);
     // negative control: without the variable the first load pulls their outbox, and Feed their view
-    expect((await online.get('/borrowed', member)).status).toBe(200);
-    expect((await online.get('/feed', member)).status).toBe(200);
+    expect((await online.visit('/borrowed', member)).status).toBe(200);
+    expect((await online.visit('/feed', member)).status).toBe(200);
     expect(paths()).toContain('/federation/outbox');
     expect(paths()).toContain('/federation/feed');
   });
