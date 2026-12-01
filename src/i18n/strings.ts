@@ -301,6 +301,8 @@ export const en = {
   'shelf.clear_filters': 'Clear filters',
   'shelf.table': 'Table',
   'shelf.covers': 'Covers',
+  'shelf.spines': 'Spines',
+  'spines.legend': 'What the marks mean',
   'columns.label': 'Columns',
   'column.title': 'Title',
   'column.type': 'Type',

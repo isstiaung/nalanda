@@ -103,7 +103,9 @@ public/            app.css, scanner.js, import.js, translations.js (the Members 
                    browser and posts it as JSON — ARCH.md §16 #93), qr.js (each share link's QR code, drawn on the Shared links
                    page from the vendored qrcode.js — ARCH.md §16 #85), app.js (also shrinks a chosen cover photo before the form
                    sends it, ARCH.md §16 #73), covers.js (swaps a cover that fails to
-                   load for its media-icon box; app and share pages) + vendor/ (htmx, zxing, the Eczar and Tiro Tamil fonts)
+                   load for its media-icon box; app and share pages), spines.js (the spine view's colours: samples each cover on
+                   a canvas, picks an ink at AA, remembers it in localStorage by cover key — ARCH.md §16 #109; the
+                   shapes are src/lib/spines.ts, the markup src/views/spines.tsx) + vendor/ (htmx, zxing, the Eczar and Tiro Tamil fonts)
                    + the installed app (ARCH.md §16 #48): manifest.webmanifest, icons/, sw.js (keeps
                    only static files — never a page or API answer, never touches /share), offline.html
                    (static scan-only page), scan-queue.js (the device's IndexedDB queue of offline

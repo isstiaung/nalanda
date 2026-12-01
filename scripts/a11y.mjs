@@ -558,6 +558,9 @@ function pageList(ids) {
     ['Shelf: books, covers', `/libraries/${s.books}?view=grid`],
     ['Shelf: games, table', `/libraries/${s.games}`],
     ['Shelf: vinyl, covers', `/libraries/${s.vinyl}?view=grid`],
+    ['Shelf: books, spines', `/libraries/${s.books}?view=spines`], // §16 #109: tones, and covers' own colours once sampled
+    ['Shelf: games, spines', `/libraries/${s.games}?view=spines`],
+    ['Shelf: vinyl, spines', `/libraries/${s.vinyl}?view=spines`],
     ['Shelf: filtered, nothing matches', `/libraries/${s.vinyl}?type=book`],
     ['Shelf: a saved view', `/libraries/${s.books}?saved=${ids.viewId}`],
     ['Shelf: unread for years', `/libraries/${s.books}?owned=1&status=not_started&addedYears=3`],

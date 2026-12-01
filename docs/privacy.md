@@ -292,3 +292,8 @@ there; a new surface outside the app adds its crawl.
   `Clear-Site-Data: "cache"`. Share pages, covers, static files and the login page are served
   before that middleware and cache as they did — never add `no-store` to `/share/*`, whose
   per-isolate cache (§16 #19) is a different thing and stays.
+- **The spine view's colours** (ARCH.md §16 #109) are the one thing a signed-in page leaves in
+  `localStorage` about the catalogue: `nalanda:spine:<cover key>` holding six hex digits. The key is
+  the cover's random UUID, already public by design; never key it by an item's id or title, and
+  never store anything beside the colour. The view itself is in the app only — a share page draws
+  no spine.

@@ -667,6 +667,86 @@ a.tag:hover { border-color: var(--accent); color: var(--accent); text-decoration
 /* the accession number (or a share card's type) never shrinks to "№ 00…" — a pill wraps below it instead */
 .item-meta .mline > small { flex: none; }
 
+/* ── spine view (ARCH.md §16 #109) ────────────────────────────────────────── */
+
+/* A shelf's page as a row of spines. The markup is a list of links; this turns it into a shelf. Each slot is one
+   row's height with the board under it, so a wrapped row is another shelf; the list's own background draws the same
+   board behind every row, on to the wall, where a row's spines stop short of it. A spine's width and height are classes the server chose from the item's
+   pages and id (src/lib/spines.ts) — never changed by script, so nothing moves when a colour arrives. Its colour is
+   --spine-bg with --spine-ink on it: one of six tones from the tokens, each pair above 4.5:1 in both themes
+   (test/spines.spec.ts works them out), until public/spines.js sets the pair from the item's own cover. */
+.spine-shelf {
+  --spine-row: 212px; --spine-board: 6px; --spine-gap: 18px;
+  list-style: none; margin: 0 0 0.6rem; padding: 0; display: flex; flex-wrap: wrap; align-items: flex-end; row-gap: var(--spine-gap);
+  background: repeating-linear-gradient(to bottom, transparent 0 var(--spine-row), var(--line-strong) var(--spine-row) calc(var(--spine-row) + var(--spine-board)), transparent calc(var(--spine-row) + var(--spine-board)) calc(var(--spine-row) + var(--spine-board) + var(--spine-gap)));
+}
+.spine-slot { display: flex; align-items: flex-end; height: calc(var(--spine-row) + var(--spine-board)); padding: 0 1px; border-bottom: var(--spine-board) solid var(--line-strong); }
+.spine {
+  --spine-w: 32px;
+  --spine-h: var(--spine-row);
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 4px;
+  width: var(--spine-w); height: var(--spine-h); padding: 8px 0 5px;
+  background: var(--spine-bg); color: var(--spine-ink);
+  border: 1px solid transparent; /* drawn in forced colours, where a background is not */
+  border-radius: 2px 2px 0 0;
+  box-shadow: inset 2px 0 0 rgba(255, 255, 255, 0.1), inset -2px 0 0 rgba(0, 0, 0, 0.16);
+  text-decoration: none; overflow: hidden;
+  transition: transform 120ms ease, background-color 200ms ease, color 200ms ease;
+}
+.spine:hover, .spine:focus-visible { color: var(--spine-ink); text-decoration: none; transform: translateY(-4px); }
+/* a ring in two colours, so it shows against any spine and any neighbour: ink, then paper outside it */
+.spine:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; box-shadow: 0 0 0 5px var(--paper); position: relative; z-index: 1; }
+.spine-title { flex: 1 1 auto; min-height: 0; max-height: 100%; writing-mode: vertical-rl; text-orientation: sideways; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; line-height: 1.25; letter-spacing: 0.01em; }
+.spine-marks { flex: none; display: flex; flex-direction: column; align-items: center; font-family: var(--mono); font-size: 12px; line-height: 1.15; }
+/* not on the shelf: a dashed edge in the spine's own ink, beside its ○ mark and the words in its name */
+.spine-ghost { border: 1px dashed var(--spine-ink); box-shadow: none; }
+
+.spine-w1 { --spine-w: 24px; } /* 24px: the least a target may be (WCAG 2.5.8) */
+.spine-w2 { --spine-w: 28px; }
+.spine-w3 { --spine-w: 32px; }
+.spine-w4 { --spine-w: 38px; }
+.spine-w5 { --spine-w: 44px; }
+.spine-w6 { --spine-w: 52px; }
+.spine-w7 { --spine-w: 60px; }
+/* a little unevenness, so the row is a shelf and not a bar chart: the height says nothing */
+.spine-h1 { --spine-h: calc(var(--spine-row) - 40px); }
+.spine-h2 { --spine-h: calc(var(--spine-row) - 30px); }
+.spine-h3 { --spine-h: calc(var(--spine-row) - 20px); }
+.spine-h4 { --spine-h: calc(var(--spine-row) - 10px); }
+.spine-h5 { --spine-h: var(--spine-row); }
+/* a record is a thin sleeve as tall as the shelf allows; a game a wide box, its title across */
+.spine-vinyl { --spine-w: 24px; --spine-h: var(--spine-row); border-radius: 0; }
+.spine-boardgame { --spine-w: 104px; padding: 8px 6px 5px; border-radius: 2px; }
+.spine-boardgame.spine-h1, .spine-boardgame.spine-h2 { --spine-h: calc(var(--spine-row) * 0.42); }
+.spine-boardgame.spine-h3, .spine-boardgame.spine-h4 { --spine-h: calc(var(--spine-row) * 0.5); }
+.spine-boardgame.spine-h5 { --spine-h: calc(var(--spine-row) * 0.58); }
+.spine-boardgame .spine-title { writing-mode: horizontal-tb; white-space: normal; text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; flex: 0 1 auto; margin-block: auto; }
+.spine-boardgame .spine-marks { flex-direction: row; gap: 4px; }
+
+.spine-tone1 { --spine-bg: var(--accent); --spine-ink: var(--accent-ink); }
+.spine-tone2 { --spine-bg: var(--ink); --spine-ink: var(--paper); }
+.spine-tone3 { --spine-bg: var(--surface-2); --spine-ink: var(--ink); }
+.spine-tone4 { --spine-bg: var(--accent-strong); --spine-ink: var(--accent-ink); }
+.spine-tone5 { --spine-bg: var(--ink-2); --spine-ink: var(--paper); }
+.spine-tone6 { --spine-bg: var(--line-strong); --spine-ink: var(--ink); }
+
+.spine-legend { list-style: none; margin: 0 0 1rem; padding: 0; display: flex; flex-wrap: wrap; gap: 0.15rem 1rem; font-family: var(--mono); font-size: 11px; color: var(--ink-2); }
+
+@media (max-width: 640px) {
+  .spine-shelf { --spine-row: 176px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* no lift either: the ring, and the pointer, already say which spine */
+  .spine:hover, .spine:focus-visible { transform: none; }
+}
+@media (forced-colors: active) {
+  /* the system's colours, not a cover's: every spine an outlined link, the board in the text's colour */
+  .spine, .spine-ghost { background: Canvas; color: LinkText; border-color: LinkText; box-shadow: none; }
+  .spine:focus-visible { outline-color: Highlight; box-shadow: none; }
+  .spine-shelf { background: none; }
+  .spine-slot { border-bottom-color: CanvasText; }
+}
+
 /* ── toolbar / filters / view toggle ──────────────────────────────────────── */
 
 .toolbar { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-bottom: 1rem; }

@@ -298,6 +298,8 @@ export const hi: Pack = {
     'shelf.clear_filters': 'फ़िल्टर हटाएँ',
     'shelf.table': 'तालिका',
     'shelf.covers': 'कवर',
+    'shelf.spines': 'पुट्ठे',
+    'spines.legend': 'चिह्नों का अर्थ',
     'columns.label': 'कॉलम',
     'column.title': 'शीर्षक',
     'column.type': 'प्रकार',

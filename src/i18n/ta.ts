@@ -298,6 +298,8 @@ export const ta: Pack = {
     'shelf.clear_filters': 'வடிகட்டிகளை அழி',
     'shelf.table': 'அட்டவணை',
     'shelf.covers': 'அட்டைகள்',
+    'shelf.spines': 'முதுகுகள்',
+    'spines.legend': 'குறிகளின் பொருள்',
     'columns.label': 'நெடுவரிசைகள்',
     'column.title': 'தலைப்பு',
     'column.type': 'வகை',

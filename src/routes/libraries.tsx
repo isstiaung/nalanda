@@ -37,6 +37,7 @@ import {
   STATUS_LABEL,
 } from '../views/components';
 import { BulkBar, BulkNotice } from '../views/bulk';
+import { SpineShelf } from '../views/spines';
 import { Fill, mediaLabel, statusLabel, useI18n, visibilityLabel } from '../views/i18n';
 import { page, todayOf } from '../views/layout';
 import { ALL_FORMATS, FORMATS } from '../lib/formats';
@@ -276,7 +277,9 @@ libraries.get('/libraries/:id', async (c) => {
   const active = savedViews.find((v) => v.id === Number(url.searchParams.get('saved')));
   const q = parseShelfQuery(active ? new URLSearchParams(active.params) : url.searchParams, user.id, people);
   const { mediaTypes, statuses, ownedSel, owned, formatsSel, name, reader, readBy, sort, filtered } = q;
-  const view = url.searchParams.get('view') === 'grid' ? 'grid' : 'table';
+  // the display — table, covers, or spines on a shelf (§16 #109) — is the URL's own: a saved view keeps none
+  const viewQ = url.searchParams.get('view');
+  const view = viewQ === 'grid' || viewQ === 'spines' ? viewQ : 'table';
   const pageNum = Number.parseInt(url.searchParams.get('page') ?? '1', 10) || 1;
   // the decluttering filters, dated by the device's day (#69)
   const stale: StaleFilter | undefined =
@@ -413,6 +416,9 @@ libraries.get('/libraries/:id', async (c) => {
               <a href={makeHref(1, 'grid')} class={view === 'grid' ? 'active' : undefined}>
                 {t('shelf.covers')}
               </a>
+              <a href={makeHref(1, 'spines')} class={view === 'spines' ? 'active' : undefined}>
+                {t('shelf.spines')}
+              </a>
             </span>
           </span>
           {/* The panel, under the toolbar's row and after its last control, so Tab meets it where the eye does: each
@@ -482,8 +488,10 @@ libraries.get('/libraries/:id', async (c) => {
       {items.length ? (
         view === 'table' ? (
           <ItemTable items={items} onLoanIds={onLoanIds} wantedIds={wantedIds} borrowedIds={borrowedIds} tagsMap={tagsMap} selectable />
-        ) : (
+        ) : view === 'grid' ? (
           <ItemGrid items={items} onLoanIds={onLoanIds} wantedIds={wantedIds} borrowedIds={borrowedIds} selectable />
+        ) : (
+          <SpineShelf items={items} onLoanIds={onLoanIds} wantedIds={wantedIds} borrowedIds={borrowedIds} />
         )
       ) : total === 0 && !filtered ? (
         <p class="muted">
@@ -492,7 +500,8 @@ libraries.get('/libraries/:id', async (c) => {
       ) : (
         <p class="muted">{t('shelf.no_match')}</p>
       )}
-      {items.length ? (
+      {/* a spine is a link and nothing else: selecting for bulk edit is the table's and the covers' */}
+      {items.length && view !== 'spines' ? (
         <BulkBar back={makeHref(current)} admin={user.role === 'admin'} libraries={shelves} currentLibrary={id} />
       ) : null}
       <Pagination page={current} pages={pages} makeHref={(p) => makeHref(p)} />

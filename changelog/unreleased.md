@@ -16,5 +16,10 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Added
 
+- **Spines**: a third way to look at a shelf, beside Table and Covers — the page's items standing on a shelf as
+  spines. A book is as wide as its page count, a record is a thin sleeve, a game a wide box; each spine takes its
+  colour from its own cover, worked out in your browser and remembered there, with the title in whichever ink
+  reads on it. Every spine is a link named in full, and what is being read, lent or not owned is marked with a
+  shape and said in words (ARCH.md §16 #109). The installed app's service worker moves to version 4.
 - A canary test of the privacy rules (`test/privacy-canary.spec.ts`): a sentinel in every private field, then every
   share page, feed, gift list and connection endpoint searched for it, with every switch on.
