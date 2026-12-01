@@ -143,7 +143,8 @@ scripts/           demo-build.mjs + demo-static.mjs (+ its .d.mts, for the test 
                    .d.mts) (which id: D1_DATABASE_ID, the config's own, or a fork's database found by name; the
                    library's branch — §16 #101), workers-build.mjs (wrangler.jsonc's custom build: a fork's build
                    finds or creates its database and migrates it) + fork-database.mjs (that, shared with deploy.mjs),
-                   seed-demo.mjs, hash-password.mjs, federation-keygen.mjs,
+                   seed-demo.mjs + seed-rows.mjs (+ its .d.mts) (the demo's rows, which a test holds to the
+                   import's columns), hash-password.mjs, federation-keygen.mjs,
                    reset-admin.mjs + reset-link.mjs (+ its .d.mts) (a locked-out admin's reset link — the
                    SQL in reset-link.mjs, which a test runs; ARCH.md §16 #100),
                    backfill-remote.mjs + ts-resolve.mjs (runs src/metadata under Node),
