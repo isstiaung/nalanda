@@ -26,6 +26,7 @@ import libraryRoutes from './routes/libraries';
 import loanRoutes from './routes/loans';
 import { MISSING_ASSET, notFound } from './routes/notfound';
 import notificationsRoutes from './routes/notifications';
+import paletteRoutes from './routes/palette';
 import playRoutes from './routes/play';
 import recommendationsRoutes from './routes/recommendations';
 import searchRoutes from './routes/search';
@@ -204,6 +205,7 @@ app.route('/', discoverRoutes); // new from your authors, in the app only (§16 
 app.route('/', quoteRoutes); // a member's quotes, in the app only (§16 #77)
 app.route('/', wantRoutes);
 app.route('/', searchRoutes);
+app.route('/', paletteRoutes); // the command palette's answers, in the app only (§16 #111): the index matches notes and locations
 app.route('/', importExportRoutes);
 app.route('/', accountRoutes);
 app.route('/', stringsRoutes); // the interface strings as JSON, for translators (§16 #93): signed in, any member

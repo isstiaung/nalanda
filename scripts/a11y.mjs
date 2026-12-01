@@ -1318,6 +1318,45 @@ async function interactions(context, ids, variant) {
       });
     }
 
+    // The command palette (§16 #111). Closed, it is a button on every page already audited. Opened from the keyboard
+    // it is a modal dialog holding a combobox and its listbox: audited open on the app's pages, and again with what
+    // the server found for a query swapped in. Focus stays in the field throughout — the arrow keys move the active
+    // option, never focus — and Escape closes it and hands focus back to where it was.
+    await step('Command palette', async () => {
+      await open(page, '/');
+      const opener = page.locator(variant.width < 881 ? '.mobile-bar [data-palette-open]' : '.sidebar [data-palette-open]');
+      if ((await opener.evaluate((el) => el.tagName)) !== 'BUTTON') throw new Error('the opener is still a link: palette.js has not run');
+      await axe(page, where('Command palette, closed'), variant.name);
+      await opener.focus();
+      await page.keyboard.press('Control+k');
+      await page.locator('#palette[open] #palette-input').waitFor({ state: 'visible', timeout: 5000 });
+      const at = () =>
+        page.evaluate(() => ({
+          focus: document.activeElement?.id ?? '',
+          active: document.getElementById('palette-input').getAttribute('aria-activedescendant'),
+          chosen: document.querySelector('#palette [role="option"][aria-selected="true"]')?.id ?? null,
+          status: document.getElementById('palette-status').textContent,
+        }));
+      const fail = (msg) => failures.push(`keyboard · ${where('Command palette')} [${variant.name}]: ${msg}`);
+      let now = await at();
+      if (now.focus !== 'palette-input') fail(`opened, focus is on ${now.focus || 'nothing'}, not the field`);
+      if (!now.active || now.active !== now.chosen) fail(`opened, the field names ${now.active ?? 'no option'} as active and ${now.chosen ?? 'none'} is selected`);
+      await axe(page, where('Command palette, open on the pages'), variant.name);
+      await htmxDone(page, '#palette-results', () => page.keyboard.type('le guin'));
+      await axe(page, where('Command palette, results'), variant.name);
+      now = await at();
+      if (now.focus !== 'palette-input') fail(`after the swap, focus is on ${now.focus || 'nothing'}, not the field`);
+      if (now.active !== 'palette-o-0' || now.chosen !== 'palette-o-0') fail('after the swap, the first option is not the active one');
+      if (!/\d/.test(now.status)) fail(`the live region does not say how many results there are ("${now.status}")`);
+      await page.keyboard.press('ArrowDown');
+      now = await at();
+      if (now.focus !== 'palette-input' || now.active !== 'palette-o-1' || now.chosen !== 'palette-o-1') fail('ArrowDown did not move the active option with focus still in the field');
+      await page.keyboard.press('Escape');
+      await page.locator('#palette').waitFor({ state: 'hidden', timeout: 5000 });
+      const back = await opener.evaluate((el) => el === document.activeElement);
+      if (!back) fail('Escape did not hand focus back to the button it was opened from');
+    });
+
     // the phone drawer: open, it's the page's navigation; Escape closes it and hands focus back
     if (variant.width < 881) {
       await step('Phone menu', async () => {

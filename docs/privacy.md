@@ -83,6 +83,12 @@ there; a new surface outside the app adds its crawl.
 - A shelf's search box (`ItemFilters.q`) matches `location`, so share links and connection views
   must never capture `q` (`shareFilters()`, `shelfPage()` don't) — a view filtered by "loft" would
   publish where things are kept.
+- **The command palette** (ARCH.md §16 #111) searches the same index as `/search` — notes and
+  `location` included — so `GET /palette` is registered after the session middleware and stays
+  there: never before it, never under `/share/*`, never an answer the service worker keeps. Its
+  rows show a title, creators, kind and shelf name, never the note or location that matched; its
+  pages are the sidebar's (`navPages()`), so a member is offered no admin page; the dialog is
+  rendered only for a signed-in member past a temporary password.
 - **A share link's feeds** (ARCH.md §16 #86) — `/share/:token/feed.atom` and `.rss` — carry what
   `toPublicItem()` (or `toGiftItem()`) carries and nothing more, for the link's twenty newest
   items, each dated by the **day** of `added_at` — the day an item was added is public through a

@@ -84,6 +84,8 @@ column adds its sentinel there, a new outside surface its crawl.
   number on the item page (never the gaps or anyone's "next up", not on listings or to
   connections); the household rating (average) and latest review, no author; progress only with
   `progress_on_shares` on and only for a book being read now. A Not owned item never claims a read.
+- **The command palette** (`GET /palette`, §16 #111) searches notes and `location` like `/search`: it stays behind the
+  session middleware, never under `/share/*`, its rows never show what matched, its pages are the sidebar's (`navPages()`).
 - Never capture the **"Read by" filter** (`ReaderFilter`, kept out of `ItemFilters`) or the search
   box `q` (it matches `location`) in a share link or connection view.
 - Share tokens: random 128-bit, one per published view. `itemMatchesShare()` and `shareFilters()`

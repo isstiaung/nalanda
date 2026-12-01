@@ -1878,3 +1878,103 @@ a.want-note { text-decoration: underline; text-underline-offset: 2px; }
   .item-meta strong { font-size: 13px; }
   .item-meta small { font-size: 12px; }
 }
+
+/* ── the command palette (ARCH.md §16 #111) ───────────────────────────────── */
+
+/* What opens it. Served as a link to Search, made a button by palette.js: one look for both. In the sidebar it reads
+   as a quiet field with its shortcut at the right; the phone's bar carries it as an icon (.mobile-action). */
+.palette-open, button.palette-open {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.45rem;
+  width: 100%;
+  height: var(--control-h);
+  padding: 0 0.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  color: var(--ink-2);
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 400;
+  text-decoration: none;
+  cursor: pointer;
+}
+.palette-open:hover, button.palette-open:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; }
+.palette-open .icon { width: 15px; height: 15px; }
+.palette-kbd { margin-left: auto; padding: 0 0.3rem; border: 1px solid var(--line-strong); border-radius: 3px; font-family: var(--mono); font-size: 10.5px; line-height: 1.5; color: var(--ink-2); }
+html:not(.js) .palette-kbd { display: none; } /* no script, no shortcut: the link just goes to Search */
+button.mobile-action { padding: 0; border: 0; background: none; }
+
+/* The dialog: a native modal, hung from the top of the window so the field never moves as the list under it grows
+   and shrinks. Its height stays inside --palette-vh — what a phone's keyboard leaves in view (palette.js). */
+.palette {
+  width: min(36rem, calc(100vw - 2rem));
+  max-width: none;
+  max-height: min(34rem, calc(var(--palette-vh, 100vh) - 6rem));
+  margin: 4.5rem auto auto;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.palette[open] { display: flex; flex-direction: column; }
+.palette::backdrop { background: rgba(23, 19, 16, 0.4); }
+.palette-form { display: flex; align-items: center; gap: 0.5rem; margin: 0; padding: 0.6rem; border-bottom: 1px solid var(--line); }
+.palette-form .palette-input { flex: 1 1 auto; min-width: 0; margin: 0; }
+.palette-form .palette-close { flex: none; }
+.palette-results { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+/* a request on its way (the form's aria-busy, §16 #105): the list it will replace steps back */
+.palette-form[aria-busy='true'] + .palette-results { opacity: 0.6; }
+/* the listbox is what scrolls: the arrow keys bring the chosen option into view */
+.palette-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0.35rem; }
+.palette-group + .palette-group, .palette-group + .palette-option { margin-top: 0.35rem; }
+.palette-heading { margin: 0; padding: 0.25rem 0.5rem 0.15rem; }
+.palette-option {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: var(--control-h);
+  padding: 0.3rem 0.5rem;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  text-decoration: none;
+}
+.palette-option:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; }
+/* the chosen option: a tint and a ring — never the colour alone, and the ring is what forced colours keep */
+.palette-option[aria-selected='true'] { background: var(--accent-tint); outline: 2px solid var(--accent); outline-offset: -2px; }
+.palette-icon { flex: none; width: 1.4rem; text-align: center; font-size: 14px; }
+.palette-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.palette-title, .palette-sub, .palette-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-title { font-size: 13.5px; }
+.palette-sub { font-size: 12px; color: var(--ink-2); }
+.palette-meta { flex: 0 1 auto; max-width: 45%; font-family: var(--mono); font-size: 11px; color: var(--ink-2); }
+.palette-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; padding: 0.45rem 0.7rem; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--ink-2); }
+.palette-foot p { margin: 0; }
+.palette-status { font-family: var(--mono); }
+.palette-status:empty { display: none; }
+.palette-slash { display: inline-flex; align-items: center; min-height: 24px; margin: 0 0 0 auto; font-size: 11.5px; font-weight: 400; color: var(--ink-2); }
+
+@media (max-width: 880px) {
+  .palette-open, button.palette-open { font-size: 15px; }
+  /* near the full width, at the top, and no taller than what the keyboard leaves */
+  .palette { width: calc(100vw - 1.5rem); margin-top: 0.75rem; max-height: calc(var(--palette-vh, 100dvh) - 1.5rem); }
+  .palette-title { font-size: 15px; }
+  .palette-sub { font-size: 13px; }
+  .palette-hint { display: none; } /* arrow keys and Esc: a keyboard's hint */
+  .palette-slash { min-height: var(--control-h); font-size: 13px; }
+  .palette-foot { font-size: 13px; }
+}
+
+@media (forced-colors: active) {
+  .palette { border-color: CanvasText; }
+  .palette-option[aria-selected='true'] { outline-color: Highlight; }
+  .palette-form[aria-busy='true'] + .palette-results { opacity: 1; }
+}
+
+/* a browser with no <dialog> would draw it as a block at the foot of the page: closed, it is never drawn */
+dialog.palette:not([open]) { display: none; }

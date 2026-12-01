@@ -16,5 +16,10 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Added
 
+- **Jump to anything.** Ctrl+K (⌘K on a Mac), `/` when you aren't typing in a field, or the new "Jump to…" button
+  in the sidebar — the magnifier in a phone's bar — opens a palette: type a few letters to reach an item, a shelf, a
+  tag, a creator, a publisher, a series or any of the app's pages, move with the arrow keys and press Enter. Its last
+  line searches the catalog for what you typed. The `/` key can be switched off in the palette. Without JavaScript the
+  button is a link to Search (ARCH.md §16 #111).
 - A canary test of the privacy rules (`test/privacy-canary.spec.ts`): a sentinel in every private field, then every
   share page, feed, gift list and connection endpoint searched for it, with every switch on.
