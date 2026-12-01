@@ -453,8 +453,9 @@ account.post('/account/password', async (c) => {
 
   // The current password is checked under login's throttle (ARCH.md §8), by address and by this account: whoever
   // holds a session cookie could otherwise guess at the password itself without limit, and a right guess would sign
-  // the owner out everywhere. Counted before the check, as at login; a right password takes its row back.
-  const attempt = await recordLoginAttempt(c.env.DB, clientIp(c), user.username);
+  // the owner out everywhere. Counted before the check, as at login; a right password takes its row back. Someone
+  // signed in is not held by the ceiling across every address (§16 #121): strangers filling it shut nobody's Account.
+  const attempt = await recordLoginAttempt(c.env.DB, clientIp(c), user.username, { signedIn: true });
   if (!attempt) {
     c.status(429);
     return page(c, title, <Form mustChange={user.mustChangePassword} error={t('login.too_many', { minutes: LOGIN_ATTEMPT_WINDOW_MINUTES })} />);
@@ -490,7 +491,7 @@ account.post('/account/recovery', async (c) => {
   const body = await c.req.parseBody();
   const current = String(body['current'] ?? '');
   const was = String(body['was'] ?? '').slice(0, 16);
-  const attempt = await recordLoginAttempt(c.env.DB, clientIp(c), user.username);
+  const attempt = await recordLoginAttempt(c.env.DB, clientIp(c), user.username, { signedIn: true });
   if (!attempt) {
     c.status(429);
     return accountPage(c, { recoveryError: t('login.too_many', { minutes: LOGIN_ATTEMPT_WINDOW_MINUTES }) });

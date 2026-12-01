@@ -120,6 +120,16 @@ from your address, or ten at the account from anywhere, and login answers "Too m
 npm run wrangler:remote -- d1 execute nalanda --remote --command "DELETE FROM login_attempts"
 ```
 
+There is a third limit, across everyone: thirty failed attempts in ten minutes, from any
+addresses under any names, and every new sign-in is answered "Too many attempts" until they age
+out (ARCH.md §16 #121). A household doesn't reach it; someone sending junk logins can, on
+purpose, for as long as they keep at it. It shuts password login, device pairing and nothing
+else: everyone already signed in carries on, an admin's recovery code still works at `/recover`,
+an admin who is signed in can still make a member a reset link, and `npm run reset-admin` still
+makes one for an admin. The `DELETE FROM login_attempts` above clears it at once, until the
+junk fills it again; if it goes on, add a Cloudflare rate-limiting rule for `POST /auth/login`
+(the free plan has one).
+
 The per-account count is also what someone who knows a username can lean on to keep that
 account from signing in anew (ten wrong guesses every ten minutes, from anywhere); devices
 already signed in are unaffected. To free one account without clearing everyone's throttle:

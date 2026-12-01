@@ -46,6 +46,19 @@ password does and the response time says nothing about which usernames exist. Th
 current-password check under Account counts against the same limits, so a stolen session
 cookie can't be turned into the password by guessing.
 
+An IPv6 address counts by its /64, since one line has that many addresses to itself; an IPv4
+address by itself. And the instance as a whole takes **thirty failures in ten minutes**, from
+whatever addresses under whatever names, before every new attempt is answered 429 unchecked
+(ARCH.md §16 #121). That is a second trade, larger than the first, and made on purpose: anyone
+at all can keep everyone from signing in *anew* for as long as they keep sending a request every
+twenty seconds. Without it the same person, with addresses and made-up usernames to spare, could
+grow the table of attempts until the day's free database reads were spent and the whole library,
+share pages included, stopped answering. Not held by that ceiling: sessions already signed in;
+the current-password check under Account; an admin's recovery code, when it is right; one-time
+links, `npm run reset-admin`'s among them. Held by it, with password login: device pairing and
+`/setup`. Every statement on the table reads a range of one index, so a check costs the same
+few rows however many attempts came before.
+
 **CSRF.** `SameSite=Lax` cookies plus an Origin-check middleware on every mutation. All
 mutations are POSTs; a state-changing GET would itself be a bug.
 

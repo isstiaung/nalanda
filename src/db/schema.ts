@@ -474,12 +474,19 @@ export const recoveryCodes = sqliteTable('recovery_codes', {
  * statement that also refuses it once the IP or the account has ten in ten minutes (`recordLoginAttempt()`), and
  * taken back when the password turns out right. `username` is as typed — the account guessed at — so guesses spread
  * over many addresses are still counted together, and one address's guesses lock out only the accounts they named.
+ * The same statement refuses once the whole table has `LOGIN_ATTEMPT_CEILING` rows in the window (§16 #121).
  */
-export const loginAttempts = sqliteTable('login_attempts', {
-  ip: text('ip').notNull(),
-  username: text('username').notNull().default(''),
-  attemptedAt: text('attempted_at').notNull().default(now),
-});
+export const loginAttempts = sqliteTable(
+  'login_attempts',
+  {
+    ip: text('ip').notNull(), // the address's key (`addressKey()`): an IPv4 address, or an IPv6 address's /64
+    username: text('username').notNull().default(''),
+    attemptedAt: text('attempted_at').notNull().default(now),
+  },
+  // the one index every statement on this table reads (§16 #121): the window's rows are a range of it, with what is
+  // counted in them — the address, the name — in the index itself, and the prune is the range before it
+  (t) => [index('idx_login_attempts_at').on(t.attemptedAt, t.ip, t.username)],
+);
 
 // ---------- connections between instances (docs/proposals/connections.md) ----------
 // Phase 1: identity, invites and connections. Inert unless FEDERATION_PRIVATE_KEY is set.

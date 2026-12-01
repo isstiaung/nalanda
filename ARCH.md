@@ -245,10 +245,11 @@ CREATE TABLE loans (
 CREATE INDEX idx_loans_item ON loans(item_id);
 
 CREATE TABLE login_attempts (   -- login throttling (§8); old rows pruned opportunistically
-  ip           TEXT NOT NULL,
+  ip           TEXT NOT NULL,              -- an IPv4 address, or an IPv6 address's /64 (§16 #121)
   username     TEXT NOT NULL DEFAULT '',   -- the account guessed at, as typed (0053)
   attempted_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE INDEX idx_login_attempts_at ON login_attempts(attempted_at, ip, username);  -- every statement reads a range of it (0067)
 
 -- Full-text search (D1 supports FTS5); kept in sync with items via triggers — the update trigger
 -- fires only for these columns (0054), so an update of anything else writes no index rows.
@@ -482,7 +483,14 @@ Multi-user, built into the app (no email infrastructure, no paid services):
   typed); ten in 10 minutes from an address, or at an account from anywhere, and login answers 429
   until they age out — the right password included. The attempt is inserted by the statement that
   checks both counts (`recordLoginAttempt()`), before the password is verified, so parallel guesses
-  stop at ten as sequential ones do; a password that was right takes its row back.
+  stop at ten as sequential ones do; a password that was right takes its row back. An IPv6 address
+  counts by its /64 (`addressKey()`), an IPv4 address by itself. The same statement also refuses once
+  the instance holds **thirty** failures in the window, whatever addresses and names they came from
+  (`LOGIN_ATTEMPT_CEILING`): without it, new addresses and made-up names grew the table without
+  end and spent the day's D1 reads. That ceiling is a lockout of new sign-ins anyone can cause, and
+  was chosen knowingly; sessions already signed in, the current-password check under Account, a
+  right recovery code and one-time links are not held by it. Every statement on the table reads a
+  range of one index (§16 #121).
 
 *Why not Cloudflare Access?* It was considered (free ≤ 50 users, zero auth code) but it
 gates the whole hostname — which fights the public `/share/*` requirement — and it moves
@@ -974,6 +982,7 @@ is a section of this document and "#N" another decision.
 | 113 | 2026-12-02 | [A share link may have a Ratings and reviews page and Atom/RSS feeds: `reviews_on_shares`, an admin's switch, off for every instance new or upgraded; one entry per member's rating or review of an item inside the link, the item through the whitelist, dated by the day it was written — never a time, never a read's date — and signed with a display name only while names are on; off, the routes 404 as an unknown path and every other byte is unchanged; never on a gift list](docs/decisions/113-share-reviews-feed.md) |
 | 114 | 2026-12-02 | [A share link may have a Reading now page: `now_on_shares`, an admin's switch, off for every instance new or upgraded; the link's owned books with a read still open — one line a book, or a reader by display name while names are on; a page only while progress is on; never a start date — and up to twelve of its games and records in the order last played, titles only, no date, count or player; off, the route 404s as an unknown path and every other byte is unchanged; no feed, never on a gift list](docs/decisions/114-share-reading-now.md) |
 | 115 | 2026-12-02 | [A share link may have Year in review pages: `year_on_shares`, off for every instance; the household's year counted over the link's items alone by the app's own statements with the link's filter added — books, pages, finishes by month (the one thing a share page says about when), authors, tags, ratings, longest and shortest, plays; owned books only; no per-member figure, no fastest read; only years with data exist — and, by `goals_on_shares` with names on, each goal of a member with a display name, counted as the app counts, the one figure not scoped to the link; never on a gift list](docs/decisions/115-share-year-in-review.md) |
+| 121 | 2026-12-02 | [The login throttle counts an IPv6 address by its /64 (IPv4 as before), reads a range of one index in every statement, and refuses everyone past thirty failures in a window, before PBKDF2 — a lockout of new sign-ins anyone can cause, chosen over a table anyone can grow until the day's D1 reads are spent; signed-in sessions, Account's password check, a right recovery code and one-time links pass it](docs/decisions/121-login-throttle-ceiling.md) |
 
 ## 17. Appendix: why SSR + htmx and not Next.js / Vite + React
 

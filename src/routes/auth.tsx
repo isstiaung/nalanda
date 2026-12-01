@@ -38,6 +38,7 @@ import {
   verifySessionToken,
   type SessionRef,
 } from '../lib/auth';
+import { addressKey } from '../lib/client-address';
 import { deviceName } from '../lib/devices';
 import { formatPairCode, newMatchDigits, normalizePairCode, PAIR_MINUTES } from '../lib/pairing';
 import { formatRecoveryCode, newRecoveryCode, normalizeRecoveryCode } from '../lib/recovery';
@@ -174,8 +175,9 @@ auth.get('/login', async (c) => {
 /** The lockout, as the login page and Account both answer it: the sentence, and 429 so a script can tell it from a wrong guess. */
 export const TOO_MANY_ATTEMPTS = `Too many attempts — try again in ${LOGIN_ATTEMPT_WINDOW_MINUTES} minutes.`;
 
-/** Where a request comes from, for throttling: Cloudflare's header, or "local" under `wrangler dev`. */
-export const clientIp = (c: Context<AppEnv>): string => c.req.header('cf-connecting-ip') ?? 'local';
+/** Where a request comes from, for throttling: Cloudflare's header as the key it counts under — an IPv4 address, an
+ *  IPv6 address's /64 (§16 #121) — or "local" under `wrangler dev`. */
+export const clientIp = (c: Context<AppEnv>): string => addressKey(c.req.header('cf-connecting-ip'));
 
 auth.post('/auth/login', async (c) => {
   const secret = c.env.SESSION_SECRET;
@@ -617,15 +619,17 @@ auth.post('/recover', async (c) => {
   // and what can't be a code at all — the wrong length, a character no code has: a typo guesses nothing
   const code = normalizeRecoveryCode(body['code']);
   if (!code) return form(t('recover.wrong'), ['username', 'code']);
-  // then login's throttle (ARCH.md §8), by address and by the account named, counted before the code is checked
-  const attempt = await recordLoginAttempt(c.env.DB, clientIp(c), username);
+  // then login's throttle (ARCH.md §8), by address and by the account named, counted before the code is checked. The
+  // right code passes the ceiling across every address (§16 #121) — in the statement that counts, so a wrong one is
+  // answered as any attempt past it is, whoever it named — and so signs its admin in while strangers have login shut
+  const codeHash = await hashLinkToken(code);
+  const attempt = await recordLoginAttempt(c.env.DB, clientIp(c), username, { recoveryHash: codeHash });
   if (!attempt) {
     c.status(429);
     return form(t('login.too_many', { minutes: LOGIN_ATTEMPT_WINDOW_MINUTES }), []);
   }
   // the code before the password is hashed: a wrong one costs a lookup, never a PBKDF2. One used minutes ago — the
   // second click of a double-click, the page reloaded — is told so: it worked, and its new code was on a closed page
-  const codeHash = await hashLinkToken(code);
   const state = await recoveryCodeState(c.env.DB, username, codeHash);
   if (state === 'used') return form(t('recover.just_used'), []);
   if (!state) return form(t('recover.wrong'), ['username', 'code']);

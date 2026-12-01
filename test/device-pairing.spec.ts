@@ -115,11 +115,14 @@ describe('a code from a signed-in device', () => {
 
   it('can’t be throttled from elsewhere: no username a login types counts against an address’s codes or requests', async () => {
     await ravi();
+    // one name at a time: all three at once would be thirty failures, the ceiling across everyone (§16 #121), which
+    // shuts pairing too and says nothing about whose count a typed name lands in
     for (const username of ['', '#pair:198.51.100.7', '#scan:198.51.100.7']) {
       for (let i = 0; i < 10; i++) await send('/auth/login', { form: { username, password: 'x' }, ip: `203.0.113.${50 + i}` });
+      expect((await send('/pair', { form: { code: 'ABCD-EFGH' }, ip: '198.51.100.7' })).status, username).toBe(200);
+      expect((await send('/pair/scan', { form: {}, ip: '198.51.100.7' })).status, username).toBe(200);
+      await env.DB.prepare('DELETE FROM login_attempts').run();
     }
-    expect((await send('/pair', { form: { code: 'ABCD-EFGH' }, ip: '198.51.100.7' })).status).toBe(200);
-    expect((await send('/pair/scan', { form: {}, ip: '198.51.100.7' })).status).toBe(200);
   });
 });
 
