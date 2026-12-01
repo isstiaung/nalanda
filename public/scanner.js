@@ -7,7 +7,8 @@
 // (offline.html, <body data-scan-mode="hold">) only ever holds; the Add page looks up while it can — unless its
 // "Keep scanning" box is on (§16 #94), when every barcode is held the same way, with a beep and a running count, and
 // the review list's "Add all" looks them up later, twenty a request. Online and offline are one mode: a held barcode
-// is a barcode and a time, nothing is looked up at scan time.
+// is a barcode and a time, nothing is looked up at scan time. A stocktake (§16 #112) uses the same camera with its own
+// list: see `sink` below.
 (() => {
   const video = document.getElementById('scanner-video');
   const startBtn = document.getElementById('scanner-start');
@@ -16,6 +17,10 @@
   if (!video || !startBtn) return;
   const holdOnly = document.body.dataset.scanMode === 'hold';
   const queue = window.nalandaScanQueue;
+  // A page that takes every barcode itself (the stocktake, §16 #112: stocktake.js, loaded before this): the camera
+  // stays on, nothing is looked up or held for the Add page, and each barcode goes to the page's own list.
+  // { found(code) → Promise<boolean>, whether it was taken; hint() → the line shown while the camera is on }
+  const sink = window.nalandaScanSink || null;
 
   // The camera is a small state machine, held here and nowhere else, and mirrored on the scan section as
   // data-scanner (for the stylesheet, the tests and anyone reading the page):
@@ -147,7 +152,9 @@
   // whether a barcode found now is held rather than looked up
   const holding = () => offline() || keeping();
   const hint = () =>
-    offline()
+    sink
+      ? sink.hint()
+      : offline()
       ? 'Offline — point at a barcode; each one is held on this device.'
       : keeping()
         ? 'Keep scanning — point at each barcode in turn; each one is held for the list above.'
@@ -221,6 +228,13 @@
   };
 
   function found(code) {
+    if (sink) {
+      // the page's own list takes it, and the camera keeps going; the page says what it was, in words
+      if (inFrame(code)) return;
+      if (navigator.vibrate) navigator.vibrate(80);
+      Promise.resolve(sink.found(code)).then((taken) => { if (taken) beep(); }, () => {});
+      return;
+    }
     if (holding()) {
       // held, and the camera keeps going for the next barcode
       if (inFrame(code)) return;

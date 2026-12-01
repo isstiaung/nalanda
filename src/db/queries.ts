@@ -274,6 +274,20 @@ export {
   existingForWant,
 } from './queries/wants';
 export {
+  STOCKTAKE_CODES,
+  STOCKTAKE_SCANS,
+  STOCKTAKE_ROWS,
+  STOCKTAKE_BY_EYE,
+  type StocktakeScope,
+  type StocktakeProbe,
+  type StocktakeItem,
+  type StocktakeMatch,
+  type StocktakeMissing,
+  type StocktakeReport,
+  stocktakeLocations,
+  stocktake,
+} from './queries/stocktake';
+export {
   type TonightGame,
   gamesForTonight,
   pickGameForTonight,

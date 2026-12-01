@@ -92,14 +92,19 @@ export async function bulkRemoveTags(d1: D1Database, ids: number[], names: strin
  * Moves every selected item not already there to shelf `libraryId`, in one batch — nothing at all if the shelf is gone
  * by then. Only library_id and updated_at change, so no activity is recorded: a view the items move into serves their
  * existing entries under their old ids, below every follower's cursor, and one they leave withdraws them at the next
- * removal check — as moving each on its edit form would.
+ * removal check — as moving each on its edit form would. With a `location` (a stocktake's "Move here" for a shelf
+ * narrowed to one, §16 #112) the items are also put at that location, and one already on the shelf but elsewhere on it
+ * counts as moved.
  */
-export async function bulkMove(d1: D1Database, ids: number[], libraryId: number, who?: Writer): Promise<BulkResult> {
+export async function bulkMove(d1: D1Database, ids: number[], libraryId: number, who?: Writer, location?: string): Promise<BulkResult> {
   const json = JSON.stringify(ids);
-  const moves = `library_id <> ?2 AND EXISTS (SELECT 1 FROM libraries WHERE id = ?2)`;
+  const there = location === undefined ? 'library_id <> ?2' : '(library_id <> ?2 OR location IS NOT ?3)';
+  const moves = `${there} AND EXISTS (SELECT 1 FROM libraries WHERE id = ?2)`;
+  const set = location === undefined ? 'library_id = ?2' : 'library_id = ?2, location = ?3';
+  const binds = location === undefined ? [json, libraryId] : [json, libraryId, location];
   const results = await d1.batch(asWriter(d1, who, [
-    d1.prepare(`SELECT count(*) AS found, sum(${moves}) AS changed FROM items WHERE ${SELECTED}`).bind(json, libraryId),
-    d1.prepare(`UPDATE items SET library_id = ?2, updated_at = datetime('now') WHERE ${SELECTED} AND ${moves}`).bind(json, libraryId),
+    d1.prepare(`SELECT count(*) AS found, sum(${moves}) AS changed FROM items WHERE ${SELECTED}`).bind(...binds),
+    d1.prepare(`UPDATE items SET ${set}, updated_at = datetime('now') WHERE ${SELECTED} AND ${moves}`).bind(...binds),
   ]));
   return tallied(results[who ? 1 : 0]?.results[0] as Tally | undefined);
 }

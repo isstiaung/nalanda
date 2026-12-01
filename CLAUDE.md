@@ -280,6 +280,9 @@ Long forms in [docs/conventions.md](docs/conventions.md).
   interface follows `site_settings.language` where shipped, a member's `users.locale` first; share
   pages the household's. Never translate item data or names; never render a string as raw HTML or in
   an inline handler. The reads ride in existing batches — a translated page costs no D1 call more.
+- **Stocktake** (ARCH.md §16 #112) keeps nothing on the server: the walk is the device's (`public/stocktake.js`, a
+  barcode and a time, the signed-in account's like held scans — `app.js` empties both together), the report one D1
+  batch for at most 500 codes a request (`stocktake()`), "Move here" the bulk move. Don't add a table for it.
 - `copies = 0` = catalogued, not owned: not lendable, badged "Not owned" everywhere incl. share
   pages. The Holding toggle spans only 0 and 1; the route refuses to zero 2+ copies (§16 #13, #27).
 

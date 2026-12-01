@@ -392,6 +392,12 @@ libraries.get('/libraries/:id', async (c) => {
               {t('shelf.print_cards')}
             </a>
           ) : null}
+          {/* walk along it scanning, and see what is missing (§16 #112) */}
+          {shelfCount > 0 ? (
+            <a href={`/libraries/${id}/stocktake`} class="btn">
+              {t('shelf.stocktake')}
+            </a>
+          ) : null}
           <a href="/add" class="btn">
             {t('shelf.add_items')}
           </a>
