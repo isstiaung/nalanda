@@ -2152,6 +2152,8 @@ html.js .print-button { display: inline-flex; }
   .print-sheet { margin: 0; max-width: none; }
   .card-sheet { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   :is(.cat-card, .plate) { background: #fff; color: #000; box-shadow: none; }
+}
+
 /* ── a shelf's stocktake (ARCH.md §16 #112) ──
    The bar — the field a handheld scanner types into, the running count, and what the last scan was — stays in sight
    while the list grows under it: stuck to the top of the view, below the phone's own bar (40px of control, its
