@@ -19,6 +19,9 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Fixed
 
+- A JSON body that wasn't an object (`null`, a number), or an import row with a cell that wasn't text, ended the
+  CSV import, the Kindle import, "Add all" and the cover backfill in a 500. They now answer 400, or skip the row and
+  count it.
 - The test that keeps migrations additive (ARCH.md §16 #102) listed what a migration may not open with, and let
   through an upsert's `DO UPDATE`, `WITH … DELETE`, `DROP TABLE [name]`, `ALTER TABLE … DROP` without `COLUMN`, a
   full-text `'delete-all'`, a trigger fired by its own migration, and any new file numbered under 0063. It now lists

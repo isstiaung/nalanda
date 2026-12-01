@@ -102,4 +102,30 @@ describe('requests that used to 500', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ inserted: 1, skipped: 3 });
   });
+
+  it('skips import rows whose cells are not all text, as those of a parsed CSV row are', async () => {
+    const me = await admin();
+    const shelf = await createLibrary(env.DB, 'Main');
+
+    const res = await send('/api/import', me.cookie, {
+      json: { libraryId: shelf.id, rows: [{ title: 5 }, { title: 'A', tags: 7 }, { title: 'B', media_type: 'book', isbn13: 1, reads: 2 }, { title: 'Real one' }] },
+    });
+
+    expect(res.status).toBe(200); // was: (v ?? "").trim is not a function
+    expect(await res.json()).toMatchObject({ inserted: 1, skipped: 3 });
+  });
+
+  it('refuses a JSON body that is not an object — null, a number, an array — on every route that reads one', async () => {
+    const me = await admin();
+    for (const path of ['/api/import', '/api/import/kindle', '/api/scans/add']) {
+      for (const body of [null, 7, 'x']) {
+        const res = await send(path, me.cookie, { json: body });
+        expect(res.status, `${path} ${JSON.stringify(body)}`).toBe(400); // was: Cannot read properties of null
+      }
+    }
+    // the cover backfill takes no body at all, and reads one that isn't an object as none
+    const res = await send('/api/backfill-covers', me.cookie, { json: null });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ tried: 0, done: true });
+  });
 });
