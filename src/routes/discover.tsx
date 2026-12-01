@@ -9,6 +9,8 @@ import { nameKey } from '../lib/creators';
 import { olRecentByAuthor } from '../metadata/openlibrary';
 import type { Candidate } from '../metadata/provider';
 import { CandidateCard } from '../views/components';
+import { cspAllowImages } from '../lib/csp';
+import { PREVIEW_IMAGE_SOURCES } from '../metadata/provider';
 import { page } from '../views/layout';
 
 const discover = new Hono<AppEnv>();
@@ -48,6 +50,8 @@ type Looked = { author: string; works: Candidate[] | null; held: Array<number | 
 
 async function discoverPage(c: Context<AppEnv>, authors: Array<{ name: string; books: number }>, looked?: Looked) {
   const works = looked?.works ?? [];
+  // the cards show Open Library's own cover previews: this page's policy names the providers' image hosts (§16 #118)
+  if (works.length) cspAllowImages(c, PREVIEW_IMAGE_SOURCES);
   // the cards' shelves and the shelf each type starts on: read only when there are cards, and the list handed to page()
   // for the sidebar rather than read a second time (§16 #68) — a bare page reads neither
   const [libs, shelfFor] = works.length ? await Promise.all([listLibraries(c.env.DB), shelfForType(c.env.DB)]) : [undefined, {}];

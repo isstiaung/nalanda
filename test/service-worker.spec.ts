@@ -36,7 +36,8 @@ describe('the service worker, as served', () => {
     expect(res.headers.get('content-type')).toMatch(/^text\/javascript/);
     // never cached for long: the browser must see a new worker as soon as it's deployed
     expect(res.headers.get('cache-control')).toMatch(/max-age=0|no-cache/);
-    // nothing restricts where it may run or what it may load
+    // nothing of its own restricts where it may run or what it may load: a worker is governed by its own headers, not
+    // the page's, and its fetches for STATIC must never be refused
     expect(res.headers.get('content-security-policy')).toBeNull();
   });
 
@@ -44,14 +45,18 @@ describe('the service worker, as served', () => {
     expect(appJs).toContain("navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })");
   });
 
-  it('is allowed by the secure headers on app pages: no CSP, no Permissions-Policy taking the camera', async () => {
+  it('is allowed by the secure headers on app pages: the policy names the worker’s origin, and the camera stays this origin’s', async () => {
     const admin = await member('ravi', 'admin');
     const ctx = createExecutionContext();
     const res = await app.fetch(new Request(`${ORIGIN}/add`, { headers: { cookie: admin.cookie } }), env, ctx);
     await waitOnExecutionContext(ctx);
     expect(res.status).toBe(200);
-    expect(res.headers.get('content-security-policy')).toBeNull();
-    expect(res.headers.get('permissions-policy')).toBeNull();
+    // the Content-Security-Policy (§16 #118) lets /sw.js register and the manifest load, and the scanner's page compile ZXing
+    const csp = res.headers.get('content-security-policy') ?? '';
+    expect(csp).toContain("worker-src 'self'");
+    expect(csp).toContain("manifest-src 'self'");
+    expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval'");
+    expect(res.headers.get('permissions-policy')).toContain('camera=(self)'); // the camera is not switched off
     expect(res.headers.get('x-content-type-options')).toBe('nosniff'); // still hardened
   });
 

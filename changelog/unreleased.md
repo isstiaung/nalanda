@@ -11,6 +11,15 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   (`2026-09-14@asha|asha*,ravi,~Guest`). Older versions of Nalanda import such a file but drop the players and credit
   that play to whoever imports it; files from older versions import here exactly as before.
 - `npm run backup` now backs up `play_players` as well.
+- **Pages now carry a Content-Security-Policy** (see Added). Nothing to do on a `workers.dev` address or a plain
+  custom domain. If your library is on a custom domain **proxied by Cloudflare with features that inject code into
+  pages**, switch them off for it, or the browser will refuse what they add (and say so in its console): **Rocket
+  Loader** and **Email Address Obfuscation** (Speed and Scrape Shield settings), and **Web Analytics**' automatic
+  setup (use it without the injected snippet, or not at all). The same goes for any other proxy, extension-like
+  "optimiser" or snippet that adds scripts or styles to the HTML. Pages can also no longer be shown inside a frame
+  on another page of the same address (`X-Frame-Options: DENY`); nothing in Nalanda did.
+- The installed app's service worker updates itself (version 5): two small scripts joined what it keeps for scanning
+  offline. Nothing to do.
 
 ### Changed
 
@@ -60,3 +69,15 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   held scans do, until you start over; the server stores nothing, and nothing leaves the app (ARCH.md §16 #112).
 - A canary test of the privacy rules (`test/privacy-canary.spec.ts`): a sentinel in every private field, then every
   share page, feed, gift list and connection endpoint searched for it, with every switch on.
+- **A Content-Security-Policy on every page** (ARCH.md §16 #118). Each page now tells the browser exactly what it may
+  load and run: this library's own scripts, styles and fonts, its own images, and nothing else — no inline script,
+  style or event handler (the app no longer has any), no `eval`, and nothing sent to another address by script or
+  form. Until now, escaping was the only thing between a name someone typed — or a connected household sent — and a
+  script running in your browser; this is a second barrier behind it. A page asks for more only where it needs it:
+  the barcode scanner's pages may compile its WebAssembly decoder, search results may show the catalogues' own cover
+  previews (Open Library, Google Books, BoardGameGeek, Discogs), and a connected household's pages may show covers
+  from that household's address. Share pages, gift lists, the login page, print pages and the offline page are all
+  covered. Pages also send a `Permissions-Policy`: the camera and the clipboard for this library alone, and
+  microphone, location, payment and the like switched off. Nothing looks or works differently.
+- For contributors: a test (`test/no-inline.spec.ts`) fails, with what to do instead, when a change adds an inline
+  script, style or handler; `test/csp.spec.ts` holds every kind of page to its policy.

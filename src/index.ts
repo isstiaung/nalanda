@@ -7,6 +7,7 @@ import { resolveLocale, translator } from './i18n';
 import federationRoutes from './federation/routes';
 import { hasSessionSecret, SESSION_COOKIE, sessionMatches, verifySessionToken } from './lib/auth';
 import { serveCover } from './lib/covers';
+import { PERMISSIONS_POLICY, policyFor } from './lib/csp';
 import { serveFont } from './lib/fonts';
 import accountRoutes from './routes/account';
 import apiRoutes from './routes/api';
@@ -45,6 +46,7 @@ import quoteRoutes from './routes/quotes';
 import tagRoutes from './routes/tags';
 import wantRoutes from './routes/wants';
 import yearReviewRoutes from './routes/yearreview';
+import { displayFaceSheet } from './views/layout';
 
 const app = new Hono<AppEnv>();
 
@@ -58,11 +60,28 @@ app.use('/covers/*', async (c, next) => {
   }
 });
 
-// nosniff, frame denial, HSTS — no CSP (we use inline onsubmit= confirms).
+// nosniff, frame denial, HSTS, the cross-origin policies.
 // Referrer policy must NOT be no-referrer: browsers apply referrer policy to the
 // Origin header too, sending `Origin: null` on same-origin form posts — which
 // would make our own CSRF check reject every login.
-app.use(secureHeaders({ referrerPolicy: 'strict-origin-when-cross-origin' }));
+// Nothing frames a page of this app, so the answer is DENY — the same thing the policy below says as
+// `frame-ancestors 'none'`, for a browser that reads only the older header.
+app.use(secureHeaders({ referrerPolicy: 'strict-origin-when-cross-origin', xFrameOptions: 'DENY' }));
+
+// The Content-Security-Policy (ARCH.md §16 #118), on every answer, set here and nowhere else: registered before every
+// route, so it runs after each on the way out — a page, an htmx partial, a share page from this isolate's cache, the
+// login redirect, a 404, a 500 from onError. A page gets the strict policy of src/lib/csp.ts — its own files only, no
+// inline script, style or handler, no eval — plus only what its route asked for by name (cspAllowWasm for the
+// scanner's pages, cspAllowImages for a provider's previews or a connected household's covers). Anything that isn't
+// a page — JSON, CSV, a feed, text, a redirect — gets `default-src 'none'`. A cover and a font keep the sandboxing
+// policy they are served with. Permissions-Policy rides along: the camera and the clipboard for this origin alone,
+// what the app never uses switched off.
+app.use(async (c, next) => {
+  await next();
+  const headers = c.res.headers;
+  if (!headers.has('content-security-policy')) headers.set('content-security-policy', policyFor(headers.get('content-type'), c.get('csp')));
+  headers.set('permissions-policy', PERMISSIONS_POLICY);
+});
 
 // CSRF: SameSite=Lax cookies + same-site check on every mutation (ARCH.md §8).
 // Sec-Fetch-Site is the primary signal (sent by all modern browsers, immune to
@@ -96,7 +115,8 @@ app.route('/', authRoutes);
 app.route('/share', shareRoutes);
 app.get('/covers/:key', (c) => serveCover(c.env.COVERS, c.req.param('key')));
 // a random key like a cover's, and public like one (§16 #96): the login page and share pages set their titles in it
-app.get('/fonts/:key', (c) => serveFont(c.env.COVERS, c.req.param('key')));
+// — beside each, at /fonts/<key>.<format>.css, the few rules that name it: a stylesheet, where it was a <style> in the page (§16 #118)
+app.get('/fonts/:key', (c) => displayFaceSheet(c.req.param('key')) ?? serveFont(c.env.COVERS, c.req.param('key')));
 
 // ---- public: connections between instances — signature-authenticated, 404 unless enabled ----
 // (docs/proposals/connections.md). Peers never hold a session, so this sits before the session middleware.

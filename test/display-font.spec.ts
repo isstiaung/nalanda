@@ -1,7 +1,8 @@
 // A household's own display font (ARCH.md §16 #96): uploaded by an admin under Members for a shipped locale, stored
 // in R2 under a random key as it came — the format read from its bytes — served public at /fonts/<key>, and set ahead
-// of Eczar by a <style> in the head of every page in that locale: the app, the login page, share pages. Read in the
-// D1 call each page already made for its language, so it costs none.
+// of Eczar by a stylesheet of its own (/fonts/<key>.<format>.css — a file, not a <style>: §16 #118) linked from the
+// head of every page in that locale: the app, the login page, share pages. Read in the D1 call each page already made
+// for its language, so it costs none.
 import { createExecutionContext, env, waitOnExecutionContext } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { createLibrary, createShare, updateSiteSettings } from '../src/db/queries';
@@ -214,10 +215,16 @@ describe('POST /settings/display-fonts', () => {
   });
 });
 
-/** The face a page's head sets for a key, as the layout writes it. */
-const faceFor = (key: string, format: string) =>
-  `<style>@font-face { font-family: 'Household'; src: url('/fonts/${key}') format('${format}'); font-weight: 100 900; font-display: swap; } ` +
-  `:root { --serif: 'Household', ${SERIF_STACK}; }</style>`;
+/**
+ * The face a page's head sets for a key, as the layout writes it: a link to the font's own stylesheet — a file, where
+ * it was a <style> in the page, so `style-src 'self'` holds everywhere (§16 #118). `format` is CSS's name for it.
+ */
+const EXT: Record<string, string> = { woff2: 'woff2', woff: 'woff', truetype: 'ttf', opentype: 'otf' };
+const faceFor = (key: string, format: string) => `<link rel="stylesheet" href="/fonts/${key}.${EXT[format]}.css"/>`;
+/** The rules that stylesheet holds. */
+const rulesFor = (key: string, format: string) =>
+  `@font-face { font-family: 'Household'; src: url('/fonts/${key}') format('${format}'); font-weight: 100 900; font-display: swap; } ` +
+  `:root { --serif: 'Household', ${SERIF_STACK}; }\n`;
 const keyOf = async (locale: string) => (await fontRows()).find((r) => r.locale === locale)!.key;
 const sharePage = async (token: string) => {
   clearSharePageCache();
@@ -241,13 +248,14 @@ describe('the display font on the pages', () => {
     const hiKey = await keyOf('hi');
     // the household is in English: no page sets a face, the hi font's key is nowhere
     for (const page of [await html(asha, '/'), await html(ravi, '/'), await (await as(null, '/login')).text(), await sharePage(share.token)]) {
-      expect(page).not.toContain("font-family: 'Household'");
       expect(page).not.toContain('/fonts/');
     }
     // asha reads the app in Hindi: her pages set it, after app.css
     await as(asha, '/account/locale', { body: { locale: 'hi' } });
     const mine = await html(asha, '/');
     expect(mine).toContain(faceFor(hiKey, 'woff2'));
+    expect(await (await as(null, `/fonts/${hiKey}.woff2.css`)).text()).toBe(rulesFor(hiKey, 'woff2')); // public, like the font
+    expect(mine).not.toContain('<style');
     expect(mine.indexOf('href="/app.css"')).toBeLessThan(mine.indexOf(faceFor(hiKey, 'woff2')));
     expect(mine.indexOf(faceFor(hiKey, 'woff2'))).toBeLessThan(mine.indexOf('</head>'));
     expect(await html(asha, '/account')).toContain(faceFor(hiKey, 'woff2'));
@@ -261,6 +269,7 @@ describe('the display font on the pages', () => {
     await updateSiteSettings(env.DB, { language: 'ta' });
     const his = await html(ravi, '/');
     expect(his).toContain(faceFor(taKey, 'truetype'));
+    expect(await (await as(null, `/fonts/${taKey}.ttf.css`)).text()).toBe(rulesFor(taKey, 'truetype'));
     expect(his).not.toContain(hiKey);
     expect(await html(asha, '/')).not.toContain(taKey); // her own choice, Hindi, keeps hers
     expect(await (await as(null, '/login')).text()).toContain(faceFor(taKey, 'truetype'));
@@ -287,11 +296,11 @@ describe('the display font on the pages', () => {
       .bind("x'); } body { background: url('//evil.example/x") // a key no upload makes, written by hand
       .run();
     let page = await html(asha, '/');
-    expect(page).not.toContain("font-family: 'Household'");
+    expect(page).not.toContain('/fonts/'); // no stylesheet linked: no face
     expect(page).not.toContain('evil.example');
     await env.DB.prepare("UPDATE display_fonts SET key = ?1, format = 'svg'").bind(crypto.randomUUID()).run();
     page = await html(asha, '/');
-    expect(page).not.toContain("font-family: 'Household'");
+    expect(page).not.toContain('/fonts/'); // no stylesheet linked: no face
   });
 
   it('costs no D1 call: the Overview, Account and a share page make the calls they made without one', async () => {

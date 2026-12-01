@@ -5,5 +5,14 @@
 # nothing here is content-addressed, so a longer life would keep a browser on an old htmx or font after a bump,
 # and sw.js and the manifest must be re-read on every load. (docs/layout.md)
 /*
-  X-Frame-Options: SAMEORIGIN
+  X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
+
+# The one page among them (ARCH.md §16 #118): the offline page carries the policy every page the Worker serves does —
+# src/lib/csp.ts — with what the scanner's pages add, since it scans: 'wasm-unsafe-eval' for ZXing's decoder.
+# test/csp.spec.ts holds these two lines to pagePolicy({ wasm: true }) and PERMISSIONS_POLICY, word for word; change
+# them there, never here alone. No other file gets one: a stylesheet, a script or the service worker is governed by
+# the page that uses it, and a policy on logo.svg would only stop it styling itself.
+/offline.html
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'
+  Permissions-Policy: camera=(self), clipboard-write=(self), accelerometer=(), bluetooth=(), display-capture=(), encrypted-media=(), geolocation=(), gyroscope=(), hid=(), idle-detection=(), magnetometer=(), microphone=(), midi=(), payment=(), publickey-credentials-get=(), screen-wake-lock=(), serial=(), usb=(), xr-spatial-tracking=()

@@ -644,6 +644,8 @@ GET  /export.csv               everything; ?library=:id to scope; ?after=:id for
                                Export button's way
 GET  /covers/:key              cover art from R2 (public, unguessable, immutable cache)
 GET  /fonts/:key               a household's display font from R2 (public, unguessable, immutable cache; §16 #96)
+GET  /fonts/<key>.<format>.css  the few CSS rules that name that font, made from the address alone — no D1, no R2
+                               (public; a stylesheet rather than a <style> in the page, §16 #118)
 
 GET  /settings/users           admin: invite/remove members, make reset links (§16 #97); the household currency
 POST /settings/currency        admin: set the household currency — an ISO 4217 code (§16 #61)
@@ -716,10 +718,12 @@ Every authenticated page route returns a full document normally and a partial wh
 │   ├── federation/                   # connections between instances (§16 #29)
 │   └── lib/                          # auth.ts (pbkdf2, cookie), share.ts (public-field
 │                                     # whitelist), csv.ts, covers.ts, fonts.ts (§16 #96),
+│                                     # csp.ts (the Content-Security-Policy, §16 #118),
 │                                     # reads.ts, reviews.ts,
 │                                     # plays.ts, names.ts, goals.ts (a goal's pace, §16 #49),
 │                                     # record-covers.ts (§16 #67's provenance and SQL)
-├── public/                           # app.css, app.js, scanner.js, import.js, covers.js;
+├── public/                           # app.css, boot.js (before first paint, §16 #118), app.js,
+│                                     # scanner.js, import.js, covers.js;
 │                                     # manifest, icons/, sw.js, offline.html, scan-queue.js,
 │                                     # scan-review.js (the installed app, §16 #48);
 │                                     # vendor/ (htmx, zxing wasm, eczar fonts) is copied
@@ -952,6 +956,7 @@ is a section of this document and "#N" another decision.
 | 110 | 2026-12-02 | [On paper: an item's catalogue card (`/items/:id/card`), a shelf page's cards on a sheet (`/libraries/:id/cards`) and Ex libris bookplates (`/bookplates`) — signed-in pages any member may print; a card is `toCatalogueCard()`'s whitelist, with `location` the one private field and never notes, money, condition, loans or reads; a typed bookplate line is a GET parameter, escaped and stored nowhere; `@media print` strips a page holding a `.print-sheet` to the sheet, black on white](docs/decisions/110-bookplates-and-catalogue-cards.md) |
 | 111 | 2026-12-02 | [A command palette: Ctrl+K, ⌘K, `/` outside a field or a "Jump to…" button opens a native dialog — a combobox over the sidebar's own pages and, in one D1 batch, a few items (the search index), shelves, tags, creators and series (not publishers: no index holds one); a link to Search without script; in the app only](docs/decisions/111-command-palette.md) |
 | 112 | 2026-12-02 | [Stocktake: `/libraries/:id/stocktake` — walk a shelf (or one location on it) scanning every barcode, held on the device like held scans (a barcode and a time, the signed-in account's, emptied with them), then a report from one D1 batch, 500 codes a request: Here, Missing (owned, barcoded, unscanned — with who has it on loan), Elsewhere ("Move here" is the bulk move, which may now carry a location), Not catalogued (handed to the Add page's queue), and Can't be scanned; no table, nothing stored server-side, in the app only; one scan counts for every copy](docs/decisions/112-stocktake.md) |
+| 118 | 2026-12-02 | [A Content-Security-Policy on every page: `default-src 'none'`, scripts, styles, fonts and fetches from this origin's own files only, images from here plus `data:` and `blob:` — no inline script, style or handler, no eval, no nonce (share pages are cached) — set by one middleware in `src/index.ts` from `src/lib/csp.ts`; a route adds only a named need (`cspAllowWasm` for the scanner's ZXing, `cspAllowImages` for a provider's cover previews or a connected household's covers); what was inline moved to files (`public/boot.js`, `/fonts/<key>.<format>.css`, SVG-attribute bars); `test/no-inline.spec.ts` refuses a new one](docs/decisions/118-content-security-policy.md) |
 
 ## 17. Appendix: why SSR + htmx and not Next.js / Vite + React
 
@@ -1014,7 +1019,10 @@ pages have no repeated navigation to skip); keyboard focus survives an htmx swap
   goal, want lists with a purchase link, and a published gift list). Playwright's Chromium
   visits every page in the list, as the admin, as that member and signed out, and runs axe-core's
   WCAG 2.0 / 2.1 / 2.2 A and AA rules, its best-practice rules and the two experimental WCAG ones
-  (label in name, bold-paragraph headings), in both themes at 1280 and 390 wide. On a phone it also
+  (label in name, bold-paragraph headings), in both themes at 1280 and 390 wide. It runs with every
+  page's Content-Security-Policy in force (§16 #118), never bypassed: axe-core is evaluated into the
+  page through the debugger rather than added as a `<script>`, and the one rule the audit adds is an
+  adopted stylesheet — so a page the policy breaks is a page the audit sees broken. On a phone it also
   fails a page that scrolls sideways (reflow, which axe doesn't test). It opens every closed
   `<details>` and looks again (the toolbar's Columns menu on its own); performs the htmx interactions
   from the keyboard and audits what comes back, failing one that drops focus to `<body>`; submits the

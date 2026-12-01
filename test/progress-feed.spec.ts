@@ -318,7 +318,7 @@ describe('the Feed page', () => {
     const order = ['p. 187', 'p. 124', 'p. 36'].map((p) => html.indexOf(p));
     expect(order.every((i) => i > 0)).toBe(true);
     expect(order).toEqual([...order].sort((x, y) => x - y));
-    expect(html).toContain('width:62%'); // the bar shows the latest
+    expect(html).toContain('<svg class="progress-fill" width="62%"'); // the bar shows the latest
   });
 
   it("shows one entry's date once — the card's — and every entry's date when there are several", async () => {

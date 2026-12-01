@@ -141,3 +141,27 @@ export function cleanDescription(raw: string | null | undefined): string | null 
     .trim();
   return text.length >= MIN_DESCRIPTION ? text : null;
 }
+
+/**
+ * Where a candidate's cover preview is loaded from, by the browser, before anything is stored (`coverUrl` above is the
+ * provider's own address; only a saved item's cover is fetched into R2). The pages that show candidates name these —
+ * and only these — in their Content-Security-Policy's img-src (cspAllowImages, ARCH.md §16 #118), so a provider
+ * added here needs its image host added too, or its previews fall back to the media icon:
+ *
+ * - Open Library: covers.openlibrary.org, which answers with a redirect to archive.org and on to one of the
+ *   Internet Archive's numbered storage hosts — a policy checks every hop;
+ * - Google Books: thumbnails at books.google.com (some editions' at books.googleusercontent.com);
+ * - BoardGameGeek: cf.geekdo-images.com;
+ * - Discogs: i.discogs.com, and st.discogs.com for its placeholder. Shown from Discogs to the person searching, as
+ *   its terms allow — never stored (§16 #67).
+ */
+export const PREVIEW_IMAGE_SOURCES: readonly string[] = [
+  'https://covers.openlibrary.org',
+  'https://archive.org',
+  'https://*.archive.org',
+  'https://books.google.com',
+  'https://books.googleusercontent.com',
+  'https://cf.geekdo-images.com',
+  'https://i.discogs.com',
+  'https://st.discogs.com',
+];

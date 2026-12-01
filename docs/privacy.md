@@ -127,11 +127,12 @@ there; a new surface outside the app adds its crawl.
   escaped like any string — on share pages too, where it stands in for the shipped words of those
   same keys and nothing else; never inside an inline handler (the item page's delete confirmation
   moved to `data-confirm` for it).
-- **The household's display font** (ARCH.md §16 #96) changes a share page only by a `<style>` in its
-  head: an `@font-face` from `/fonts/<key>` and `--serif` with it in front — for the **household's**
+- **The household's display font** (ARCH.md §16 #96) changes a share page only by a stylesheet link in its
+  head (`/fonts/<key>.<format>.css`, a file since §16 #118 — public like the font, made from that address alone):
+  an `@font-face` from `/fonts/<key>` and `--serif` with it in front — for the **household's**
   locale, never a member's, so a share page says nothing about what anyone reads the app in. Only the
   font's key, after its UUID check, and its format's fixed name reach the page (`displayFaceOf()`,
-  `displayFaceCss()`); the file's name and size are shown on Members alone.
+  `displayFaceHref()`); the file's name and size are shown on Members alone.
 - **The read-only API** (ARCH.md §16 #88, `/api/v1/…`) is a member's own view, behind their token:
   it returns what that member's pages show — private notes, locations, prices included — to the
   holder of the token and nobody else. It is not a share: no route is public, a cookie never signs

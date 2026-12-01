@@ -1,6 +1,15 @@
 // Small vanilla helpers: add-page tabs, mobile sidebar, a shelf's Filters on a phone, and table column choices — and, first, the installed app's
 // service worker and whose offline scans this device holds.
 
+// ── htmx, under the page's Content-Security-Policy (ARCH.md §16 #118) ──
+// Set before htmx starts (it reads its settings at DOMContentLoaded; a deferred script runs before that). It never
+// evaluates a string as code here — no hx-on, no js: value, no event filter — and adds no <style> of its own for an
+// indicator nothing uses: the policy refuses both, so they are off rather than failing quietly in the console.
+if (window.htmx) {
+  window.htmx.config.allowEval = false;
+  window.htmx.config.includeIndicatorStyles = false;
+}
+
 // ── the day it is here (ARCH.md §16 #69) ──
 // The server's clock is UTC; a `tz` cookie tells it this device's time zone, so a Finish or Played form offers the
 // right date at 2 am in Chennai. Written like the sidebar's `nav` cookie (§16 #62): a year, this origin, same-site.

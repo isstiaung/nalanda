@@ -536,7 +536,7 @@ export const translations = sqliteTable('translations', {
  * The household's own display font (§16 #96), at most one per shipped locale: the face titles and the brand take in
  * that language, ahead of Eczar and Tiro Tamil. Uploaded by an admin under Members; the file is an R2 object under a
  * random UUID (`key`), public at /fonts/<key> like a cover. `name` is the file's name as uploaded, cleaned, shown on
- * Members alone; `bytes` its size. Pages read only `key` and `format`, each checked before it reaches a <style>.
+ * Members alone; `bytes` its size. Pages read only `key` and `format`, each checked before it reaches a page's font stylesheet link.
  */
 export const displayFonts = sqliteTable('display_fonts', {
   locale: text('locale').primaryKey(),

@@ -51,6 +51,7 @@ import { isRecord } from '../lib/condition';
 import { deleteCover, storeCover } from '../lib/covers';
 import { recordCover } from '../metadata';
 import { MEDIA_LABEL } from '../views/components';
+import { cspAllowImages } from '../lib/csp';
 import { page } from '../views/layout';
 import { TheirCover } from './borrowing';
 import { ledgerDate } from '../lib/dates';
@@ -294,6 +295,8 @@ recommendations.get('/recommendations', async (c) => {
   const code = c.req.query('done');
   const done = code && Object.hasOwn(DONE, code) ? DONE[code]! : null;
   const added = code === 'wanted' ? digits(c.req.query('item')) : null;
+  // a recommended item's cover is on the household's instance that sent it: this page's policy names those (§16 #118)
+  cspAllowImages(c, received.map((r) => r.baseUrl));
 
   return page(
     c,

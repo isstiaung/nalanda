@@ -160,9 +160,12 @@ describe('the item table at 1280px', () => {
     const asha = await member('asha', 'admin');
     const page = await html(asha, '/');
     const head = page.slice(0, page.indexOf('</head>'));
-    expect(head).toContain("if(h===null&&window.matchMedia&&matchMedia('(max-width: 1399px)').matches)h='tags';");
+    // public/boot.js: the one script the head loads without `defer`, so it runs before the table is drawn (§16 #118)
+    expect(head).toContain('<script src="/boot.js"></script>');
+    const boot = await (await env.ASSETS.fetch('http://assets/boot.js')).text();
+    expect(boot).toContain("if (h === null && window.matchMedia && matchMedia('(max-width: 1399px)').matches) h = 'tags';");
     // a stored choice, even "show everything" (''), wins over the default
-    expect(head).toContain("h=localStorage.getItem('nalanda:hidden-columns')");
+    expect(boot).toContain("h = localStorage.getItem('nalanda:hidden-columns');");
   });
 });
 

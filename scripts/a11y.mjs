@@ -99,6 +99,13 @@ function record(where, variant, results) {
   }
 }
 
+/**
+ * axe-core into the page. Evaluated through the debugger, not added as a <script>: every page's
+ * Content-Security-Policy refuses an inline script (ARCH.md §16 #118), and the audit runs with the policy in force —
+ * never `bypassCSP` — so a page the policy breaks is a page the audit sees broken.
+ */
+const loadAxe = (page) => page.evaluate(AXE);
+
 let symbolsOnly = 0; // incomplete contrast checks on text that is only symbols: stars, media icons
 
 /** `off`: rules this one run can't judge fairly, each with its reason where it's passed. */
@@ -115,9 +122,10 @@ async function axe(page, where, variant, off = []) {
   // --surface, past the 3:1 a control's graphics need in both themes.)
   const results = await page.evaluate(
     async ({ tags, extra, off }) => {
-      const style = document.createElement('style');
-      style.textContent = 'select { background-image: none !important; }';
-      document.head.append(style);
+      // a constructed stylesheet, adopted — the CSSOM, which the page's policy allows where a <style> element is refused
+      const style = new CSSStyleSheet();
+      style.replaceSync('select { background-image: none !important; }');
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, style];
       try {
         return await window.axe.run(document, {
           runOnly: { type: 'tag', values: tags },
@@ -125,7 +133,7 @@ async function axe(page, where, variant, off = []) {
           resultTypes: ['violations', 'incomplete'],
         });
       } finally {
-        style.remove();
+        document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== style);
       }
     },
     { tags: TAGS, extra: EXPERIMENTAL, off },
@@ -667,7 +675,7 @@ async function open(page, path, expected = 200, base = BASE) {
   if (status !== expected || landed !== wanted) {
     throw new Error(`${path}: expected ${expected} at ${wanted}, got ${status} at ${landed}`);
   }
-  await page.addScriptTag({ content: AXE });
+  await loadAxe(page);
 }
 
 async function withVariant(context, variant, fn) {
@@ -1147,7 +1155,7 @@ async function interactions(context, ids, variant) {
       await page.locator('form.bulk-bar').getByRole('button', { name: 'Apply' }).click();
       await page.waitForLoadState('load');
       await page.locator('output.notice, .notice').first().waitFor({ timeout: 10_000 });
-      await page.addScriptTag({ content: AXE });
+      await loadAxe(page);
       await axe(page, 'Shelf → bulk tag added, its notice', variant.name);
       const picks2 = page.locator('input.bulk-pick');
       await picks2.nth(0).check();
@@ -1156,7 +1164,7 @@ async function interactions(context, ids, variant) {
       await page.locator('form.bulk-bar').getByRole('button', { name: 'Apply' }).click();
       await page.waitForLoadState('load');
       await page.getByRole('link', { name: 'Cancel' }).waitFor({ timeout: 10_000 });
-      await page.addScriptTag({ content: AXE });
+      await loadAxe(page);
       await axe(page, 'Bulk delete → its confirmation', variant.name);
       if (variant.scheme === 'light') await keyboard(page, 'Bulk delete → its confirmation', variant.name);
     });
@@ -1449,7 +1457,7 @@ async function interactions(context, ids, variant) {
     const submitted = async (name, fn) => {
       await fn();
       await page.waitForLoadState('load');
-      await page.addScriptTag({ content: AXE });
+      await loadAxe(page);
       await axe(page, name, variant.name);
     };
     await step('Edit → refused', async () => {
@@ -1516,7 +1524,7 @@ async function interactions(context, ids, variant) {
 async function pairing(admin, variant) {
   const reload = async (page, name) => {
     await page.waitForLoadState('load');
-    await page.addScriptTag({ content: AXE });
+    await loadAxe(page);
     await axe(page, name, variant.name);
   };
   const path = (url) => `${new URL(url).pathname}${new URL(url).search}`;
@@ -1554,7 +1562,7 @@ async function pairing(admin, variant) {
         await device.getByRole('button', { name: 'Sign in with your phone' }).click();
         await device.locator('.pair-waiting output').waitFor({ timeout: 10_000 });
         await device.waitForLoadState('load');
-        await device.addScriptTag({ content: AXE });
+        await loadAxe(device);
         return {
           approve: path((await device.locator('img[data-qr]').getAttribute('data-qr')) ?? ''),
           digits: ((await device.locator('.pair-digits').textContent()) ?? '').trim(),
@@ -1660,7 +1668,7 @@ async function refreshInPlace(variants) {
     await page.getByRole('button', { name: 'Create account' }).click();
     await page.locator('.recovery-digits').waitFor({ timeout: 10_000 });
     await page.waitForLoadState('load');
-    await page.addScriptTag({ content: AXE });
+    await loadAxe(page);
     await axe(page, 'Setup → the admin’s recovery code', variants[0].name);
     await keyboard(page, 'Setup → the admin’s recovery code', variants[0].name);
   });
@@ -1803,7 +1811,7 @@ async function main() {
       await page.locator('form').evaluate((f) => f.noValidate = true);
       await page.getByRole('button', { name: 'Create account' }).click();
       await page.waitForLoadState('load');
-      await page.addScriptTag({ content: AXE });
+      await loadAxe(page);
       await axe(page, 'Setup → refused', variant.name);
     });
   }
@@ -1842,7 +1850,7 @@ async function main() {
       await page.locator('form').evaluate((f) => (f.noValidate = true));
       await page.getByRole('button', { name: 'Set password and sign in' }).click();
       await page.waitForLoadState('load');
-      await page.addScriptTag({ content: AXE });
+      await loadAxe(page);
       await axe(page, 'Join → refused', variant.name);
     });
   }
@@ -1887,7 +1895,7 @@ async function main() {
         await page.getByLabel('Password').fill('wrong-password');
         await page.getByRole('button', { name: 'Log in' }).click();
         await page.waitForLoadState('load');
-        await page.addScriptTag({ content: AXE });
+        await loadAxe(page);
         await axe(page, 'Log in → wrong password', variant.name);
       }
       // an admin's way back in (§16 #100): refused here for passwords that differ, which is checked before login's
@@ -1903,7 +1911,7 @@ async function main() {
         await page.getByRole('button', { name: 'Set password and sign in' }).click();
         await page.locator('.error').waitFor({ timeout: 10_000 });
         await page.waitForLoadState('load');
-        await page.addScriptTag({ content: AXE });
+        await loadAxe(page);
         await axe(page, 'Recover → refused, passwords differ', variant.name);
       }
       // the page the installed app shows when it can't reach the server

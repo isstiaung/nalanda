@@ -39,7 +39,7 @@ tags.get('/tags', async (c) => {
 
 /** Admin-only: the public links for a tag — everything carrying it, on any shelf — to publish, rotate or remove. */
 const TagLinks: FC<{ tag: string; links: Share[]; origin: string }> = ({ tag, links, origin }) => (
-  <section style="margin-top:2rem">
+  <section class="section-break">
     <p class="eyebrow">Public links</p>
     {links.map((v) => (
       <div class="share-row">

@@ -1,6 +1,13 @@
 // libib CSV import: parse the file HERE in the browser (RFC 4180, handles quoted
 // newlines), then POST small JSON batches — the Worker never parses CSV (10 ms CPU cap).
 
+// Neither form here is ever submitted: the buttons below do the work, a batch at a time. Enter in a field would
+// otherwise post the page to itself — refused here, by the script that owns the forms, where each used to carry an
+// inline onsubmit (no page has an inline handler: the Content-Security-Policy, ARCH.md §16 #118).
+for (const id of ['import-form', 'kindle-form']) {
+  document.getElementById(id)?.addEventListener('submit', (e) => e.preventDefault());
+}
+
 // Cover backfill: same client-drives-the-loop pattern; each request handles a small
 // batch so the Worker stays inside its subrequest budget.
 (() => {

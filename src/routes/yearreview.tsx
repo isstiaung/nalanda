@@ -20,7 +20,7 @@ import {
   type YearReview,
   type YearStats,
 } from '../lib/yearreview';
-import { stars } from '../views/components';
+import { ProgressFill, stars } from '../views/components';
 import { page, todayOf } from '../views/layout';
 
 const yearReview = new Hono<AppEnv>();
@@ -41,7 +41,7 @@ const MonthChart: FC<{ col: Column; year: number }> = ({ col, year }) => {
           <div class="yr-month">
             <span class="yr-n">{m.books ? m.books : ''}</span>
             <span class="yr-bar">
-              <span class="yr-fill" style={`height:${barPercent(m.books, max)}%`} />
+              <ProgressFill percent={barPercent(m.books, max)} rising />
             </span>
             <span class="yr-m">{MONTHS[i]}</span>
           </div>
