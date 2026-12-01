@@ -880,7 +880,7 @@ html.js .toolbar-filters:not(.open) { display: none; }
 /* Columns and the view toggle: pushed to the row's end, and onto the next line together when the row wraps */
 .toolbar-end { margin-left: auto; display: inline-flex; align-items: center; gap: 0.5rem; }
 
-.view-toggle { display: inline-flex; height: var(--control-h); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); overflow: hidden; }
+.view-toggle { display: inline-flex; max-width: 100%; height: var(--control-h); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); overflow: hidden; }
 .view-toggle a { display: inline-flex; align-items: center; line-height: normal; padding: 0 0.7rem; font-family: var(--mono); font-size: var(--control-text); text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-2); background: var(--surface); text-decoration: none; }
 /* the toggles clip to their rounded frame, so their focus ring is drawn inside */
 .view-toggle a:focus-visible, .tab-bar .tab:focus-visible { outline-offset: -3px; }
@@ -1946,7 +1946,8 @@ a.want-note { text-decoration: underline; text-underline-offset: 2px; }
   .toolbar-filters { grid-template-columns: minmax(0, 1fr); gap: 1rem; padding: 0.85rem 0.85rem 0.9rem; }
   .filter-fields { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.75rem; }
   .filter-actions button[type='submit'] { flex: 1 1 auto; }
-  .toolbar-end { flex: 1 1 100%; margin-left: 0; }
+  /* Columns and the view toggle share a row while they fit; three views in a longer language take a row of their own */
+  .toolbar-end { flex: 1 1 100%; margin-left: 0; flex-wrap: wrap; }
   .toolbar-end .view-toggle { margin-left: auto; }
   /* a saved view's name and Save view: their own row, the field taking what's left of it */
   .views .inline-form { flex: 1 1 100%; min-width: 0; margin-left: 0; }
