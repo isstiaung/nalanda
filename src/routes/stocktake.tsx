@@ -12,6 +12,7 @@ import {
   stocktake,
   STOCKTAKE_CODES,
   STOCKTAKE_SCANS,
+  STOCKTAKE_SEEN,
   stocktakeLocations,
   type StocktakeItem,
   type StocktakeMatch,
@@ -456,8 +457,10 @@ stocktakeRoutes.post('/libraries/:id/stocktake/report', async (c) => {
     probes.push(probe);
   }
   const seenRaw = body.seen === undefined ? [] : Array.isArray(body.seen) ? body.seen : null;
-  if (!seenRaw || seenRaw.length > STOCKTAKE_SCANS || seenRaw.some((v) => !Number.isSafeInteger(v) || (v as number) < 1)) {
-    return c.text(`seen takes at most ${STOCKTAKE_SCANS} item ids.`, 400);
+  // STOCKTAKE_SEEN is everything the earlier parts of a full walk can have named, so the browser's list always fits
+  // (stocktake.js names each item once; the query below does too, for a list that doesn't)
+  if (!seenRaw || seenRaw.length > STOCKTAKE_SEEN || seenRaw.some((v) => !Number.isSafeInteger(v) || (v as number) < 1)) {
+    return c.text(`seen takes at most ${STOCKTAKE_SEEN} item ids.`, 400);
   }
   // text, and well-formed text: JSON can spell half a surrogate pair, which the report's links (encodeURIComponent) refuse
   if (body.location !== undefined && body.location !== null && (typeof body.location !== 'string' || /\p{Surrogate}/u.test(body.location))) {

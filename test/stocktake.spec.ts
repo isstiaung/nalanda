@@ -4,7 +4,18 @@
 // that "Move here" is the bulk move, with its rules. The browser's loop is test/stocktake-browser.spec.ts.
 import { createExecutionContext, env, waitOnExecutionContext } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { createItem, createLibrary, createUser, isbn10OfEan, STOCKTAKE_BY_EYE, STOCKTAKE_CODES, STOCKTAKE_ROWS, STOCKTAKE_SCANS } from '../src/db/queries';
+import {
+  createItem,
+  createLibrary,
+  createUser,
+  isbn10OfEan,
+  STOCKTAKE_BY_EYE,
+  STOCKTAKE_CODES,
+  STOCKTAKE_MATCHES,
+  STOCKTAKE_ROWS,
+  STOCKTAKE_SCANS,
+  STOCKTAKE_SEEN,
+} from '../src/db/queries';
 import type { Bindings } from '../src/env';
 import { budgeted } from '../src/federation/budget';
 import app from '../src/index';
@@ -251,6 +262,27 @@ describe('POST /libraries/:id/stocktake/report', () => {
     expect(again.headers.get('location')).toBe(`/libraries/${fiction.id}?bulk=move&n=0&same=1&to=${fiction.id}`);
   });
 
+  it('meets an identifier however it was typed or pasted: hyphens, dots, spaces, a tab, a non-breaking space, a small x', async () => {
+    const ravi = await member('ravi');
+    const shelf = await createLibrary(env.DB, 'Fiction');
+    // everything classifyBarcode() sets aside when the number is scanned, the catalog's copy of it may hold
+    await item(shelf.id, 'Hyphens', { isbn13: '978-0-306-40615-7' });
+    await item(shelf.id, 'Dots', { isbn13: '978.0.441.01359.3' });
+    await item(shelf.id, 'A tab after', { isbn13: '9780441172719\t' });
+    await item(shelf.id, 'A non-breaking space', { isbn13: '9780000 000002' });
+    await item(shelf.id, 'A line break', { isbn10Upc: '0 7464-35913\n2 6', mediaType: 'vinyl' });
+    await item(shelf.id, 'A small x, hyphens', { isbn10Upc: '0-8044-2957-x' });
+    await item(shelf.id, 'Not a number at all', { isbn13: 'n/a' });
+    const page = await (
+      await report(ravi, shelf.id, { codes: ['9780306406157', '9780441013593', '9780441172719', '9780000000002', '074643591326', '9780804429573'] })
+    ).text();
+    expect(group(page, 'here')!.rows.map((r) => r.replace(/^\S+ /, '').replace(/ \d+$/, '')).sort()).toEqual(
+      ['A line break', 'A non-breaking space', 'A small x, hyphens', 'A tab after', 'Dots', 'Hyphens'].sort(),
+    );
+    expect(group(page, 'unknown')!.count).toBe('0');
+    expect(group(page, 'missing')!.rows.map((r) => r.replace(/^\S+ /, ''))).toEqual(['Not a number at all']);
+  });
+
   it('is told by the last part what earlier parts found, and calls none of it missing', async () => {
     const ravi = await member('ravi');
     const shelf = await createLibrary(env.DB, 'Fiction');
@@ -318,7 +350,15 @@ describe('POST /libraries/:id/stocktake/report', () => {
     expect((await report(ravi, shelf.id, { codes: [] }, { raw: 'null' })).status).toBe(400);
     expect((await report(ravi, shelf.id, { codes: [], seen: 'x' })).status).toBe(400);
     expect((await report(ravi, shelf.id, { codes: [], seen: [1.5] })).status).toBe(400);
-    expect((await report(ravi, shelf.id, { codes: [], seen: Array.from({ length: STOCKTAKE_SCANS + 1 }, (_, i) => i + 1) })).status).toBe(400);
+    // `seen` takes what the earlier parts of a full walk can name — each of them as many items as one answer lists —
+    // so the browser's own list always fits, even when one barcode names several entries; past that it is hand-made
+    expect(STOCKTAKE_SEEN).toBe((STOCKTAKE_SCANS / STOCKTAKE_CODES - 1) * STOCKTAKE_MATCHES);
+    expect(STOCKTAKE_SEEN).toBeGreaterThan(STOCKTAKE_SCANS);
+    expect((await report(ravi, shelf.id, { codes: [], seen: Array.from({ length: STOCKTAKE_SCANS + 1 }, (_, i) => i + 1) })).status).toBe(200);
+    expect((await report(ravi, shelf.id, { codes: [], seen: Array.from({ length: STOCKTAKE_SEEN }, (_, i) => i + 1) })).status).toBe(200);
+    const tooMany = await report(ravi, shelf.id, { codes: [], seen: Array.from({ length: STOCKTAKE_SEEN + 1 }, (_, i) => i + 1) });
+    expect(tooMany.status).toBe(400);
+    expect(await tooMany.text()).toBe(`seen takes at most ${STOCKTAKE_SEEN} item ids.`);
     expect((await report(ravi, shelf.id, { codes: [], location: 7 })).status).toBe(400);
     // half a surrogate pair, which JSON can spell: refused, not a 500 from the links the report would build of it
     expect((await report(ravi, shelf.id, { codes: [] }, { raw: `{"codes":[],"last":true,"scanOwner":${JSON.stringify(await scanQueueOwner(env.SESSION_SECRET, ravi))},"location":"Box \\ud83d"}` })).status).toBe(400);
