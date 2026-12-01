@@ -84,7 +84,10 @@ function trashPayloadSql(): string {
     'reviews', ${jsonRows("'userId', user_id, 'rating', rating, 'review', review, 'reviewedAt', reviewed_at, 'ratedAt', rated_at", 'reviews WHERE item_id = i.id')},
     'loans', ${jsonRows("'borrower', borrower, 'loanedOn', loaned_on, 'dueOn', due_on, 'returnedOn', returned_on, 'contact', contact, 'note', note, 'edition', edition", 'loans WHERE item_id = i.id')},
     'borrows', ${jsonRows("'borrower', lender, 'loanedOn', borrowed_on, 'dueOn', due_on, 'returnedOn', returned_on, 'contact', contact, 'note', note", 'borrows WHERE item_id = i.id')},
-    'plays', ${jsonRows("'playedOn', played_on, 'loggedBy', logged_by", 'plays WHERE item_id = i.id')},
+    'plays', json((SELECT coalesce(json_group_array(json_object('playedOn', pl.played_on, 'loggedBy', pl.logged_by,
+        'players', json((SELECT coalesce(json_group_array(json_object('userId', pp.user_id, 'name', pp.name, 'won', pp.won)), '[]')
+                         FROM (SELECT * FROM play_players WHERE play_id = pl.id ORDER BY id) pp)))), '[]')
+      FROM (SELECT * FROM plays WHERE item_id = i.id ORDER BY id) pl)),
     'wants', ${jsonRows("'userId', user_id, 'at', created_at", 'wants WHERE item_id = i.id', 'created_at, user_id')},
     'links', ${jsonRows("'label', label, 'url', url", 'purchase_links WHERE item_id = i.id')},
     'editions', ${jsonRows("'format', format, 'isbn', isbn, 'publisher', publisher, 'year', year", 'editions WHERE item_id = i.id')},
@@ -188,7 +191,7 @@ export type TrashPayload = {
   reviews: Array<{ userId: number | null; rating: number | null; review: string | null; reviewedAt: string | null; ratedAt: string | null }>;
   loans: LoanDraft[];
   borrows?: LoanDraft[]; // borrowed from someone (§16 #82), as the loans are
-  plays: Array<{ playedOn: string; loggedBy: number | null }>;
+  plays: Array<{ playedOn: string; loggedBy: number | null; players?: Array<{ userId: number | null; name: string | null; won: number | boolean }> }>; // players since §16 #108
   wants: Array<{ userId: number; at: string | null }>;
   links: LinkDraft[];
   progress: ProgressDraft[];
@@ -249,7 +252,12 @@ export async function restoreFromTrash(d1: D1Database, trashId: number, members:
     reviews: (p.reviews ?? []).map((r) => ({ rating: r.rating, review: r.review, reviewedAt: r.reviewedAt, ratedAt: r.ratedAt, userId: who(r.userId) })),
     loans: p.loans ?? [],
     borrows: p.borrows ?? [],
-    plays: (p.plays ?? []).map((pl) => ({ playedOn: pl.playedOn, loggedBy: who(pl.loggedBy) })),
+    plays: (p.plays ?? []).map((pl) => ({
+      playedOn: pl.playedOn,
+      loggedBy: who(pl.loggedBy),
+      // a member removed since stays at the table, unnamed (§16 #108)
+      players: (pl.players ?? []).map((x) => ({ userId: who(x.userId), name: x.userId === null ? x.name : null, won: !!x.won })),
+    })),
     wants: (p.wants ?? []).filter((w) => who(w.userId) !== null),
     links: p.links ?? [],
     editions: p.editions ?? [],

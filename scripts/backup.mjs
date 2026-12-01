@@ -45,6 +45,7 @@ export const TABLES = [
   'reading_progress', // after items, users and reads, which it references
   'reviews', // after items and users, which it references
   'plays', // after items and users, which it references (§16 #54)
+  'play_players', // after plays and users, which it references (§16 #108)
   'reading_goals', // after users, which it references; before member_activity, which references it (§16 #49)
   'wants', // after items and users, which it references (§16 #53)
   'purchase_links', // after items

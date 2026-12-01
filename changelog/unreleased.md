@@ -3,6 +3,15 @@
 <!-- Each pull request adds its entries here (### Added, ### Changed, ### Fixed, and ### Upgrading
 for what a host must do; link runbooks as ../runbooks/…); a release commit renames this file to vX.Y.Z.md and starts a fresh one (ARCH.md §16 #42). -->
 
+### Upgrading
+
+- **Migration 0063** adds one table, `play_players` (and two indexes); it changes no existing data, so no backup is
+  needed for it beyond your usual one. `npm run deploy` (or a fork's Sync fork) applies it.
+- An export made after this release writes a play's players into the `plays` column
+  (`2026-09-14@asha|asha*,ravi,~Guest`). Older versions of Nalanda import such a file but drop the players and credit
+  that play to whoever imports it; files from older versions import here exactly as before.
+- `npm run backup` now backs up `play_players` as well.
+
 ### Changed
 
 - Inside the code only: `src/db/queries.ts` (6,014 lines) is now eighteen modules in `src/db/queries/`, one per
@@ -16,6 +25,12 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Added
 
+- **Who played, and who won.** A board game's play can name its players — members of the household, and guests typed
+  by hand — and tick whoever won (several, for a tie or a co-op win). It is optional: **Played** is still one tap, with
+  "Who played?" folded beside it, and each play has a **Players** link to fill in or fix later, which anyone in the
+  household may use. A game's page shows each person's plays and wins. Players and winners are private: share pages
+  still say only how many times a game was played, and nothing goes to connections. They round-trip through the
+  export's `plays` column, and a deleted game's come back with it from the Trash (ARCH.md §16 #108).
 - **What should we spin tonight?** (`/spin`) — the game picker's twin for records. Say what you're in the mood for —
   a format (LP, 7", CD…), a tag, a decade, something not played in a while or never played — and see the records
   that fit, in random order, or let it pick one ("Not this one" draws another). Only records in the collection with

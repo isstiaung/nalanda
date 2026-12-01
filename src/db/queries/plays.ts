@@ -2,7 +2,7 @@
 import { count, desc, sql } from 'drizzle-orm';
 import { FEWEST_PLAYERS, WEIGHT_BANDS, type GameFilters } from '../../lib/games';
 import type { SpinFilters } from '../../lib/spin';
-import { MAX_PLAYS_PER_ITEM, RECENT_PLAYS, type CellPlay, type PersonPlay } from '../../lib/plays';
+import { MAX_PLAYS_PER_ITEM, normalizePlayers, RECENT_PLAYS, type CellPlay, type CellPlayer, type PersonPlay, type PlayerDraft } from '../../lib/plays';
 import * as s from '../schema';
 import type { Item, MediaType } from '../schema';
 import { type Actor, actorBinds, allowed, db, PLAYABLE_SQL } from './core';
@@ -285,24 +285,70 @@ export async function holdingsByType(d1: D1Database): Promise<Holding[]> {
 // summarizes plays and no trigger watches them, so a play is its own one-statement write — no refresh rides with it,
 // and it never reaches connections. `logged_by` decides who may remove a play: whoever logged it, or an admin.
 
-export type PlayEntry = { id: number; playedOn: string; loggedBy: number | null };
+/** A player of a play as a page shows it (§16 #108): a member by id, a guest by name, or — neither — a member removed since. */
+export type PlayerLine = { userId: number | null; name: string | null; won: boolean };
+
+export type PlayEntry = { id: number; playedOn: string; loggedBy: number | null; players: PlayerLine[] };
+
+/** One person's plays and wins of a game: a member by id, a guest by name, or every member removed since together. */
+export type PlayerTally = { userId: number | null; name: string | null; plays: number; wins: number };
+
+/** At most this many people in a game's tally — the household, and its regular guests. */
+export const PLAYER_TALLY_LIMIT = 30;
+
+const PLAYERS_OF_LISTED = `
+  SELECT pp.play_id AS playId, pp.user_id AS userId, pp.name AS name, pp.won AS won FROM play_players pp
+  WHERE pp.play_id IN (SELECT id FROM plays WHERE item_id = ?1 ORDER BY played_on DESC, id DESC LIMIT ?2 OFFSET ?3)
+  ORDER BY pp.id`;
 
 /**
  * An item's plays, newest first — `limit` of them from `offset` — and how many it has in all, in one D1 call: the count
  * rides on every row, so no plays at all is simply no rows and a count of 0. The item page asks for the first few; its
- * plays page for a page at a time.
+ * plays page for a page at a time. Each play's players (§16 #108) and, with `tally`, each person's plays and wins of
+ * the game ride in the same batch — still one call.
  */
-export async function playLog(d1: D1Database, itemId: number, limit = RECENT_PLAYS, offset = 0): Promise<{ count: number; plays: PlayEntry[] }> {
-  const { results } = await d1
-    .prepare(
-      `SELECT id, played_on AS playedOn, logged_by AS loggedBy, (SELECT count(*) FROM plays WHERE item_id = ?1) AS total
-       FROM plays WHERE item_id = ?1 ORDER BY played_on DESC, id DESC LIMIT ?2 OFFSET ?3`,
-    )
-    .bind(itemId, limit, offset)
-    .all<PlayEntry & { total: number }>();
+export async function playLog(
+  d1: D1Database,
+  itemId: number,
+  limit = RECENT_PLAYS,
+  offset = 0,
+  tally = false,
+): Promise<{ count: number; plays: PlayEntry[]; tally: PlayerTally[] }> {
+  const [listed, players, people] = await d1.batch<Record<string, unknown>>([
+    d1
+      .prepare(
+        `SELECT id, played_on AS playedOn, logged_by AS loggedBy, (SELECT count(*) FROM plays WHERE item_id = ?1) AS total
+         FROM plays WHERE item_id = ?1 ORDER BY played_on DESC, id DESC LIMIT ?2 OFFSET ?3`,
+      )
+      .bind(itemId, limit, offset),
+    d1.prepare(PLAYERS_OF_LISTED).bind(itemId, limit, offset),
+    ...(tally
+      ? [
+          d1
+            .prepare(
+              `SELECT pp.user_id AS userId, CASE WHEN pp.user_id IS NULL THEN min(pp.name) END AS name, count(*) AS plays, sum(pp.won) AS wins
+               FROM play_players pp JOIN plays p ON p.id = pp.play_id
+               WHERE p.item_id = ?1
+               GROUP BY pp.user_id, CASE WHEN pp.user_id IS NULL THEN lower(pp.name) END
+               ORDER BY plays DESC, wins DESC, pp.user_id IS NULL, pp.user_id, name
+               LIMIT ${PLAYER_TALLY_LIMIT}`,
+            )
+            .bind(itemId),
+        ]
+      : []),
+  ]);
+  const results = (listed?.results ?? []) as Array<{ id: number; playedOn: string; loggedBy: number | null; total: number }>;
+  const byPlay = new Map<number, PlayerLine[]>();
+  for (const r of (players?.results ?? []) as Array<{ playId: number; userId: number | null; name: string | null; won: number }>) {
+    byPlay.set(r.playId, [...(byPlay.get(r.playId) ?? []), { userId: r.userId, name: r.name, won: !!r.won }]);
+  }
   // an offset past the end has no rows to carry the count: ask once more, rather than call a page of nothing "0 plays"
   const count = results[0]?.total ?? (offset > 0 ? await playCount(d1, itemId) : 0);
-  return { count, plays: results.map(({ id, playedOn, loggedBy }) => ({ id, playedOn, loggedBy })) };
+  return {
+    count,
+    plays: results.map(({ id, playedOn, loggedBy }) => ({ id, playedOn, loggedBy, players: byPlay.get(id) ?? [] })),
+    tally: (people?.results ?? []) as PlayerTally[],
+  };
 }
 
 /** How many times the household has played an item — all a share page may say of its plays (§9). */
@@ -385,25 +431,80 @@ export async function nowReadingAndPlaying(
  * Logs a play of a board game or a record on `playedOn`, by `loggedBy`. The statement checks for itself that the item
  * takes plays and has room for one more, so a hand-made request for a book logs nothing. True when a play was logged.
  */
-export async function logPlay(d1: D1Database, itemId: number, playedOn: string, loggedBy: number): Promise<boolean> {
-  const res = await d1
+export async function logPlay(d1: D1Database, itemId: number, playedOn: string, loggedBy: number, players: PlayerDraft[] = []): Promise<boolean> {
+  const play = d1
     .prepare(
       `INSERT INTO plays (item_id, played_on, logged_by)
        SELECT ?1, ?2, ?3
        WHERE EXISTS (SELECT 1 FROM items WHERE id = ?1 AND media_type IN (${PLAYABLE_SQL}))
          AND (SELECT count(*) FROM plays WHERE item_id = ?1) < ${MAX_PLAYS_PER_ITEM}`,
     )
-    .bind(itemId, playedOn, loggedBy)
-    .run();
-  return (res.meta.changes ?? 0) > 0;
+    .bind(itemId, playedOn, loggedBy);
+  const seats = normalizePlayers(players);
+  if (!seats.length) return ((await play.run()).meta.changes ?? 0) > 0;
+  // The play and who played it are one batch (§16 #39). The players go onto the play just made — the item's newest id,
+  // plays' ids only ever growing — and only if one was made: `changes()` is the INSERT before it, so a play refused
+  // (a book, an item already full) leaves no players on the play that was newest until then.
+  const [res] = await d1.batch([play, playersInsert(d1, '(SELECT max(id) FROM plays WHERE item_id = ?2)', itemId, seats, 'AND changes() > 0')]);
+  return (res?.meta?.changes ?? 0) > 0;
 }
 
-/** One play of an item, or null — what a route checks the actor against before it says why a removal was refused. */
-export async function getPlay(d1: D1Database, itemId: number, playId: number): Promise<PlayEntry | null> {
+/**
+ * The INSERT of a play's players: `play` is SQL for the play's id (?1 is the players' JSON, ?2 the item, ?3 for the
+ * caller). It checks for itself that the play is this item's and the item a board game — a record's play has no
+ * players, whatever a hand-made request says — and that each member still exists.
+ */
+function playersInsert(d1: D1Database, play: string, itemId: number, players: PlayerDraft[], and = '', ...more: unknown[]): D1PreparedStatement {
+  const json = JSON.stringify(players.map((p) => ({ u: p.userId, n: p.userId === null ? p.name : null, w: p.won ? 1 : 0 })));
   return d1
-    .prepare('SELECT id, played_on AS playedOn, logged_by AS loggedBy FROM plays WHERE id = ?1 AND item_id = ?2')
-    .bind(playId, itemId)
-    .first<PlayEntry>();
+    .prepare(
+      `INSERT INTO play_players (play_id, user_id, name, won)
+       SELECT ${play}, json_extract(j.value, '$.u'), json_extract(j.value, '$.n'), json_extract(j.value, '$.w')
+       FROM json_each(?1) j
+       WHERE EXISTS (SELECT 1 FROM plays p JOIN items i ON i.id = p.item_id WHERE p.id = ${play} AND p.item_id = ?2 AND i.media_type = 'boardgame')
+         AND (json_extract(j.value, '$.u') IS NULL OR EXISTS (SELECT 1 FROM users u WHERE u.id = json_extract(j.value, '$.u')))
+         ${and}
+       ORDER BY j.key`,
+    )
+    .bind(json, itemId, ...more);
+}
+
+/**
+ * Replaces a play's players (§16 #108) — the old rows out, the new ones in, one batch. Anyone in the household may:
+ * the play log is the household's. Nothing is written for a play that isn't this item's, or an item that isn't a board
+ * game. An unnamed player (a member removed since) the caller passes back is kept; one it leaves out is let go.
+ */
+export async function setPlayPlayers(d1: D1Database, itemId: number, playId: number, players: PlayerDraft[]): Promise<void> {
+  await d1.batch([
+    d1
+      .prepare(
+        `DELETE FROM play_players WHERE play_id = ?1
+           AND EXISTS (SELECT 1 FROM plays p JOIN items i ON i.id = p.item_id WHERE p.id = ?1 AND p.item_id = ?2 AND i.media_type = 'boardgame')`,
+      )
+      .bind(playId, itemId),
+    playersInsert(d1, '?3', itemId, normalizePlayers(players), '', playId),
+  ]);
+}
+
+/** One play of an item with its players, or null — what a route checks the actor against, and what the players form opens on. */
+export async function getPlay(d1: D1Database, itemId: number, playId: number): Promise<PlayEntry | null> {
+  const [play, players] = await d1.batch<Record<string, unknown>>([
+    d1.prepare('SELECT id, played_on AS playedOn, logged_by AS loggedBy FROM plays WHERE id = ?1 AND item_id = ?2').bind(playId, itemId),
+    d1
+      .prepare(
+        `SELECT pp.user_id AS userId, pp.name AS name, pp.won AS won FROM play_players pp JOIN plays p ON p.id = pp.play_id
+         WHERE pp.play_id = ?1 AND p.item_id = ?2 ORDER BY pp.id`,
+      )
+      .bind(playId, itemId),
+  ]);
+  const row = play?.results?.[0] as { id: number; playedOn: string; loggedBy: number | null } | undefined;
+  if (!row) return null;
+  return {
+    id: row.id,
+    playedOn: row.playedOn,
+    loggedBy: row.loggedBy,
+    players: ((players?.results ?? []) as Array<{ userId: number | null; name: string | null; won: number }>).map((x) => ({ userId: x.userId, name: x.name, won: !!x.won })),
+  };
 }
 
 /** Removes a play — one the actor logged, or any for an admin. A play whose logger was removed since is an admin's to remove. */
@@ -415,10 +516,28 @@ export async function deletePlay(d1: D1Database, itemId: number, playId: number,
   return (res.meta.changes ?? 0) > 0;
 }
 
-/** Plays for every item whose id lies in [fromId, toId], oldest first, with who logged each by username — as readsForIdRange. */
+/** A row of playsRangeSql as the export's cell takes it: its players (§16 #108) only when it has some. */
+export type PlayRangeRow = { itemId: number; playedOn: string; by: string | null; players: string | null };
+export function cellPlay(r: PlayRangeRow): CellPlay {
+  const play: CellPlay = { playedOn: r.playedOn, by: r.by };
+  if (r.players && r.players !== '[]') {
+    play.players = (JSON.parse(r.players) as Array<{ by: string | null; guest: string | null; won: number }>).map(
+      (x): CellPlayer => ({ ...(x.by !== null ? { by: x.by } : x.guest !== null ? { guest: x.guest } : {}), won: !!x.won }),
+    );
+  }
+  return play;
+}
+
+/**
+ * Plays for every item whose id lies in [fromId, toId], oldest first, with who logged each by username — as
+ * readsForIdRange — and each play's players, members by username, in the same row (§16 #108).
+ */
 /** playsForIdRange's statement, shared with exportCellsForIdRange. */
 export const playsRangeSql = (scoped: string) =>
-  `SELECT p.item_id AS itemId, p.played_on AS playedOn, u.username AS by
+  `SELECT p.item_id AS itemId, p.played_on AS playedOn, u.username AS by,
+          (SELECT json_group_array(json_object('by', x.username, 'guest', x.name, 'won', x.won))
+           FROM (SELECT pu.username, pp.name, pp.won FROM play_players pp LEFT JOIN users pu ON pu.id = pp.user_id
+                 WHERE pp.play_id = p.id ORDER BY pp.id) x) AS players
    FROM plays p LEFT JOIN users u ON u.id = p.logged_by
    WHERE p.item_id BETWEEN ?1 AND ?2 ${scoped}
    ORDER BY p.item_id, p.played_on, p.id`;
@@ -431,16 +550,19 @@ export async function playsForIdRange(
 ): Promise<Map<number, CellPlay[]>> {
   const stmt = d1.prepare(playsRangeSql(libraryId ? 'AND p.item_id IN (SELECT id FROM items WHERE library_id = ?3)' : ''));
   const rows = (
-    await (libraryId ? stmt.bind(fromId, toId, libraryId) : stmt.bind(fromId, toId)).all<{ itemId: number; playedOn: string; by: string | null }>()
+    await (libraryId ? stmt.bind(fromId, toId, libraryId) : stmt.bind(fromId, toId)).all<PlayRangeRow>()
   ).results;
   const result = new Map<number, CellPlay[]>();
-  for (const { itemId, playedOn, by } of rows) {
-    const list = result.get(itemId) ?? [];
-    list.push({ playedOn, by });
-    result.set(itemId, list);
+  for (const row of rows) {
+    const list = result.get(row.itemId) ?? [];
+    list.push(cellPlay(row));
+    result.set(row.itemId, list);
   }
   return result;
 }
+
+/** How many players' seats one INSERT of an import carries (playInsertStatements). */
+export const SEATS_PER_STATEMENT = 2000;
 
 /**
  * Inserts `plays` for an item inserted earlier in the same batch, in list order. A play that names nobody is
@@ -448,10 +570,9 @@ export async function playsForIdRange(
  */
 export function playInsertStatements(d1: D1Database, plays: PersonPlay[], person: number | null): D1PreparedStatement[] {
   if (!plays.length) return [];
-  const json = JSON.stringify(
-    plays.slice(0, MAX_PLAYS_PER_ITEM).map((p) => ({ on: p.playedOn, by: p.loggedBy === undefined ? person : p.loggedBy })),
-  );
-  return [
+  const kept = plays.slice(0, MAX_PLAYS_PER_ITEM);
+  const json = JSON.stringify(kept.map((p) => ({ on: p.playedOn, by: p.loggedBy === undefined ? person : p.loggedBy })));
+  const statements = [
     d1
       .prepare(
         `INSERT INTO plays (item_id, played_on, logged_by)
@@ -460,4 +581,25 @@ export function playInsertStatements(d1: D1Database, plays: PersonPlay[], person
       )
       .bind(json),
   ];
+  // Their players (§16 #108): the item is new, so its plays are exactly the ones just inserted, in list order — the
+  // k-th play by id is the k-th of the list. Only a board game's play keeps players, and a member only while they exist.
+  const players = kept.flatMap((p, k) => normalizePlayers(p.players ?? []).map((pl) => ({ k, u: pl.userId, n: pl.name, w: pl.won ? 1 : 0 })));
+  // a much-played game's seats are more than one bound value should carry (a seat is up to ~200 bytes of JSON, and
+  // D1 takes 1 MB a value): a statement per SEATS_PER_STATEMENT, each seat naming its play by `k`
+  for (let from = 0; from < players.length; from += SEATS_PER_STATEMENT) {
+    statements.push(
+      d1
+        .prepare(
+          `INSERT INTO play_players (play_id, user_id, name, won)
+           SELECT pl.id, (SELECT u.id FROM users u WHERE u.id = json_extract(j.value, '$.u')), json_extract(j.value, '$.n'), json_extract(j.value, '$.w')
+           FROM json_each(?1) j
+           JOIN (SELECT id, row_number() OVER (ORDER BY id) - 1 AS k FROM plays WHERE item_id = (SELECT max(id) FROM items)) pl
+             ON pl.k = json_extract(j.value, '$.k')
+           WHERE EXISTS (SELECT 1 FROM items WHERE id = (SELECT max(id) FROM items) AND media_type = 'boardgame')
+           ORDER BY j.key`,
+        )
+        .bind(JSON.stringify(players.slice(from, from + SEATS_PER_STATEMENT))),
+    );
+  }
+  return statements;
 }

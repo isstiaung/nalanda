@@ -25,7 +25,9 @@ there; a new surface outside the app adds its crawl.
   and only of an item the household owns: **a Not owned item never claims a read** (§16 #13),
   so `toPublicItem()` adds neither `readCount` nor `progress` while `copies` is 0, whatever the
   household read of it — and, on a shared game's or record's page, `playCount`, the household's plays, never a play's
-  date or who logged it, §16 #54. And a shared item's page shows its series name and number —
+  date or who logged it, §16 #54 — nor who played or who won (`play_players`, §16 #108: members, guests' names typed
+  by hand, the game's tally): none of it is a key of `toPublicItem()`, `toGiftItem()` or `toConnectionItem()`, no
+  trigger watches the table, and `test/privacy-canary.spec.ts` carries a guest's name as a sentinel. And a shared item's page shows its series name and number —
   public catalogue data, like the publisher — only through `toPublicItem(item, { series })`,
   ARCH.md §16 #52: never the numbers missing from a series or anyone's "next up", and not on
   listings or to connections.)

@@ -445,6 +445,11 @@ async function furnish(admin, member) {
   await post(admin, `/settings/users/${adminId}/display-name`, { displayName: 'Lakshmi' });
   if (!raviId || !adminId) throw new Error('Could not find the members on /settings/users');
   await post(admin, `/settings/users/${raviId}/display-name`, { displayName: 'Ravi' });
+  // who played the game's oldest play, and who won (§16 #108): both members and a guest — the item page then names
+  // them on the play and shows its tally. The oldest, since the Play log step below removes the newest.
+  const playId = [...(await html(admin, `/items/${game}`)).matchAll(/\/plays\/(\d+)\/players/g)].at(-1)?.[1];
+  if (!playId) throw new Error('furnishing: the game\'s plays have no Players link');
+  await post(admin, `/items/${game}/plays/${playId}/players`, { player: String(raviId), winner: String(adminId), guest0: 'Meera', guestWon0: '1' });
   // this year's reading goal for the admin: the Overview's goal card and /goals show it
   await post(admin, '/goals', { userId: String(adminId), year: today().slice(0, 4), target: '12' });
 
@@ -543,7 +548,7 @@ async function furnish(admin, member) {
   // a saved view (ARCH.md §16 #81) on the books shelf — the admin's context is the one signed in at this point
   const viewId = Number((await post(admin, `/libraries/${shelves.books}/views`, { name: 'Unread audit', params: 'status=not_started&sort=title' })).headers().location?.match(/saved=(\d+)/)?.[1]);
   if (!viewId) throw new Error('Could not save a view on the books shelf');
-  return { shelves, wishlist, seriesId, creator, publisher, book, game, record, reading, reread, overdue, join, shares, giftToken, wanted, raviId, member, viewId };
+  return { shelves, wishlist, seriesId, creator, publisher, book, game, record, reading, reread, overdue, join, shares, giftToken, wanted, raviId, member, viewId, playId };
 }
 
 // ── pages ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -576,6 +581,7 @@ function pageList(ids) {
     ['Edit: board game', `/items/${ids.game}/edit`],
     ['Edit: record (grades)', `/items/${ids.record}/edit`],
     ['Plays: every play of a game', `/items/${ids.game}/plays`],
+    ['Players: who played a game, and who won', `/items/${ids.game}/plays/${ids.playId}/players`], // §16 #108
     ['Spin tonight: the records that fit', '/spin'], // §16 #107
     ['Spin tonight: a pick', '/spin?pick=1'],
     ['Spin tonight: nothing fits', '/spin?format=cassette&rest=never'],
@@ -1068,6 +1074,9 @@ async function interactions(context, ids, variant) {
         await axe(page, where(`Play log → ${label}`), variant.name);
         await focusKept(page, where(`Play log → ${label}`));
       };
+      // "Who played?" (§16 #108), opened: every member's boxes and the guest rows, inside the log form
+      await page.locator('#plays .play-who > summary').press('Enter');
+      await axe(page, where('Play log → Who played? open'), variant.name);
       await swapPlays('Played', () => plays.getByRole('button', { name: 'Played' }).press('Enter'));
       await swapPlays('Remove a play', () => plays.locator('.play-log button', { hasText: 'Remove' }).first().press('Enter'));
     });

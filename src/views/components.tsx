@@ -9,7 +9,7 @@ import { goalPace, goalPercent, paceLabel, pacePercent } from '../lib/goals';
 import { currencyDigits, formatCount, formatMoney, isStoredPrice, minorToDecimal, type CurrencyTotal } from '../lib/money';
 import { progressPercent } from '../lib/progress';
 import { linkHost } from '../lib/links';
-import { isPlayable } from '../lib/plays';
+import { GUEST_ROWS, hasPlayers, isPlayable, MAX_GUEST_NAME, MAX_PLAYERS_PER_PLAY } from '../lib/plays';
 import { latestReadDate, ordinal, summarizeReads, type ReadDraft, type ReadRow } from '../lib/reads';
 import { formatSeriesNumber } from '../lib/series';
 import { parseDetails } from '../lib/share';
@@ -700,7 +700,94 @@ export const ReadsByPerson: FC<{ item: Item; reads: ReadingRead[]; viewer: Viewe
 
 // ---------- plays (ARCH.md §16 #54) ----------
 
-type PlayLine = { id: number; playedOn: string; loggedBy: number | null };
+type PlayerSeat = { userId: number | null; name: string | null; won: boolean };
+type PlayLine = { id: number; playedOn: string; loggedBy: number | null; players?: PlayerSeat[] };
+type Tally = { userId: number | null; name: string | null; plays: number; wins: number };
+
+/** A player's name inside the app: a member's username, a guest's name as typed, or how a member removed since reads. */
+const seatName = (people: Person[], seat: { userId: number | null; name: string | null }): string =>
+  seat.userId !== null ? personName(people, seat.userId) : (seat.name ?? 'Former member');
+
+/**
+ * Who played, and who won (§16 #108) — the fields of the log form's "Who played?" and of a play's players page. Every
+ * member a row with "played" and "won"; the guests already there, then blank rows for more; a seat a removed member
+ * left stays as a row to keep or untick. Every box is named for its person, since a column of "won" says nothing to a
+ * screen reader. A ticked "won" counts as played. In the app only: nothing here is ever published.
+ */
+export const PlayersFields: FC<{ people: Person[]; players?: PlayerSeat[] }> = ({ people, players = [] }) => {
+  const seated = new Map(players.filter((p) => p.userId !== null).map((p) => [p.userId, p]));
+  const guests = players.filter((p) => p.userId === null && p.name !== null);
+  const former = players.filter((p) => p.userId === null && p.name === null);
+  const guestRows = Math.min(guests.length + GUEST_ROWS, MAX_PLAYERS_PER_PLAY);
+  return (
+    <fieldset class="players-fields">
+      <legend>Who played</legend>
+      <ul class="player-rows">
+        {people.map((person) => (
+          <li>
+            <span class="player-name">{person.username}</span>
+            <label>
+              <input type="checkbox" name="player" value={String(person.id)} checked={seated.has(person.id)} aria-label={`${person.username} played`} />
+              played
+            </label>
+            <label>
+              <input type="checkbox" name="winner" value={String(person.id)} checked={!!seated.get(person.id)?.won} aria-label={`${person.username} won`} />
+              won
+            </label>
+          </li>
+        ))}
+        {former.map((seat, n) => (
+          <li>
+            <span class="player-name muted">Former member</span>
+            <label>
+              <input type="checkbox" name={`former${n}`} value="1" checked aria-label={`Former member ${n + 1} played`} />
+              played
+            </label>
+            <label>
+              <input type="checkbox" name={`formerWon${n}`} value="1" checked={seat.won} aria-label={`Former member ${n + 1} won`} />
+              won
+            </label>
+          </li>
+        ))}
+        {Array.from({ length: guestRows }, (_, n) => (
+          <li>
+            <input
+              class="player-guest"
+              name={`guest${n}`}
+              value={guests[n]?.name ?? ''}
+              maxlength={MAX_GUEST_NAME}
+              placeholder="A guest’s name"
+              aria-label={`Guest ${n + 1}’s name`}
+              autocomplete="off"
+            />
+            <label>
+              <input type="checkbox" name={`guestWon${n}`} value="1" checked={!!guests[n]?.won} aria-label={`Guest ${n + 1} won`} />
+              won
+            </label>
+          </li>
+        ))}
+      </ul>
+    </fieldset>
+  );
+};
+
+/** A play's players on one line: each name, a winner's followed by "won" in words — never by colour or weight alone. */
+const PlayerNames: FC<{ people: Person[]; players: PlayerSeat[] }> = ({ people, players }) => (
+  <span class="play-players">
+    {players.map((seat, i) => (
+      <>
+        {i ? ', ' : ''}
+        {seat.won ? (
+          <>
+            <strong>{seatName(people, seat)}</strong> <span class="play-won">won</span>
+          </>
+        ) : (
+          seatName(people, seat)
+        )}
+      </>
+    ))}
+  </span>
+);
 
 /**
  * Plays as a list, newest first: each date, in the ledger's form (2026-09-28), who logged it (for an admin, once the
@@ -728,6 +815,13 @@ const PlayList: FC<{ item: Item; plays: PlayLine[]; viewer: Viewer; people: Pers
               {when}
             </time>
             {showLogger ? <span class="muted play-by">{p.loggedBy === viewer.id ? 'you' : personName(people, p.loggedBy)}</span> : null}
+            {p.players?.length ? <PlayerNames people={people} players={p.players} /> : null}
+            {/* who played is the household's to fill in, whoever logged the play (§16 #108) — a board game's plays only */}
+            {hasPlayers(item.mediaType) ? (
+              <a href={`${base}/plays/${p.id}/players${back ? `?back=${encodeURIComponent(back)}` : ''}`} class="play-edit" aria-label={`Players of the play of ${when}`}>
+                Players
+              </a>
+            ) : null}
             {viewer.admin || (p.loggedBy !== null && p.loggedBy === viewer.id) ? (
               <form method="post" action={action} {...(back ? {} : { 'hx-post': action, 'hx-target': '#plays', 'hx-swap': 'outerHTML' })}>
                 <button type="submit" class="progress-delete" aria-label={`Remove the play of ${when}`}>
@@ -748,7 +842,7 @@ const PlayList: FC<{ item: Item; plays: PlayLine[]; viewer: Viewer; people: Pers
  * there is one count and one list, whoever pressed the button. Swaps itself on every change. An item of another type
  * that has plays (its type changed since) keeps the list, so they can still be seen and removed, but gets no button.
  */
-export const PlaysSection: FC<{ item: Item; count: number; plays: PlayLine[]; today: string; viewer: Viewer; people: Person[]; error?: string }> = ({
+export const PlaysSection: FC<{ item: Item; count: number; plays: PlayLine[]; today: string; viewer: Viewer; people: Person[]; error?: string; tally?: Tally[] }> = ({
   item,
   count,
   plays,
@@ -756,6 +850,7 @@ export const PlaysSection: FC<{ item: Item; count: number; plays: PlayLine[]; to
   viewer,
   people,
   error,
+  tally = [],
 }) => {
   const base = `/items/${item.id}`;
   const last = plays[0];
@@ -790,6 +885,13 @@ export const PlaysSection: FC<{ item: Item; count: number; plays: PlayLine[]; to
             <span class="muted">on</span>
             <input type="date" name="date" value={today} max={latestReadDate()} aria-label="Played on" class="mono" required />
           </label>
+          {/* optional, and closed: Played stays one tap. Who played can be added here, or on the play afterwards (§16 #108) */}
+          {hasPlayers(item.mediaType) ? (
+            <details class="play-who">
+              <summary>Who played?</summary>
+              <PlayersFields people={people} />
+            </details>
+          ) : null}
         </form>
       ) : null}
       {plays.length ? <PlayList item={item} plays={plays} viewer={viewer} people={people} /> : null}
@@ -797,6 +899,30 @@ export const PlaysSection: FC<{ item: Item; count: number; plays: PlayLine[]; to
         <p class="play-more">
           <a href={`${base}/plays`}>All {count} plays</a>
         </p>
+      ) : null}
+      {/* each person's plays and wins of this game, from every play — not only the ones listed (§16 #108) */}
+      {tally.length ? (
+        <div class="data-table play-tally">
+          <table>
+            <caption class="sr-only">Plays and wins of this game, by player</caption>
+            <thead>
+              <tr>
+                <th scope="col">Player</th>
+                <th scope="col" class="num">Plays</th>
+                <th scope="col" class="num">Wins</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tally.map((row) => (
+                <tr>
+                  <th scope="row">{row.userId === null && row.name === null ? 'Former members' : seatName(people, row)}</th>
+                  <td class="num mono">{row.plays}</td>
+                  <td class="num mono">{row.wins}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : null}
     </div>
   );

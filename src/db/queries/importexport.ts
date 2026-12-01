@@ -19,7 +19,7 @@ import { type ProgressEntry, readInsertStatements, readsRangeSql, refreshReadSta
 import { quoteInsertStatements } from './quotes';
 import { refreshReviewState, reviewInsertStatements, reviewsFromColumns, reviewsRangeSql, reviewWriteStatements, withReviewState } from './reviews';
 import { linkInsertStatements, type PersonWant, wantInsertStatements } from './wants';
-import { playInsertStatements, playsRangeSql } from './plays';
+import { cellPlay, playInsertStatements, playsRangeSql, type PlayRangeRow } from './plays';
 import { customFieldsOf, customFieldsStatement } from './custom';
 
 // ---------- want lists and purchase links (ARCH.md §16 #53) ----------
@@ -108,7 +108,7 @@ export async function exportCellsForIdRange(
     reviews: group(rowsOf<ReviewDraft & { by: string | null }>(3), ({ itemId: _i, ...review }) => review),
     loans: loans.loans,
     loanCutAt: loans.cutAt,
-    plays: group(rowsOf<{ playedOn: string; by: string | null }>(5), (r) => ({ playedOn: r.playedOn, by: r.by })),
+    plays: group(rowsOf<PlayRangeRow>(5), cellPlay),
     series: new Map(((results[6]?.results ?? []) as Series[]).map((r) => [r.id, r])),
     wants: group(rowsOf<{ by: string; at: string }>(7), (r) => ({ by: r.by, at: r.at })),
     links: group(rowsOf<LinkDraft>(8), (r) => ({ label: r.label, url: r.url })),

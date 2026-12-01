@@ -80,7 +80,7 @@ column adds its sentinel there, a new outside surface its crawl.
   **household's** (never a member's `users.locale`), and only their own strings are translated
   (§16 #93).
 - Share pages may show only these derived values: `inCollection` ("Not owned"); `readCount` from
-  two on; a game's or record's `playCount` (never a play's date or who logged it); series name and
+  two on; a game's or record's `playCount` (never a play's date, who logged it, who played or who won — §16 #108); series name and
   number on the item page (never the gaps or anyone's "next up", not on listings or to
   connections); the household rating (average) and latest review, no author; progress only with
   `progress_on_shares` on and only for a book being read now. A Not owned item never claims a read.

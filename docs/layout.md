@@ -52,7 +52,7 @@ src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's devi
                    summary, the export's reviews cell), loans.ts (the export's loans cell),
                    names.ts (display names, and names peers send), plays.ts (the household's play
                    log for games and records: which types take plays, the export's plays cell —
-                   ARCH.md §16 #54), series.ts (series names and numbers, the gaps, each member's next up;
+                   ARCH.md §16 #54 — and a board game's players and winners, §16 #108), series.ts (series names and numbers, the gaps, each member's next up;
                    its queries are in db/queries.ts, its pages in routes/series.tsx, ARCH.md §16 #52),
                    formats.ts (the forms an item is held in, per kind; "also held as" lines and their
                    CSV cells; what a provider's format words map to — ARCH.md §16 #75),
