@@ -63,33 +63,92 @@ async function fetchFromArchive(url: string): Promise<Response | null> {
   return null;
 }
 
+/** This machine by name or number: what a development instance's own address is, and a neighbour's beside it. */
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
 /**
- * A cover's bytes and type, fetched by the rules every stored cover keeps — or null. Only http(s); never a Discogs
- * host; a Cover Art Archive URL's redirects followed only to the archive's hosts; raster types only; 500 bytes to 5 MB.
+ * Whether a request came to this Worker at a loopback address — `wrangler dev`, the accessibility audit's own servers,
+ * two local instances connected in development. Cloudflare routes a deployed Worker by its hostname, which is never
+ * one of these, so nothing deployed is ever "local": only such an instance may fetch a cover from a loopback address
+ * (`fetchCover`'s `local`).
+ */
+export function isLocalInstance(requestUrl: string): boolean {
+  try {
+    return LOOPBACK_HOSTS.has(new URL(requestUrl).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A host no cover is fetched from: an address by number, this machine, or a name with no dot in it. A cover URL is
+ * typed by any member, and what the fetch brings back is stored and served to anyone at /covers/, so the host must be
+ * a public name — not `169.254.169.254`, `10.0.0.5`, `[::1]`, `[::ffff:127.0.0.1]`, `localhost` or `intranet`. The
+ * URL parser has already rewritten every spelling of an IPv4 address (`2130706433`, `0x7f.0.0.1`, `0177.1`, `127.1`)
+ * as four decimal numbers; a last label that is a number, hex included, is refused all the same, which is the URL
+ * standard's own test for "this host is an IPv4 address" and holds whatever the parser did. `local` lets a
+ * development instance (isLocalInstance) reach the loopback names, and nothing else here.
+ */
+export function isRefusedCoverHost(hostname: string, local = false): boolean {
+  const host = normalHost(hostname);
+  if (LOOPBACK_HOSTS.has(host)) return !local;
+  if (!host || host.startsWith('[') || host.includes(':')) return true; // an IPv6 literal, IPv4-mapped ones among them
+  if (host.endsWith('.localhost')) return true;
+  const labels = host.split('.');
+  if (labels.length < 2) return true; // a single label: a machine on someone's own network, never a public host
+  return /^(?:\d+|0x[0-9a-f]*)$/.test(labels[labels.length - 1]!);
+}
+
+/** How many redirects a cover's URL may answer with before it is no cover. */
+const COVER_HOPS = 5;
+
+/**
+ * A cover URL, its redirects followed by hand so every hop is held to the rules the first is: http(s), a host that
+ * isn't refused (isRefusedCoverHost), never Discogs. Followed by the runtime, a public address could answer with a
+ * redirect to one by number, and only where it ended was ever looked at. `follow: false` takes no redirect at all.
+ */
+async function fetchPublic(url: string, opts: { follow: boolean; local: boolean }): Promise<Response | null> {
+  let next = url;
+  for (let hop = 0; hop <= COVER_HOPS; hop++) {
+    const at = new URL(next);
+    if (at.protocol !== 'https:' && at.protocol !== 'http:') return null;
+    if (isRefusedCoverHost(at.hostname, opts.local) || isDiscogsUrl(at.href)) return null; // a redirect to Discogs is still Discogs' image
+    const res = await fetchWithTimeout(at.href, { headers: { 'User-Agent': USER_AGENT }, redirect: 'manual' });
+    if (res.status < 300 || res.status > 399) return res;
+    await res.body?.cancel();
+    const location = res.headers.get('location');
+    if (!location || !opts.follow) return null;
+    next = new URL(location, at).href;
+  }
+  return null;
+}
+
+/**
+ * A cover's bytes and type, fetched by the rules every stored cover keeps — or null. Only http(s); only from a public
+ * host by name (isRefusedCoverHost); never a Discogs host; redirects followed by hand, a few, each held to the same
+ * rules — a Cover Art Archive URL's only to the archive's hosts; 500 bytes to 5 MB; and only bytes that open as a
+ * raster image, whose type is then what the bytes say (sniffImageType, as an upload's is) — never what the host
+ * declared, and never a guess: an answer with no type used to be stored, and served, as a JPEG whatever it held.
  * `followRedirects: false` for a URL another instance named: its cover is at its own /covers/<uuid>, and following a
- * redirect would let it point this Worker's fetch anywhere. No R2 here, so the laptop scripts fetch by the same rules.
+ * redirect would let it point this Worker's fetch anywhere. `local` only from a development instance (isLocalInstance).
+ * No R2 here, so the laptop scripts fetch by the same rules.
  */
 export async function fetchCover(
   url: string | null | undefined,
-  opts: { followRedirects?: boolean } = {},
+  opts: { followRedirects?: boolean; local?: boolean } = {},
 ): Promise<{ body: ArrayBuffer; contentType: string } | null> {
   if (!url || !/^https?:\/\//.test(url) || isDiscogsUrl(url)) return null;
   try {
     const res =
       isArchiveHost(hostOf(url)) && opts.followRedirects !== false
         ? await fetchFromArchive(url)
-        : await fetchWithTimeout(url, {
-            headers: { 'User-Agent': USER_AGENT },
-            ...(opts.followRedirects === false ? { redirect: 'manual' as const } : {}),
-          });
-    if (!res?.ok || isDiscogsUrl(res.url)) return null; // a redirect that ended at Discogs is still Discogs' image
-    // A metadata provider that sends no type has always been taken as a JPEG, and still is: the guess can only ever be
-    // a raster type, and every cover is served sandboxed (serveCover). Another instance must say what it sends — left
-    // out, the stored type would be ours to guess for bytes it chose, so its cover is refused.
+        : await fetchPublic(url, { follow: opts.followRedirects !== false, local: opts.local === true });
+    if (!res?.ok || isDiscogsUrl(res.url)) return null;
+    // What the host declares decides nothing that is kept, but it can still say no: a declared type that isn't a
+    // raster image is refused unread, and another instance must declare one at all, as it always had to.
     const declared = res.headers.get('content-type');
     if (!declared && opts.followRedirects === false) return null;
-    const contentType = (declared ?? 'image/jpeg').split(';')[0]!.trim().toLowerCase();
-    if (!COVER_TYPES.has(contentType)) return null;
+    if (declared && !COVER_TYPES.has(declared.split(';')[0]!.trim().toLowerCase())) return null;
     // Sized before it is read: a length the host declares over the cap is refused unread, and the body is pulled a
     // chunk at a time and dropped the moment it passes the cap — never buffered whole and then measured, which let
     // a typed URL to a large file take as much of the Worker's memory as the file had.
@@ -97,6 +156,9 @@ export async function fetchCover(
     const body = await readUpTo(res.body, COVER_MAX_BYTES);
     // < 500 bytes is a tracking pixel or provider placeholder, not cover art
     if (!body || body.byteLength < COVER_MIN_BYTES) return null;
+    // the type is the bytes' own: a page, a JSON answer or an SVG under an image's name is no cover
+    const contentType = sniffImageType(new Uint8Array(body, 0, Math.min(16, body.byteLength)));
+    if (!contentType || !COVER_TYPES.has(contentType)) return null;
     return { body, contentType };
   } catch {
     return null;
@@ -134,7 +196,7 @@ async function readUpTo(body: ReadableStream<Uint8Array> | null, max: number): P
 export async function storeCover(
   covers: R2Bucket,
   url: string | null | undefined,
-  opts: { followRedirects?: boolean } = {},
+  opts: { followRedirects?: boolean; local?: boolean } = {},
 ): Promise<string | null> {
   const fetched = await fetchCover(url, opts);
   if (!fetched) return null;

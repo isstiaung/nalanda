@@ -63,6 +63,15 @@ entirely on keys being `crypto.randomUUID()` values that are never derived from 
 and never enumerable. Anything that makes cover keys guessable, listable, or derivable is a
 vulnerability even though the route is "already public".
 
+What is stored there is only ever a raster image, by its own bytes: an upload and a cover fetched
+from a URL are both typed by their magic numbers (`sniffImageType()`), never by what a browser or a
+host declared. A cover URL — any member can type one — is fetched only from a public host by name:
+`fetchCover()` refuses an address by number in any spelling, `localhost` and a name with no dot,
+follows redirects by hand under the same rule at every hop, and never fetches from Discogs. (An
+instance served at a loopback address — `wrangler dev` — may fetch from loopback, and nothing
+deployed is one.) A way to make the Worker fetch from a host that rule refuses, or to have
+`/covers/` serve bytes that are not a raster image, is a vulnerability.
+
 ## Already known, and intended
 
 Please don't file these:

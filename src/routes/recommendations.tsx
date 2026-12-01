@@ -48,7 +48,7 @@ import { recommend, RECOMMEND_ID_KEYS, recommendId, type RecommendIds } from '..
 import { federationOffline } from '../federation/offline';
 import { pushNow } from '../federation/outbox';
 import { isRecord } from '../lib/condition';
-import { deleteCover, storeCover } from '../lib/covers';
+import { deleteCover, isLocalInstance, storeCover } from '../lib/covers';
 import { recordCover } from '../metadata';
 import { MEDIA_LABEL } from '../views/components';
 import { page } from '../views/layout';
@@ -491,7 +491,7 @@ recommendations.post('/recommendations/:id/want', async (c) => {
     ? (await recordCover({ title: rec.title, creators: rec.creators }, (url) => storeCover(c.env.COVERS, url))).key
     : federationOffline(c.env)
       ? null
-      : await storeCover(c.env.COVERS, coverUrl(connection.baseUrl, rec.coverKey), { followRedirects: false });
+      : await storeCover(c.env.COVERS, coverUrl(connection.baseUrl, rec.coverKey), { followRedirects: false, local: isLocalInstance(c.req.url) });
   try {
     const itemId = await createItemWithTags(
       c.env.DB,

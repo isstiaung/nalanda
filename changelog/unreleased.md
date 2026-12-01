@@ -29,6 +29,13 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 - **A restored copy with `FEDERATION_OFFLINE` set still contacted a connected household in one case**: pressing
   **Want** on a recommendation fetched the cover from that household's own address. It no longer does — the item
   joins the want list without a cover (ARCH.md §16 #92).
+- **A cover URL typed into an item's form is held to stricter rules.** Any member could have the library fetch a
+  cover from any address — one by number, or the machine itself — and whatever came back with no type was stored
+  as a "JPEG" and served publicly at `/covers/…`. Now a cover is fetched only from a public host by name
+  (redirects are followed one at a time under the same rule), and it is kept only if its bytes are a JPEG, PNG,
+  GIF, WebP or AVIF — stored as what the bytes are, whatever the host called it. A URL that no longer qualifies
+  saves the item without a cover, as an unreachable one always did. Covers already stored are untouched, and are
+  served sandboxed as before. A development instance (`npm run dev`) can still fetch from `localhost`.
 
 ### Fixed
 

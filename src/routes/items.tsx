@@ -68,7 +68,7 @@ import {
 import type { AppEnv } from '../env';
 import { scanQueueOwner } from '../lib/auth';
 import { isRecord, parseGrade } from '../lib/condition';
-import { deleteCover, isDiscogsUrl, isUploadableCover, storeCover, storeUploadedCover } from '../lib/covers';
+import { deleteCover, isDiscogsUrl, isLocalInstance, isUploadableCover, storeCover, storeUploadedCover } from '../lib/covers';
 import { bggIdOf, fillGame, type GameFill } from '../lib/games';
 import { hasPlayers, isPlayable, MAX_PLAYS_PER_ITEM, playDateProblem, playersFromForm, RECENT_PLAYS } from '../lib/plays';
 import { fillPressing, recordBarcode, releaseIdOf, type Filled } from '../lib/pressing';
@@ -392,7 +392,8 @@ function parseItemForm(body: Record<string, string | File>): ParsedForm | null {
     seriesSent: { name: str('seriesName'), number: str('seriesNumber') },
     gradeProblem,
     // A Discogs result's own form never sends its image now, and one from a page rendered before that is ignored on
-    // save (POST /items): only a URL someone typed is refused, with the reason — Discogs' image, or a host by number.
+    // save (POST /items): only a URL someone typed is refused with the reason, and only Discogs' image. A URL on a
+    // host no cover is fetched from (an address by number, this machine — fetchCover) saves the item without a cover.
     coverProblem:
       body['source'] !== 'discogs' && isDiscogsUrl(str('coverUrl')) ? DISCOGS_COVER : null,
   };
@@ -554,7 +555,7 @@ items.post('/items', async (c) => {
             (url) => storeCover(c.env.COVERS, url),
           )
         ).key
-      : await storeCover(c.env.COVERS, parsed.coverUrl);
+      : await storeCover(c.env.COVERS, parsed.coverUrl, { local: isLocalInstance(c.req.url) }); // a typed URL: a public host only
   let id: number;
   try {
     // its status, dates, rating and review become the adder's read and review (added_by)
@@ -1956,7 +1957,7 @@ items.post('/items/:id', async (c) => {
   // a photo on the form takes the place of a URL beside it — it's the one the person just took, and the URL isn't
   // fetched (§16 #73)
   if (parsed.photo) coverKey = (await storeUploadedCover(c.env.COVERS, parsed.photo)) ?? coverKey;
-  else if (parsed.coverUrl) coverKey = (await storeCover(c.env.COVERS, parsed.coverUrl)) ?? coverKey;
+  else if (parsed.coverUrl) coverKey = (await storeCover(c.env.COVERS, parsed.coverUrl, { local: isLocalInstance(c.req.url) })) ?? coverKey;
 
   let saved: boolean;
   try {
