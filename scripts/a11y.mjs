@@ -1064,15 +1064,15 @@ async function interactions(context, ids, variant) {
       await focusKept(page, where('Overview → Read next → Another'));
     });
 
-    // "What should we spin tonight?" (§16 #107): the filter form swaps #play-results, and "Not this one" draws again
+    // "What should we spin tonight?" (§16 #107): the filter form swaps #play-results, and "Pick another" draws again
     // with focus kept on the button
-    await step('Spin tonight → Show records → Not this one', async () => {
+    await step('Spin tonight → Show records → Pick another', async () => {
       await open(page, '/spin');
       await htmxDone(page, '#play-results', () => page.locator('.play-filters button[name="pick"]').press('Enter'));
       await axe(page, where('Spin tonight → Pick one for us'), variant.name);
       await htmxDone(page, '#play-results', () => page.locator('#play-again').press('Enter'));
-      await axe(page, where('Spin tonight → Not this one'), variant.name);
-      await focusKept(page, where('Spin tonight → Not this one'));
+      await axe(page, where('Spin tonight → Pick another'), variant.name);
+      await focusKept(page, where('Spin tonight → Pick another'));
     });
 
     // A failed htmx request (§16 #65): Another answered 500 by the browser itself, so nothing on the server changes.

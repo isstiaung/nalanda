@@ -4,18 +4,20 @@
 // their own), and without JavaScript the boxes and the bar still submit as a plain form.
 import type { FC } from 'hono/jsx';
 import { BULK_MAX, type BulkAction } from '../db/queries';
+import type { StringKey } from '../i18n';
 import { accNo, BULK_FORM } from './components';
+import { useI18n } from './i18n';
 
 /** How many titles a delete's confirmation lists before "and M more". */
 export const CONFIRM_TITLES = 10;
 
-const ACTION_LABEL: Record<BulkAction, string> = {
-  'tag-add': 'Add a tag',
-  'tag-remove': 'Remove a tag',
-  move: 'Move to shelf',
-  owned: 'Mark owned',
-  'not-owned': 'Mark not owned',
-  delete: 'Delete…',
+const ACTION_LABEL: Record<BulkAction, StringKey> = {
+  'tag-add': 'bulk.tag_add',
+  'tag-remove': 'bulk.tag_remove',
+  move: 'bulk.move',
+  owned: 'bulk.owned',
+  'not-owned': 'bulk.not_owned',
+  delete: 'bulk.delete',
 };
 
 /**
@@ -34,34 +36,45 @@ export const BulkBar: FC<{
   const actions = (['tag-add', 'tag-remove', 'move', 'owned', 'not-owned', 'delete'] as const).filter(
     (a) => (a !== 'move' || targets.length > 0) && (a !== 'delete' || admin),
   );
+  const { t } = useI18n();
   return (
-    <form id={BULK_FORM} method="post" action="/bulk" class="bulk-bar" data-max={String(BULK_MAX)} aria-label="Change selected items">
+    // the count's two sentences ride as data-*: app.js fills in the number and never builds a sentence of its own
+    <form
+      id={BULK_FORM}
+      method="post"
+      action="/bulk"
+      class="bulk-bar"
+      data-max={String(BULK_MAX)}
+      data-msg-selected={t('bulk.selected')}
+      data-msg-too-many={t('bulk.too_many')}
+      aria-label={t('bulk.label')}
+    >
       <input type="hidden" name="back" value={back} />
       <div class="bulk-status">
         <span class="bulk-count mono" data-bulk-count aria-live="polite">
-          With selected:
+          {t('bulk.with_selected')}
         </span>
-        <small class="muted">up to {BULK_MAX} at a time</small>
+        <small class="muted">{t('bulk.max', { max: BULK_MAX })}</small>
         <button type="button" class="btn-quiet bulk-clear" data-bulk-clear hidden>
-          Clear
+          {t('bulk.clear')}
         </button>
       </div>
       <div class="bulk-controls">
-        <select name="action" aria-label="Action" required>
-          <option value="">Choose an action…</option>
+        <select name="action" aria-label={t('bulk.action')} required>
+          <option value="">{t('bulk.choose')}</option>
           {actions.map((a) => (
-            <option value={a}>{ACTION_LABEL[a]}</option>
+            <option value={a}>{t(ACTION_LABEL[a])}</option>
           ))}
         </select>
-        <input class="bulk-tag" name="tag" placeholder="Tag" aria-label="Tag" autocomplete="off" maxlength={100} />
+        <input class="bulk-tag" name="tag" placeholder={t('bulk.tag')} aria-label={t('bulk.tag')} autocomplete="off" maxlength={100} />
         {targets.length ? (
-          <select class="bulk-shelf" name="libraryId" aria-label="Shelf to move to">
+          <select class="bulk-shelf" name="libraryId" aria-label={t('bulk.shelf')}>
             {targets.map((l) => (
               <option value={String(l.id)}>{l.name}</option>
             ))}
           </select>
         ) : null}
-        <button type="submit">Apply</button>
+        <button type="submit">{t('shelf.apply')}</button>
       </div>
     </form>
   );

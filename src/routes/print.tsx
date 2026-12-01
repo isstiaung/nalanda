@@ -111,9 +111,13 @@ print.get('/libraries/:id/cards', async (c) => {
   const cards = items.map((item) =>
     toCatalogueCard(item, { shelf: lib.name, series: item.seriesId !== null ? seriesMap.get(item.seriesId) : null, tags: tagsMap.get(item.id) }),
   );
-  // the shelf's own address, less its display: where "Back to the shelf" goes, and what a page of cards is reached by
+  // the shelf's own address: where "Back to the shelf" goes, and what a page of cards is reached by. The view the
+  // shelf was in (covers or spines) rides along, so Back returns to it; the cards themselves are the same in any.
+  const viewQ = c.req.query('view');
+  const view = viewQ === 'grid' || viewQ === 'spines' ? viewQ : null;
   const href = (path: string, p: number) => {
     const params = new URLSearchParams(active ? `saved=${active.id}` : shelfQueryString(q));
+    if (view) params.set('view', view);
     if (p > 1) params.set('page', String(p));
     const qs = params.toString();
     return `/libraries/${id}${path}${qs ? `?${qs}` : ''}`;

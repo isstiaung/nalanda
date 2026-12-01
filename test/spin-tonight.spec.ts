@@ -9,7 +9,8 @@ import type { Item, NewItem } from '../src/db/schema';
 import type { Bindings } from '../src/env';
 import { budgeted } from '../src/federation/budget';
 import { newShareToken } from '../src/lib/share';
-import { describeSpinFilters, parseSpinFilters, spinFilterParams, type SpinFilters } from '../src/lib/spin';
+import { parseSpinFilters, spinFilterParams, type SpinFilters } from '../src/lib/spin';
+import { describeSpin } from '../src/routes/spin';
 import app from '../src/index';
 import { as, html, member, type Member } from './member-helpers';
 
@@ -147,8 +148,8 @@ describe('the filters', () => {
     expect(parseSpinFilters({ decade: "1970' OR 1=1", rest: '-3' })).toEqual(ANY);
     const set = f({ format: 'lp', tag: 'hip hop & soul', decade: 1990, rest: 'never' });
     expect(parseSpinFilters(Object.fromEntries(spinFilterParams(set)))).toEqual(set);
-    expect(describeSpinFilters(set)).toBe('on LP, tagged hip hop & soul, from the 1990s, never played');
-    expect(describeSpinFilters(f({ rest: 12 }))).toBe('not played in the last year');
+    expect(describeSpin(set)).toBe('on LP, tagged hip hop & soul, from the 1990s, never played');
+    expect(describeSpin(f({ rest: 12 }))).toBe('not played in the last year');
   });
 
   it('a tag is bound, never spliced: one with quotes and wildcards matches only itself', async () => {
@@ -174,7 +175,7 @@ describe('the order and the pick', () => {
     expect(orders.size).toBeGreaterThan(1);
   });
 
-  it('"Not this one" never repeats the pick just shown while another fits — and does when it’s the only one', async () => {
+  it('"Pick another" never repeats the pick just shown while another fits — and does when it’s the only one', async () => {
     const { r } = await household();
     for (let i = 0; i < 12; i++) {
       const again = await recordsForTonight(env.DB, f({ decade: 1970 }), today, { limit: 60, pick: true, notId: r.low.id });
@@ -187,7 +188,7 @@ describe('the order and the pick', () => {
     expect(none).toEqual({ records: [], total: 0, choices: null });
   });
 
-  it('shows the pick with its facts, and a "Not this one" that keeps the filters and its id', async () => {
+  it('shows the pick with its facts, and a "Pick another" that keeps the filters and its id', async () => {
     const { asha, r } = await household();
     await logPlay(env.DB, r.single.id, daysAgo(40), asha.id);
     const page = await html(asha, '/spin?format=7in&rest=1&pick=1');
@@ -200,7 +201,7 @@ describe('the order and the pick', () => {
     expect(page).toContain('<input type="hidden" name="format" value="7in"/>');
     expect(page).toContain('<input type="hidden" name="rest" value="1"/>');
     expect(page).toContain(`<input type="hidden" name="not" value="${r.single.id}"/>`);
-    expect(page).toMatch(/<button type="submit" class="btn" id="play-again">Not this one<\/button>/);
+    expect(page).toMatch(/<button type="submit" class="btn" id="play-again">Pick another<\/button>/);
     expect(page).toContain('<a href="/spin?format=7in&amp;rest=1">See the record that fits</a>');
   });
 });

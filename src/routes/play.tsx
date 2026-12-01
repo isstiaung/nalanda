@@ -10,19 +10,20 @@ import type { AppEnv } from '../env';
 import {
   anyFilter,
   gameFilterParams,
-  minutesLabel,
   parseGameFilters,
   TIME_CHOICES,
   WEIGHT_BANDS,
-  WEIGHT_LABEL,
   weightBand,
   WEIGHTS,
   type GameFilters,
+  type Weight,
 } from '../lib/games';
 import { ledgerDate } from '../lib/dates';
+import { ENGLISH, type Translator } from '../i18n';
 import { BggAttribution } from '../views/attribution';
 import { accNo, Cover } from '../views/components';
-import { page, todayOf } from '../views/layout';
+import { Fill, useI18n } from '../views/i18n';
+import { page, partial, todayOf } from '../views/layout';
 
 const play = new Hono<AppEnv>();
 
@@ -35,14 +36,22 @@ export function shownPick(raw: string | undefined): number | null {
   return raw && /^\d{1,12}$/.test(raw) && Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
-const games = (n: number) => (n === 1 ? '1 game' : `${n} games`);
+/** A weight band's name, in the page's language. */
+const weightLabel = (i18n: Translator, w: Weight): string => i18n.t(`play.weight_${w}`);
+
+/** "45 min", "1 hour", "1½ hours", "3 hours", in the page's language. */
+export function minutesText(i18n: Translator, m: number): string {
+  if (m >= 60 && m % 60 === 0) return i18n.n('tonight.hours', m / 60);
+  if (m >= 60 && m % 30 === 0) return i18n.t('tonight.hours_half', { hours: Math.floor(m / 60) });
+  return i18n.t('tonight.min', { count: m });
+}
 
 /** "for 4 players, within 1 hour, light" — what was asked, as the status line and empty states say it. */
-export function describeFilters(f: GameFilters): string {
+export function describeFilters(f: GameFilters, i18n: Translator = ENGLISH): string {
   const parts: string[] = [];
-  if (f.players !== null) parts.push(`for ${f.players} ${f.players === 1 ? 'player' : 'players'}`);
-  if (f.minutes !== null) parts.push(`within ${minutesLabel(f.minutes)}`);
-  if (f.weight !== null) parts.push(WEIGHT_LABEL[f.weight].toLowerCase());
+  if (f.players !== null) parts.push(i18n.n('play.asked_players', f.players));
+  if (f.minutes !== null) parts.push(i18n.t('play.asked_time', { time: minutesText(i18n, f.minutes) }));
+  if (f.weight !== null) parts.push(weightLabel(i18n, f.weight).toLowerCase());
   return parts.join(', ');
 }
 
@@ -50,27 +59,23 @@ const range = (lo: number | null, hi: number | null) => (lo === null ? null : hi
 const trim = (n: number) => String(Math.round(n * 100) / 100);
 
 /** What the page knows of a game, as a line of mono facts; a missing one says so, since the filters depend on it. */
-const GameFacts: FC<{ game: TonightGame; today: string }> = ({ game, today }) => {
+const GameFacts: FC<{ game: TonightGame; today: string }> = ({ game }) => {
+  const i18n = useI18n();
+  const { t } = i18n;
   const players = range(game.playersMin, game.playersMax);
   const band = weightBand(game.weight);
   return (
     <p class="game-facts">
-      {players ? (
-        <span>
-          {players} {game.playersMax === 1 ? 'player' : 'players'}
-        </span>
-      ) : (
-        <span class="missing">players not known</span>
-      )}
-      {game.minutes !== null ? <span>{trim(game.minutes)} min</span> : <span class="missing">time not known</span>}
+      {players ? <span>{i18n.n('play.fact_players', game.playersMax === 1 ? 1 : 2, { range: players })}</span> : <span class="missing">{t('play.players_unknown')}</span>}
+      {game.minutes !== null ? <span>{t('tonight.min', { count: trim(game.minutes) })}</span> : <span class="missing">{t('play.time_unknown')}</span>}
       {game.weight !== null && band ? (
         <span>
-          {WEIGHT_LABEL[band]} · {game.weight.toFixed(2)}
+          {weightLabel(i18n, band)} · {game.weight.toFixed(2)}
         </span>
       ) : (
-        <span class="missing">weight not known</span>
+        <span class="missing">{t('play.weight_unknown')}</span>
       )}
-      <span class="game-last">{game.lastPlayed ? `last played ${ledgerDate(game.lastPlayed)}` : 'not played yet'}</span>
+      <span class="game-last">{game.lastPlayed ? t('play.last_played', { date: ledgerDate(game.lastPlayed) }) : t('play.not_played')}</span>
     </p>
   );
 };
@@ -107,66 +112,68 @@ const GameList: FC<{ list: TonightGame[]; today: string }> = ({ list, today }) =
 
 /**
  * Tonight's pick, with the form that draws another: the filters ride as hidden fields, `not` names this pick, and the
- * button keeps its id across the swap so htmx gives focus back to it. `action` is the page's own path.
+ * button keeps its id across the swap so htmx gives focus back to it. `action` is the page's own path. Both pages
+ * word the button the same way — "Pick another" — as they share everything else here.
  */
 export const TonightPick: FC<{
   pick: TonightRow;
   action: string;
   params: URLSearchParams;
   facts: Child;
-  again: string;
   seeAll: { href: string; label: string };
-}> = ({ pick, action, params, facts, again, seeAll }) => (
-  <div class="panel read-next play-pick">
-    <a href={`/items/${pick.id}`} class="read-next-cover" tabindex={-1} aria-hidden="true">
-      <Cover coverKey={pick.coverKey} title={pick.title} mediaType={pick.mediaType} />
-    </a>
-    <div class="read-next-body">
-      <p class="eyebrow">Tonight’s pick</p>
-      <a href={`/items/${pick.id}`} class="read-next-title">
-        {pick.title}
+}> = ({ pick, action, params, facts, seeAll }) => {
+  const { t } = useI18n();
+  return (
+    <div class="panel read-next play-pick">
+      <a href={`/items/${pick.id}`} class="read-next-cover" tabindex={-1} aria-hidden="true">
+        <Cover coverKey={pick.coverKey} title={pick.title} mediaType={pick.mediaType} />
       </a>
-      {pick.creators ? <p class="read-next-by">{pick.creators}</p> : null}
-      {facts}
-      <p class="read-next-line">
-        <small class="acc-no">{accNo(pick.id)}</small>
-      </p>
-      <div class="read-actions">
-        <form method="get" action={action} hx-get={action} hx-target="#play-results" hx-swap="innerHTML">
-          {[...params].map(([k, v]) => (
-            <input type="hidden" name={k} value={v} />
-          ))}
-          <input type="hidden" name="pick" value="1" />
-          <input type="hidden" name="not" value={String(pick.id)} />
-          {/* keeps its id across the swap, so htmx gives focus back to it */}
-          <button type="submit" class="btn" id="play-again">
-            {again}
-          </button>
-        </form>
-        <a href={seeAll.href}>{seeAll.label}</a>
+      <div class="read-next-body">
+        <p class="eyebrow">{t('tonight.pick')}</p>
+        <a href={`/items/${pick.id}`} class="read-next-title">
+          {pick.title}
+        </a>
+        {pick.creators ? <p class="read-next-by">{pick.creators}</p> : null}
+        {facts}
+        <p class="read-next-line">
+          <small class="acc-no">{accNo(pick.id)}</small>
+        </p>
+        <div class="read-actions">
+          <form method="get" action={action} hx-get={action} hx-target="#play-results" hx-swap="innerHTML">
+            {[...params].map(([k, v]) => (
+              <input type="hidden" name={k} value={v} />
+            ))}
+            <input type="hidden" name="pick" value="1" />
+            <input type="hidden" name="not" value={String(pick.id)} />
+            {/* keeps its id across the swap, so htmx gives focus back to it */}
+            <button type="submit" class="btn" id="play-again">
+              {t('tonight.again')}
+            </button>
+          </form>
+          <a href={seeAll.href}>{seeAll.label}</a>
+        </div>
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 type ListView = { mode: 'list'; fit: TonightGame[]; fitTotal: number; unknown: TonightGame[]; unknownTotal: number };
 type PickView = { mode: 'pick'; pick: TonightGame | null; fitTotal: number; unknownTotal: number };
 type View = ListView | PickView;
 
 /** The one sentence the live region reads out after every swap: how many fit, or what was picked. */
-export function statusLine(view: View, f: GameFilters): string {
-  const asked = describeFilters(f);
-  const n = view.unknownTotal;
-  const more = n ? ` ${n} more ${n === 1 ? 'game might fit, but is' : 'games might fit, but are'} missing details.` : '';
-  if (!view.fitTotal && !view.unknownTotal) {
-    return anyFilter(f) ? `No game fits ${asked}.` : 'No board games to play: none in the collection, or every copy is out on loan.';
-  }
+export function statusLine(view: View, f: GameFilters, i18n: Translator = ENGLISH): string {
+  const { t, n } = i18n;
+  const asked = describeFilters(f, i18n);
+  const more = view.unknownTotal ? ` ${n('play.more', view.unknownTotal)}` : '';
+  const noneFit = asked ? t('play.none_fit_asked', { asked }) : t('play.none_fit');
+  if (!view.fitTotal && !view.unknownTotal) return anyFilter(f) ? noneFit : t('play.none_here');
   if (view.mode === 'pick') {
-    if (!view.pick) return `No game fits${asked ? ` ${asked}` : ''}, so there is nothing to pick.${more}`;
-    return `Picked ${view.pick.title}, from ${games(view.fitTotal)} that fit.`;
+    if (!view.pick) return `${asked ? t('play.nothing_to_pick_asked', { asked }) : t('play.nothing_to_pick')}${more}`;
+    return n('play.picked', view.fitTotal, { title: view.pick.title });
   }
-  if (!view.fitTotal) return `No game fits ${asked}.${more}`;
-  return `${view.fitTotal === 1 ? '1 game fits' : `${view.fitTotal} games fit`}${asked ? ` ${asked}` : ''}.${more}`;
+  if (!view.fitTotal) return `${noneFit}${more}`;
+  return `${asked ? n('play.fit_asked', view.fitTotal, { asked }) : n('play.fit', view.fitTotal)}${more}`;
 }
 
 const listHref = (f: GameFilters) => {
@@ -175,6 +182,7 @@ const listHref = (f: GameFilters) => {
 };
 
 const Results: FC<{ view: View; f: GameFilters; today: string }> = ({ view, f, today }) => {
+  const { t, n } = useI18n();
   if (view.mode === 'pick') {
     const pick = view.pick;
     return pick ? (
@@ -183,18 +191,14 @@ const Results: FC<{ view: View; f: GameFilters; today: string }> = ({ view, f, t
         action="/play"
         params={gameFilterParams(f)}
         facts={<GameFacts game={pick} today={today} />}
-        again="Pick another"
-        seeAll={{ href: listHref(f), label: view.fitTotal === 1 ? 'See the game that fits' : `See all ${view.fitTotal} that fit` }}
+        seeAll={{ href: listHref(f), label: view.fitTotal === 1 ? t('play.see_one') : t('tonight.see_all', { count: view.fitTotal }) }}
       />
     ) : (
       <p class="muted play-empty">
         {view.unknownTotal ? (
-          <>
-            Nothing to pick from. <a href={listHref(f)}>See the {games(view.unknownTotal)} missing details</a> — one of
-            them might fit.
-          </>
+          <Fill text={t('play.pick_none_unknown')} with={{ link: <a href={listHref(f)}>{n('play.pick_none_link', view.unknownTotal)}</a> }} />
         ) : (
-          'Nothing to pick from — try more time, more players or another weight.'
+          t('play.pick_none')
         )}
       </p>
     );
@@ -204,100 +208,98 @@ const Results: FC<{ view: View; f: GameFilters; today: string }> = ({ view, f, t
       {view.fit.length ? (
         <>
           <GameList list={view.fit} today={today} />
-          {view.fitTotal > view.fit.length ? (
-            <p class="muted play-more">
-              Showing {view.fit.length} of {view.fitTotal}, in random order — narrow it down, or let it pick one.
-            </p>
-          ) : null}
+          {view.fitTotal > view.fit.length ? <p class="muted play-more">{t('tonight.showing', { shown: view.fit.length, total: view.fitTotal })}</p> : null}
         </>
       ) : (
-        <p class="muted play-empty">
-          {view.fitTotal || view.unknownTotal || anyFilter(f)
-            ? 'No game fits — try more time, more players or another weight.'
-            : 'No board games to play: none in the collection, or every copy is out on loan.'}
-        </p>
+        <p class="muted play-empty">{view.fitTotal || view.unknownTotal || anyFilter(f) ? t('play.none_fit_try') : t('play.none_here')}</p>
       )}
       {view.unknown.length ? (
         <section class="play-unknown" aria-labelledby="play-unknown-head">
           <h2 class="eyebrow" id="play-unknown-head">
-            Not enough details · {view.unknownTotal}
+            {t('play.unknown_head', { count: view.unknownTotal })}
           </h2>
-          <p class="muted">
-            These might fit, but their details don’t say what you asked about. Fill them in on each game’s page — its
-            Refresh from BGG button fills what’s blank.
-          </p>
+          <p class="muted">{t('play.unknown_help')}</p>
           <GameList list={view.unknown} today={today} />
-          {view.unknownTotal > view.unknown.length ? (
-            <p class="muted play-more">
-              Showing {view.unknown.length} of {view.unknownTotal}.
-            </p>
-          ) : null}
+          {view.unknownTotal > view.unknown.length ? <p class="muted play-more">{t('play.unknown_showing', { shown: view.unknown.length, total: view.unknownTotal })}</p> : null}
         </section>
       ) : null}
     </>
   );
 };
 
-const Filters: FC<{ f: GameFilters }> = ({ f }) => (
-  <form method="get" action="/play" class="play-filters" hx-get="/play" hx-target="#play-results" hx-swap="innerHTML">
-    <label>
-      Players
-      <input type="number" name="players" min="1" max="99" step="1" inputmode="numeric" value={f.players ?? ''} placeholder="Any" />
-    </label>
-    <label>
-      Time we have
-      <select name="time">
-        <option value="" selected={f.minutes === null}>
-          Any length
-        </option>
-        {/* a time from the URL that isn't one of the choices stays selected, rather than reading as "any" */}
-        {[...new Set([...TIME_CHOICES, ...(f.minutes !== null ? [f.minutes] : [])])]
-          .sort((a, b) => a - b)
-          .map((m) => (
-            <option value={String(m)} selected={f.minutes === m}>
-              Up to {minutesLabel(m)}
+const Filters: FC<{ f: GameFilters }> = ({ f }) => {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const weightChoice = (w: Weight) => {
+    const label = weightLabel(i18n, w);
+    if (w === 'light') return t('play.weight_under', { label, n: WEIGHT_BANDS[w].below });
+    if (w === 'heavy') return t('play.weight_up', { label, n: WEIGHT_BANDS[w].from });
+    return t('play.weight_between', { label, from: WEIGHT_BANDS[w].from, below: WEIGHT_BANDS[w].below });
+  };
+  return (
+    <form method="get" action="/play" class="play-filters" hx-get="/play" hx-target="#play-results" hx-swap="innerHTML">
+      <label>
+        {t('play.players')}
+        <input type="number" name="players" min="1" max="99" step="1" inputmode="numeric" value={f.players ?? ''} placeholder={t('play.any')} />
+      </label>
+      <label>
+        {t('play.time')}
+        <select name="time">
+          <option value="" selected={f.minutes === null}>
+            {t('play.time_any')}
+          </option>
+          {/* a time from the URL that isn't one of the choices stays selected, rather than reading as "any" */}
+          {[...new Set([...TIME_CHOICES, ...(f.minutes !== null ? [f.minutes] : [])])]
+            .sort((a, b) => a - b)
+            .map((m) => (
+              <option value={String(m)} selected={f.minutes === m}>
+                {t('play.time_up_to', { time: minutesText(i18n, m) })}
+              </option>
+            ))}
+        </select>
+      </label>
+      <label>
+        {t('play.weight')}
+        <select name="weight">
+          <option value="" selected={f.weight === null}>
+            {t('play.weight_any')}
+          </option>
+          {WEIGHTS.map((w) => (
+            <option value={w} selected={f.weight === w}>
+              {weightChoice(w)}
             </option>
           ))}
-      </select>
-    </label>
-    <label>
-      Weight
-      <select name="weight">
-        <option value="" selected={f.weight === null}>
-          Any weight
-        </option>
-        {WEIGHTS.map((w) => (
-          <option value={w} selected={f.weight === w}>
-            {WEIGHT_LABEL[w]} ({w === 'light' ? 'under 2' : w === 'heavy' ? '3 and up' : `${WEIGHT_BANDS[w].from} to under ${WEIGHT_BANDS[w].below}`})
-          </option>
-        ))}
-      </select>
-    </label>
-    <div class="play-buttons">
-      <button type="submit" class="btn">
-        Show games
-      </button>
-      <button type="submit" name="pick" value="1">
-        Pick one for us
-      </button>
-    </div>
-  </form>
-);
+        </select>
+      </label>
+      <div class="play-buttons">
+        <button type="submit" class="btn">
+          {t('play.show')}
+        </button>
+        <button type="submit" name="pick" value="1">
+          {t('tonight.pick_one')}
+        </button>
+      </div>
+    </form>
+  );
+};
 
 play.get('/play', async (c) => {
   const q = c.req.query();
   const f = parseGameFilters(q);
   const picking = q['pick'] === '1';
   const today = todayOf(c);
+  const i18n = c.get('i18n');
+  const { t } = i18n;
   const view: View = picking
     ? { mode: 'pick', ...(await pickGameForTonight(c.env.DB, f, shownPick(q['not']))) }
     : { mode: 'list', ...(await gamesForTonight(c.env.DB, f, TONIGHT_LIMIT)) };
-  const status = statusLine(view, f);
+  const status = statusLine(view, f, i18n);
   // one URL answers both ways (the whole page, or the results for htmx), so a cache must key on the header
   c.header('Vary', 'HX-Request');
 
   if (c.req.header('HX-Request')) {
-    return c.html(
+    return partial(
+      c,
       <>
         <Results view={view} f={f} today={today} />
         {/* out of band, into the live region that was already on the page, so a screen reader hears the change */}
@@ -310,12 +312,12 @@ play.get('/play', async (c) => {
 
   return page(
     c,
-    'Play tonight',
+    t('shelf.play_tonight'),
     <>
       <div class="page-head">
         <div>
-          <h1>What should we play tonight?</h1>
-          <span class="sub">BOARD GAMES ON THE SHELVES, NOT OUT ON LOAN</span>
+          <h1>{t('play.title')}</h1>
+          <span class="sub">{t('play.sub')}</span>
         </div>
       </div>
       <Filters f={f} />

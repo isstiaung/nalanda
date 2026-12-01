@@ -18,7 +18,6 @@ export const WEIGHT_BANDS: Record<Weight, { from: number; below: number }> = {
   heavy: { from: 3, below: 6 }, // 5 is the top of BGG's scale; `below` only has to clear it
 };
 
-export const WEIGHT_LABEL: Record<Weight, string> = { light: 'Light', medium: 'Medium', heavy: 'Heavy' };
 
 /** Which band a weight falls in, or null for none (no votes, or off the scale). */
 export function weightBand(w: number | null | undefined): Weight | null {
@@ -38,14 +37,6 @@ export const MAX_PLAYERS = 99;
  * that many: "2 players" with no maximum is the narrowest reading, and the conservative one.
  */
 export const FEWEST_PLAYERS = 1;
-
-/** "45 min", "1 hour", "1½ hours", "3 hours". */
-export function minutesLabel(m: number): string {
-  if (m < 60) return `${m} min`;
-  if (m % 60 === 0) return m === 60 ? '1 hour' : `${m / 60} hours`;
-  if (m % 30 === 0) return `${Math.floor(m / 60)}½ hours`;
-  return `${m} min`;
-}
 
 /** What the household asked for: each null means "any". */
 export type GameFilters = { players: number | null; minutes: number | null; weight: Weight | null };
