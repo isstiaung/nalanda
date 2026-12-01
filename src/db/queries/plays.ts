@@ -1,6 +1,7 @@
 // Plays, what to play tonight, and now reading & playing — part of src/db/queries.ts, which re-exports what the app uses (ARCH.md §13).
 import { count, desc, sql } from 'drizzle-orm';
 import { FEWEST_PLAYERS, WEIGHT_BANDS, type GameFilters } from '../../lib/games';
+import type { SpinFilters } from '../../lib/spin';
 import { MAX_PLAYS_PER_ITEM, RECENT_PLAYS, type CellPlay, type PersonPlay } from '../../lib/plays';
 import * as s from '../schema';
 import type { Item, MediaType } from '../schema';
@@ -153,6 +154,111 @@ export async function pickGameForTonight(
   if (!row) return { pick: null, fitTotal: 0, unknownTotal: 0 };
   const { fit, fits, n, ...game } = row;
   return { pick: fit === 1 ? game : null, fitTotal: fits, unknownTotal: n - fits };
+}
+
+// ---------- what should we spin tonight (ARCH.md §16 #107) ----------
+
+/** A record as "What should we spin tonight?" lists it: the forms it is held in, its year when `published` starts with one, and its last play. */
+export type TonightRecord = Pick<Item, 'id' | 'title' | 'creators' | 'coverKey' | 'mediaType' | 'formats'> & {
+  year: number | null;
+  lastPlayed: string | null;
+};
+
+/** What the form may offer, read from the records that are here: the tags on them, and the decades they come from. */
+export type SpinChoices = { tags: string[]; decades: number[] };
+
+/** At most this many tags in the form's list — a household's whole vocabulary, in practice. */
+const SPIN_TAG_CHOICES = 300;
+
+/**
+ * Every record that could go on tonight — in the collection (copies > 0) with a copy not out on loan, as the games
+ * are (#60). `year` is the first four digits of `published` ("1977", "1977-03-01"), else none.
+ */
+const SPIN_HERE = `
+here AS (
+  SELECT i.id, i.title, i.creators, i.cover_key, i.media_type, i.formats,
+         CASE WHEN trim(i.published) GLOB '[0-9][0-9][0-9][0-9]*' THEN CAST(substr(trim(i.published), 1, 4) AS INTEGER) END AS year
+  FROM items i
+  WHERE i.media_type = 'vinyl'
+    AND i.copies > (SELECT count(*) FROM loans l WHERE l.item_id = i.id AND l.returned_on IS NULL)
+)`;
+
+/**
+ * The records that fit. ?1 a format code (one of src/lib/formats.ts's, never free text — it sits inside a LIKE), ?2 a
+ * tag, ?3 a decade's first year, ?4 months without a play counted back from ?5 (the device's today), ?6 1 for never
+ * played; NULL (0 for ?6) is any. A record with no format, or no year, fits only while that isn't asked about.
+ */
+const SPIN_CTE = `
+WITH ${SPIN_HERE},
+c AS (
+  SELECT h.* FROM here h
+  WHERE (?1 IS NULL OR (',' || h.formats || ',') LIKE '%,' || ?1 || ',%')
+    AND (?2 IS NULL OR h.id IN (SELECT it.item_id FROM item_tags it JOIN tags t ON t.id = it.tag_id WHERE t.name = ?2))
+    AND (?3 IS NULL OR h.year BETWEEN ?3 AND ?3 + 9)
+    AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM plays p WHERE p.item_id = h.id AND p.played_on >= date(?5, '-' || ?4 || ' months')))
+    AND (?6 = 0 OR NOT EXISTS (SELECT 1 FROM plays p WHERE p.item_id = h.id))
+)`;
+
+const SPIN_COLUMNS = `id, title, creators, cover_key AS coverKey, media_type AS mediaType, formats, year,
+  (SELECT max(p.played_on) FROM plays p WHERE p.item_id = r.id) AS lastPlayed`;
+
+const spinBinds = (f: SpinFilters, today: string) => [
+  f.format,
+  f.tag,
+  f.decade,
+  typeof f.rest === 'number' ? f.rest : null,
+  today,
+  f.rest === 'never' ? 1 : 0,
+];
+
+/**
+ * The records that fit tonight, in random order — at most `limit` of them, or with `pick` one alone, `notId` (the pick
+ * just shown) sorted last so "Not this one" repeats it only when nothing else fits — and how many fit in all. With
+ * `choices`, what the form offers rides in the same batch, so the page's results are one D1 call either way.
+ */
+export async function recordsForTonight(
+  d1: D1Database,
+  filters: SpinFilters,
+  today: string,
+  opts: { limit: number; pick?: boolean; notId?: number | null; choices?: boolean },
+): Promise<{ records: TonightRecord[]; total: number; choices: SpinChoices | null }> {
+  const results = opts.pick
+    ? d1
+        .prepare(
+          `${SPIN_CTE}
+           SELECT ${SPIN_COLUMNS}, count(*) OVER () AS n FROM c r ORDER BY id = ?7, random() LIMIT 1`,
+        )
+        .bind(...spinBinds(filters, today), opts.notId ?? 0)
+    : d1
+        .prepare(
+          `${SPIN_CTE}
+           SELECT ${SPIN_COLUMNS}, n FROM (
+             SELECT c.*, row_number() OVER (ORDER BY random()) AS rn, count(*) OVER () AS n FROM c
+           ) r
+           WHERE rn <= ?7
+           ORDER BY rn`,
+        )
+        .bind(...spinBinds(filters, today), opts.limit);
+  const offered = d1
+    .prepare(
+      `WITH ${SPIN_HERE}
+       SELECT kind, value FROM (
+         SELECT 'tag' AS kind, t.name AS value FROM tags t
+         WHERE t.id IN (SELECT it.tag_id FROM item_tags it JOIN here h ON h.id = it.item_id)
+         ORDER BY t.name LIMIT ${SPIN_TAG_CHOICES}
+       )
+       UNION ALL
+       SELECT kind, value FROM (SELECT DISTINCT 'decade' AS kind, CAST(year / 10 * 10 AS TEXT) AS value FROM here WHERE year IS NOT NULL ORDER BY 2)`,
+    );
+  const [found, lists] = await d1.batch<Record<string, unknown>>(opts.choices ? [results, offered] : [results]);
+  const rows = (found?.results ?? []) as Array<TonightRecord & { n: number }>;
+  const choices: SpinChoices | null = opts.choices ? { tags: [], decades: [] } : null;
+  for (const { kind, value } of (lists?.results ?? []) as Array<{ kind: string; value: string }>) {
+    if (kind === 'tag') choices?.tags.push(value);
+    else choices?.decades.push(Number(value));
+  }
+  const records = rows.map(({ id, title, creators, coverKey, mediaType, formats, year, lastPlayed }) => ({ id, title, creators, coverKey, mediaType, formats, year, lastPlayed }));
+  return { records, total: rows[0]?.n ?? 0, choices };
 }
 
 /**

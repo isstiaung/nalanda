@@ -27,6 +27,7 @@ import loanRoutes from './routes/loans';
 import { MISSING_ASSET, notFound } from './routes/notfound';
 import notificationsRoutes from './routes/notifications';
 import playRoutes from './routes/play';
+import spinRoutes from './routes/spin';
 import recommendationsRoutes from './routes/recommendations';
 import searchRoutes from './routes/search';
 import settingsRoutes from './routes/settings';
@@ -190,6 +191,7 @@ app.route('/', goalRoutes);
 app.route('/', nowRoutes); // what's being read and played, in the app only (§16 #104)
 app.route('/', yearReviewRoutes); // in the app only: never on share pages or to connections (§16 #59)
 app.route('/', playRoutes);
+app.route('/', spinRoutes); // the records' twin of it (§16 #107)
 app.route('/', libraryRoutes);
 app.route('/', shareAdminRoutes);
 app.route('/', itemRoutes);

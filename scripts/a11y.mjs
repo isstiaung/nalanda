@@ -576,6 +576,9 @@ function pageList(ids) {
     ['Edit: board game', `/items/${ids.game}/edit`],
     ['Edit: record (grades)', `/items/${ids.record}/edit`],
     ['Plays: every play of a game', `/items/${ids.game}/plays`],
+    ['Spin tonight: the records that fit', '/spin'], // §16 #107
+    ['Spin tonight: a pick', '/spin?pick=1'],
+    ['Spin tonight: nothing fits', '/spin?format=cassette&rest=never'],
     ['Series', '/series'],
     ['Series: one series', `/series/${ids.seriesId}`],
     ['Creators', '/creators'],
@@ -1026,6 +1029,17 @@ async function interactions(context, ids, variant) {
       await htmxDone(page, '#read-next', () => page.locator('#read-next-another').press('Enter'));
       await axe(page, where('Overview → Read next → Another'), variant.name);
       await focusKept(page, where('Overview → Read next → Another'));
+    });
+
+    // "What should we spin tonight?" (§16 #107): the filter form swaps #play-results, and "Not this one" draws again
+    // with focus kept on the button
+    await step('Spin tonight → Show records → Not this one', async () => {
+      await open(page, '/spin');
+      await htmxDone(page, '#play-results', () => page.locator('.play-filters button[name="pick"]').press('Enter'));
+      await axe(page, where('Spin tonight → Pick one for us'), variant.name);
+      await htmxDone(page, '#play-results', () => page.locator('#play-again').press('Enter'));
+      await axe(page, where('Spin tonight → Not this one'), variant.name);
+      await focusKept(page, where('Spin tonight → Not this one'));
     });
 
     // A failed htmx request (§16 #65): Another answered 500 by the browser itself, so nothing on the server changes.

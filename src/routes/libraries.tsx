@@ -363,6 +363,12 @@ libraries.get('/libraries/:id', async (c) => {
               {t('shelf.play_tonight')}
             </a>
           ) : null}
+          {/* and the records: "What should we spin tonight?" (§16 #107) */}
+          {mediaTypes.includes('vinyl') || items.some((i) => i.mediaType === 'vinyl') ? (
+            <a href="/spin" class="btn">
+              {t('shelf.spin_tonight')}
+            </a>
+          ) : null}
           <a href="/add" class="btn">
             {t('shelf.add_items')}
           </a>

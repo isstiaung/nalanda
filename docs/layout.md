@@ -83,6 +83,9 @@ src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's devi
                    games.ts (a board game's weight bands, the play-tonight filters, and what "Refresh
                    from BGG" may fill; the filtering SQL is gamesForTonight in queries.ts, the page
                    routes/play.tsx, ARCH.md §16 #60),
+                   spin.ts (the records' twin: the spin-tonight filters — format, tag, decade, not played
+                   lately; the SQL is recordsForTonight in queries.ts, the page routes/spin.tsx, which
+                   shares play.tsx's list and pick — ARCH.md §16 #107),
                    money.ts (purchase prices: minor units, parsing, exact formatting, currency codes —
                    ARCH.md §16 #61),
                    custom.ts (the household's custom fields: what a value may be by kind, the item form's
