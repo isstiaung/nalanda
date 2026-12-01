@@ -9,6 +9,7 @@ import paletteJs from '../public/palette.js?raw';
 import swSource from '../public/sw.js?raw';
 import { createLibrary, createUser, searchItems, setUserLocale } from '../src/db/queries';
 import { createSessionToken, SESSION_COOKIE } from '../src/lib/auth';
+import { paletteQuery } from '../src/views/palette';
 import { as, book, html, member, type Member } from './member-helpers';
 
 /** The palette's answer for `q`, as htmx asks for it. */
@@ -254,6 +255,43 @@ describe('GET /palette', () => {
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe('/search?q=le%20guin');
     expect((await as(asha, '/palette')).headers.get('location')).toBe('/search');
+  });
+
+  it('cuts a long query between characters, never through one: half an emoji would be a 500', async () => {
+    const { asha } = await household();
+    // 101 UTF-16 units: a cut at 100 units keeps half the emoji, which encodeURIComponent refuses
+    const q = `${'a'.repeat(99)}🙂`;
+    const res = await as(asha, `/palette?q=${encodeURIComponent(q)}`, { htmx: true });
+    expect(res.status).toBe(200);
+    expect(options(await res.text()).at(-1)!.href).toBe(`/search?q=${encodeURIComponent(q)}`); // 100 characters: whole
+    const longer = await as(asha, `/palette?q=${encodeURIComponent(`${'a'.repeat(100)}🙂`)}`, { htmx: true });
+    expect(options(await longer.text()).at(-1)!.href).toBe(`/search?q=${'a'.repeat(100)}`);
+    const page = await as(asha, `/palette?q=${encodeURIComponent(q)}`);
+    expect(page.status).toBe(302);
+    expect(page.headers.get('location')).toBe(`/search?q=${encodeURIComponent(q)}`);
+    expect(paletteQuery('ab\ud83d')).toBe('ab'); // half a pair that arrives alone is dropped
+    expect(paletteQuery('  é🙂  ')).toBe('é🙂');
+  });
+
+  it('finds a shelf or a series whose name has a capital outside ASCII, however it is typed', async () => {
+    const { asha } = await household();
+    const shelf = await createLibrary(env.DB, 'Österreich Élan');
+    const volume = await book(asha, { libraryId: shelf.id, title: 'Volume one' });
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO series (name, key) VALUES ('Ökonomie', 'ökonomie'), ('Ödland', 'ödland')"),
+      env.DB.prepare("UPDATE items SET series_id = (SELECT id FROM series WHERE key = 'ökonomie') WHERE id = ?1").bind(volume.id),
+    ]);
+    for (const q of ['Österreich', 'österreich', 'ÖSTERREICH', 'Élan', 'élan', 'sterreich']) {
+      expect(options(await answer(asha, q)).map((o) => o.href), q).toContain(`/libraries/${shelf.id}`);
+    }
+    for (const q of ['Ökonomie', 'ökonomie', 'ÖKO']) {
+      const found = options(await answer(asha, q)).filter((o) => o.href.startsWith('/series/'));
+      expect(found.map((o) => o.text), q).toEqual(['Ökonomie']);
+    }
+    expect(options(await answer(asha, 'ödland')).some((o) => o.href.startsWith('/series/'))).toBe(false); // no item in it: not offered
+    // the earliest match first, then by name
+    await createLibrary(env.DB, 'Dune élan');
+    expect(options(await answer(asha, 'élan')).filter((o) => o.href.startsWith('/libraries/')).map((o) => o.text)).toEqual(['Dune élan', 'Österreich Élan']);
   });
 });
 

@@ -320,6 +320,8 @@ describe('POST /libraries/:id/stocktake/report', () => {
     expect((await report(ravi, shelf.id, { codes: [], seen: [1.5] })).status).toBe(400);
     expect((await report(ravi, shelf.id, { codes: [], seen: Array.from({ length: STOCKTAKE_SCANS + 1 }, (_, i) => i + 1) })).status).toBe(400);
     expect((await report(ravi, shelf.id, { codes: [], location: 7 })).status).toBe(400);
+    // half a surrogate pair, which JSON can spell: refused, not a 500 from the links the report would build of it
+    expect((await report(ravi, shelf.id, { codes: [] }, { raw: `{"codes":[],"last":true,"scanOwner":${JSON.stringify(await scanQueueOwner(env.SESSION_SECRET, ravi))},"location":"Box \\ud83d"}` })).status).toBe(400);
     expect((await report(ravi, shelf.id + 99, { codes: [] })).status).toBe(404);
   });
 
