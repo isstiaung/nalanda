@@ -182,6 +182,27 @@ describe('description cleaning', () => {
     );
   });
 
+  // A provider's text is anyone's to write — Open Library's is edited by the public — and has no length of its own.
+  // `<[^>]+>` and the link patterns read on to the end of the text from every "<", "[" or "](" that nothing closed:
+  // twenty thousand of one took half a second of the lookup or backfill pass that met them, and many times that here.
+  it('cleans text of any length in time that grows with it, whatever it is made of', () => {
+    const n = 40_000;
+    const tail = ' and then forty characters or more of ordinary text.';
+    const started = Date.now();
+    for (const hostile of ['<', '[', '[a](', '[a][', '](', '**', '__a', '`', '> ', '<br ', ' *a', '&', '# ']) {
+      expect(cleanDescription(hostile.repeat(n / hostile.length) + tail), hostile).toContain('ordinary text');
+    }
+    expect(cleanDescription(`A line${' '.repeat(n)}\n${' '.repeat(n)}and another, with a long gap before the break.`)).toContain('and another');
+    expect(Date.now() - started).toBeLessThan(1000);
+    // and links read as they always did: an address with a bracket of its own still ends at the first ")"
+    expect(cleanDescription('See [the book](https://example.com/a_(novel)) and [another](https://example.com/b), then <b>this</b>, at length.')).toBe(
+      'See the book) and another, then this, at length.',
+    );
+    expect(cleanDescription('An unclosed [bracket and a (parenthesis stay as they were written, and a < b stays too.')).toBe(
+      'An unclosed [bracket and a (parenthesis stay as they were written, and a < b stays too.',
+    );
+  });
+
   it('rejects a stub too short to be worth storing', () => {
     expect(cleanDescription('First published 1944.')).toBeNull();
     expect(cleanDescription('   ')).toBeNull();

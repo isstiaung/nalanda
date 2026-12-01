@@ -107,16 +107,27 @@ export function creatorsMatch(subject: string | null | undefined, candidate: str
 const MIN_DESCRIPTION = 40;
 
 /**
+ * Markdown's `[text](address)` → text. In two steps, so neither reads to the end of the text again and again: the
+ * whole text up to its last ")" in one match — past it no link can close, and `\([^)]+\)` would look for one from
+ * every "](" — and inside that, the links, their text stopping at any bracket.
+ */
+const INLINE_LINKS = /^[\s\S]*\)/;
+const unlinked = (upToLastClose: string): string => upToLastClose.replace(/\[([^[\]]+)\]\([^)]+\)/g, '$1');
+
+/**
  * Provider blurbs arrive as markdown (Open Library) or HTML (Google Books), and item pages render
  * plain text — raw asterisks and <p> tags would show literally. Returns null for a stub.
  */
 export function cleanDescription(raw: string | null | undefined): string | null {
   if (!raw) return null;
+  // A provider's text is anyone's to write (Open Library is edited by the public), and it has no length of its own:
+  // every pattern here stops at the next opener as well as at its closer — `<[^<>]+>`, never `<[^>]+>` — so none reads
+  // to the end of the text from each of ten thousand "<" or "[" that nothing closes.
   const text = raw
     .replace(/\r/g, '')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/p>/gi, '\n\n')
-    .replace(/<[^>]+>/g, '')
+    .replace(/<[^<>]+>/g, '')
     // Blockquoted excerpts ("> One of my favourite novels…") would render as a literal >. Stripped before
     // entities are decoded: a markdown quote marker is a literal >, while an escaped &gt; is text — Google
     // Books' "&gt;50 recipes" must stay ">50 recipes", not lose its symbol.
@@ -131,10 +142,10 @@ export function cleanDescription(raw: string | null | undefined): string | null 
     .filter((line) => !/^\s*\[\d+\]:\s*http/i.test(line))
     .join('\n')
     .replace(/\(\[source\]\[\d+\]\)/gi, '')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(INLINE_LINKS, unlinked)
     // Reference-style links: Open Library's work records quote reviews as "[Comment by X][1]"
     // with the target defined on a line already dropped above, leaving bare brackets on the page.
-    .replace(/\[([^\]\n]+)\]\[[^\]\n]*\]/g, '$1')
+    .replace(/\[([^[\]\n]+)\]\[[^[\]\n]*\]/g, '$1')
     .replace(/(\*\*|__)(.*?)\1/g, '$2')
     .replace(/(^|\s)[*_]([^*_\n]+)[*_](?=\s|$|[.,;:!?])/g, '$1$2')
     .replace(/^#{1,6}\s+/gm, '')
