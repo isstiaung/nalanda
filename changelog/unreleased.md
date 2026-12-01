@@ -19,6 +19,10 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Fixed
 
+- **A long run of spaces in an item's creators slowed pages for everyone.** The creators field takes any length, and
+  the trim that splits it into people took time with the square of a run of spaces: one item saved with forty
+  thousand of them between two letters added seconds to the creators index, that item's page and every import's title
+  matching — past a Worker's CPU limit — until someone edited it. The trim now takes time in proportion to the length.
 - A JSON body that wasn't an object (`null`, a number), or an import row with a cell that wasn't text, ended the
   CSV import, the Kindle import, "Add all" and the cover backfill in a 500. They now answer 400, or skip the row and
   count it.
