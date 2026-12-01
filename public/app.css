@@ -1600,7 +1600,8 @@ button.bulk-clear { height: 24px; padding: 0 0.45rem; font-weight: 400; }
 .play-players { flex: 1 1 12rem; min-width: 0; font-size: 12.5px; color: var(--ink-2); overflow-wrap: anywhere; }
 .play-players strong { color: var(--ink); font-weight: 600; }
 .play-won { font-family: var(--mono); font-size: 11px; color: var(--ink-2); }
-.play-edit { font-size: 11.5px; color: var(--ink-3); }
+/* Players and Remove keep the row's right edge, on the date's line or under a long list of names */
+.play-edit { margin-left: auto; font-size: 11.5px; color: var(--ink-3); }
 .play-edit:hover { color: var(--accent); }
 .play-who { flex: 1 1 100%; margin-top: 0.3rem; font-size: 13px; }
 .play-who > summary { cursor: pointer; width: fit-content; color: var(--ink-2); font-size: 12.5px; }
@@ -1615,7 +1616,11 @@ button.bulk-clear { height: 24px; padding: 0 0.45rem; font-weight: 400; }
 .player-name { min-width: 0; overflow-wrap: anywhere; }
 .players-form { max-width: 34rem; }
 .play-tally { margin-top: 0.8rem; max-width: 26rem; }
-.play-tally .num { text-align: right; }
+/* the figures take what they need and the name the rest, wrapping: Wins is in sight at any width, with nothing to scroll */
+.play-tally .num { text-align: right; width: 1%; }
+/* a person's name, as typed — not a column heading's small capitals */
+.play-tally tbody th { font-family: inherit; font-size: 13px; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--ink); white-space: normal; overflow-wrap: anywhere; background: none; }
+.play-tally tbody tr:last-child th { border-bottom: none; }
 .players-form .form-note { margin: 0.8rem 0 0; }
 .players-form .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: 0.9rem; }
 
