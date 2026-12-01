@@ -1,6 +1,6 @@
 # §16 #115 — A share link may have Year in review pages — the household's year over the link's items, by the app's own counter — and, by a second switch, its members' reading goals by display name; both off everywhere until an admin says
 
-**Decided:** 2026-12-02. Cited as `ARCH.md §16 #115`; "§N" is a section of [ARCH.md](../../ARCH.md), "#N" another decision here.
+**Decided:** 2026-12-02. **Amended 2026-12-02:** the owner decided reading counts a book whether or not the household owns it (e-books are catalogued Not owned). Cited as `ARCH.md §16 #115`; "§N" is a section of [ARCH.md](../../ARCH.md), "#N" another decision here.
 
 The Year in review (#59) was in the app only, and reading goals (#49) went only to connections: "never on share
 pages" in both decisions. **The owner approved** a public Year in review on a share link and, separately, reading
@@ -20,9 +20,12 @@ a goal never reached one.
   `shareFilters()`, the listing's own filter, turned into text with its binds numbered — and nobody as the member.
   One counter: a test holds a link's figures equal to the app's household column when the link holds everything.
   So no figure can name a title the link doesn't already expose.
-- **Reading counts owned books only.** A Not owned item never claims a read (#13): a finish of one is in no figure
-  and names no title, here as on its own page. The page says so ("books not owned are left out"). Plays count
-  whatever the holding, as an item's own share page counts them (#54).
+- **Reading counts a book owned or not,** exactly as the app's own page counts it — the owner's decision: e-books
+  are catalogued Not owned (`copies = 0`), and a book read is a book read. Every reading figure takes them: finished,
+  pages, the chart, authors, tags, ratings, longest and shortest. The link's own filters still decide what is inside
+  it, so a link captured as owned-only counts only owned books. A Not owned item's **own** share page still claims
+  no read (#13): that is `toPublicItem()`'s rule and it is unchanged — the year page names such a book as finished
+  that year, its own page does not say it was read. Plays count whatever the holding too (#54).
 - **What it shows:** books finished and pages read (and how many had no length); the month-by-month chart, with its
   table for a screen reader; most-read authors; most-used tags — the tags of the link's own items, which their share
   pages already show, as text; the average rating given and the highest rated; the longest and the shortest book,
@@ -72,7 +75,7 @@ display name; goals while names are off; a generated image; a year page for a ye
 either on a gift list; starting a new instance with either on.
 
 `test/share-year.spec.ts` holds it: off on a new and an upgraded instance; 404s with the unknown-path body and
-every other page byte for byte; the figures, and nothing outside the link or not owned; no name, no date, no
+every other page byte for byte; the figures, a not-owned book among them, and nothing outside the link; no name, no date, no
 fastest read; the card; this year worked out at run time, and 1 January; the app's counter and the link's agreeing;
 the D1 calls; goals under every combination of the three switches, a rename, a removal, a games-only link; the
 admin-only switches. `test/privacy-canary.spec.ts` crawls the pages with the switches off and on.

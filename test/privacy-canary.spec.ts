@@ -161,6 +161,9 @@ async function household(opts: { extras: boolean } = { extras: true }) {
   await setWant(env.DB, wanted.id, asha.id, true);
   await addPurchaseLink(env.DB, wanted.id, { label: 'A shop', url: `https://shop.example/${LINK}` });
   const borrowed = await createItem(env.DB, { ...secret, libraryId: shelf.id, mediaType: 'book', title: 'Canary Borrowed', copies: 0 });
+  // …and being read all the same, with a page recorded: Reading now lists it, Not owned, and never its page
+  await startRead(env.DB, borrowed.id, NEVER_ON_SHARES.openReadBegan, asha.id);
+  await addProgress(env.DB, borrowed.id, 66, asha.id);
   expect(
     await borrowIfNotOwned(env.DB, { itemId: borrowed.id, lender: NEVER.lender, borrowedOn: '2026-01-02', contact: NEVER.borrowerContact, dueOn: NEVER.loanDue, note: NEVER.lenderNote }),
   ).toBe(true);
@@ -269,12 +272,18 @@ describe('the canaries', () => {
       expect(body, extra).toContain('Asha of the Hill'); // names are on: the display name went, so the username had its chance
     }
     // Reading now: the book being read, its reader — without a display name, "A member" — and their page, since
-    // progress and names are on; then the record and the game in the order played. No date of any of it, nobody at a
-    // play, and never a book the household doesn't own.
+    // progress and names are on; the book the household doesn't own, its reader named, badged Not owned and with no
+    // page (its own share page shows none); then the record and the game in the order played. No date of any of it,
+    // nobody at a play.
     const now = pages.get(`/share/${h.shelfShare.token}/now`)!;
     expect(now).toMatch(/Canary Book[\s\S]*A member[\s\S]*p\. 40[\s\S]*Recently played/);
     expect(now.slice(now.indexOf('Recently played'))).toMatch(/Canary (Record|Game)[\s\S]*Canary (Record|Game)/);
-    expect(now).not.toMatch(/Canary Wanted|Canary Borrowed|Asha of the Hill|\d{4}-\d{2}-\d{2}/);
+    const reading = now.slice(0, now.indexOf('Recently played'));
+    expect(reading).toMatch(/Canary Borrowed[\s\S]*Not owned[\s\S]*Asha of the Hill/);
+    expect(reading).not.toMatch(/p\. 66|22%/);
+    expect(pages.get(`/share/${h.shelfShare.token}/items/${h.items.borrowed.id}`)).not.toMatch(/p\. 66|progress-track/);
+    expect(now).not.toMatch(/Canary Wanted|\d{4}-\d{2}-\d{2}/);
+    expect(now.slice(now.indexOf('Recently played'))).not.toContain('Asha of the Hill');
     // Year in review: a page for each year the link has something for — the summary read's, the other read's, the
     // plays' — each a count a month and never a day; the goal on its own year's page alone, by display name
     for (const year of [2019, 2011, 2017]) expect(paths).toContain(`/share/${h.shelfShare.token}/year/${year}`);

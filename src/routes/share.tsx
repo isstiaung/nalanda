@@ -755,8 +755,8 @@ share.get('/:token/reviews.rss', (c) => reviewsFeed(c, c.req.param('token'), 'rs
 // ---------- what a link's household is reading now, and played last (ARCH.md §16 #114) ----------
 
 /**
- * A link's Reading now page: the books inside it that someone is reading at the moment, and its games and records in
- * the order last played. Only while an admin has the page switched on; a gift list never has one. A book's page and
+ * A link's Reading now page: the books inside it that someone is reading at the moment — owned or not, a Not owned one
+ * badged as a listing badges it — and its games and records in the order last played. Only while an admin has the page switched on; a gift list never has one. A book's page and
  * bar only while reading progress is on for share pages too, a reader's name only while names are — the display name,
  * or "A member" as a shared item's page signs someone without one. Never a start date or how long, never a play's
  * date or who played: the second list is titles, in order.
@@ -771,7 +771,8 @@ share.get('/:token/now', async (c) => {
   const { t } = i18n;
   const lines = reading.map((r) => {
     const item = toPublicItem(r.item);
-    // the whitelist's own rule for progress (owned, a book, a page recorded), for this line's page
+    // the whitelist's own rule for progress (owned, a book, a page recorded), for this line's page: a book the household
+    // doesn't own is listed, with its Not owned badge, and shows no page here — its own share page shows none (§16 #13)
     const page = settings.progressOnShares && item.inCollection && item.mediaType === 'book' && r.page ? r.page : null;
     return { item, by: names ? (r.by ?? t('share.a_member')) : null, progress: page ? { page, length: item.length, percent: progressPercent(page, item.length) } : null };
   });
@@ -800,6 +801,7 @@ share.get('/:token/now', async (c) => {
                 <p class="share-review-item">
                   <a href={`/share/${token}/items/${l.item.id}`}>{l.item.title}</a>
                   {l.item.creators ? <small class="muted">{l.item.creators}</small> : null}
+                  {!l.item.inCollection ? <NotOwnedPill /> : null}
                 </p>
                 {l.by !== null || l.progress ? (
                   <p class="review-by">

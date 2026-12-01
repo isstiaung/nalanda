@@ -1,5 +1,5 @@
 // Share links and their feeds — part of src/db/queries.ts, which re-exports what the app uses (ARCH.md §13).
-import { and, asc, count, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import * as s from '../schema';
 import type { Item, ItemStatus, MediaType, Share } from '../schema';
 import { PLAYABLE_TYPES } from '../../lib/plays';
@@ -159,9 +159,10 @@ export type ShareNow = { reading: Array<{ item: Item; by: string | null; page: n
 /**
  * The reading still going on among a share link's items, and what was played last, in one D1 call. "Going on" is what
  * the app's own Now page means (§16 #104): a read whose own status is in progress — one per person per item — never
- * `items.status`. Only books, only inside the link (itemFilterWhere(), as its listing), and only books the household
- * owns: a Not owned item never claims a read (§16 #13). Nothing here reads a start date or when a page was recorded,
- * and the order is by title, so it says nothing of when anything began.
+ * `items.status`. Only books, only inside the link (itemFilterWhere(), as its listing) — owned or not, as the app's
+ * page lists them (the owner's decision of 2026-12-02): the link's own filters decide what is inside it, and the route
+ * shows no page for a book the household doesn't own, as that book's share page shows none (§16 #13). Nothing here
+ * reads a start date or when a page was recorded, and the order is by title, so it says nothing of when anything began.
  * `names` false: one line a book, and neither a reader nor a reader's own page is read — `page` is then the item's
  * latest, the one its share page shows. `names` true: one line per open read, with its reader's display name (null
  * for a member without one) and that read's own latest page. `progress` false reads no page at all.
@@ -171,7 +172,7 @@ export type ShareNow = { reading: Array<{ item: Item; by: string | null; page: n
 export async function shareNow(d1: D1Database, libraryId: number | null, f: ItemFilters, opts: { names: boolean; progress: boolean }): Promise<ShareNow> {
   const dbi = db(d1);
   const inLink = itemFilterWhere(libraryId, f);
-  const ownedBook = and(inLink, eq(s.items.mediaType, 'book'), gt(s.items.copies, 0));
+  const book = and(inLink, eq(s.items.mediaType, 'book'));
   const open = sql`${s.reads.status} = 'in_progress'`;
   const played = dbi
     .select()
@@ -187,7 +188,7 @@ export async function shareNow(d1: D1Database, libraryId: number | null, f: Item
       dbi
         .select()
         .from(s.items)
-        .where(and(ownedBook, sql`${s.items.id} IN (SELECT ${s.reads.itemId} FROM ${s.reads} WHERE ${open})`))
+        .where(and(book, sql`${s.items.id} IN (SELECT ${s.reads.itemId} FROM ${s.reads} WHERE ${open})`))
         .orderBy(asc(s.items.title), asc(s.items.id))
         .limit(SHARE_NOW_READING),
       played,
@@ -204,7 +205,7 @@ export async function shareNow(d1: D1Database, libraryId: number | null, f: Item
       .from(s.reads)
       .innerJoin(s.items, eq(s.items.id, s.reads.itemId))
       .leftJoin(s.users, eq(s.users.id, s.reads.readerId))
-      .where(and(ownedBook, open))
+      .where(and(book, open))
       .orderBy(asc(s.items.title), asc(s.items.id), sql`${s.users.displayName} IS NULL`, asc(s.users.displayName), asc(s.reads.id))
       .limit(SHARE_NOW_READING),
     played,

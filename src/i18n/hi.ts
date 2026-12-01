@@ -762,7 +762,7 @@ export const hi: Pack = {
     'share.year_preview_other': 'किताबों में हमारा {year} — {count} पूरी',
     'share.year_preview_plays': 'रिकॉर्ड और खेलों में हमारा {year}',
     'share.year_pick': 'साल',
-    'share.year_scope': 'केवल इस लिंक की चीज़ों पर गिना गया। किताब उस साल में गिनी जाती है जिसमें वह पूरी हुई, दोबारा पढ़ना भी; जो किताबें अपनी नहीं हैं वे छोड़ दी गई हैं।',
+    'share.year_scope': 'केवल इस लिंक की चीज़ों पर गिना गया। किताब उस साल में गिनी जाती है जिसमें वह पूरी हुई, दोबारा पढ़ना भी।',
     'share.year_books_pages': 'किताबें और पन्ने',
     'share.year_books_label_one': 'किताब पूरी',
     'share.year_books_label_other': 'किताबें पूरी',
