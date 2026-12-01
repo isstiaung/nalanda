@@ -71,19 +71,42 @@ const PAGE_TTL_MS = 60 * 60_000; // 1 hour
 const PAGE_CACHE_MAX = 200;
 const pageCache = new Map<string, { body: string; headers: [string, string][]; expires: number }>();
 
-/** Called after any successful mutation — the "force cache update" hook. */
+/**
+ * How many pages each listing has, as its last render in this isolate counted them — learnt for nothing, since every
+ * listing render counts. A page number past it is then answered here, with a redirect to the last page and no D1 call:
+ * `?page=2`, `?page=3`… to no end used to be a fresh render each — a count over the whole view, 200 OK, a slot of its
+ * own — so anyone holding one link could spend the household's D1 reads at will and evict every real page. Now a
+ * listing costs at most one render per real page, and one more to learn the count. Bounded and aged like the cache,
+ * and emptied with it: a count is as fresh as the pages beside it.
+ */
+const pageCounts = new Map<string, { pages: number; expires: number }>();
+
+/** Called after a signed-in mutation (src/index.ts) — the "force cache update" hook. */
 export function clearSharePageCache(): void {
   pageCache.clear();
+  pageCounts.clear();
 }
 
-/** The listing's page number from its query string — the one query parameter any share route reads. */
-const pageOf = (c: Context<AppEnv>) => Number.parseInt(c.req.query('page') ?? '1', 10) || 1;
+/** A page number as this app's own links write it: digits, no leading zero. Anything else is the first page. */
+const PAGE_NUMBER = /^[1-9]\d{0,8}$/;
+
+/**
+ * The listing's page number from its query string — the one query parameter any share route reads. Normalised before
+ * anything keys on it: `?page=0`, `?page=-7`, `?page=02` and `?page=x` are all the first page, one cache entry.
+ */
+const pageOf = (c: Context<AppEnv>) => {
+  const raw = c.req.query('page') ?? '';
+  return PAGE_NUMBER.test(raw) ? Number(raw) : 1;
+};
 
 /**
  * The paged pages: `/share/<token>` alone, and its Ratings and reviews page (§16 #113) — the item pages and feeds hang
  * below the listing, and none of them reads a query.
  */
 const LISTING = /^\/share\/[^/]+(?:\/reviews)?\/?$/;
+
+/** An item's id as this app's own links write it. Any other spelling is no item: the item route's constant-work miss. */
+const ITEM_ID = /^[1-9]\d{0,14}$/;
 
 /**
  * The link's row, and the page's language with it (§16 #93): the household's, with its own translation and display
@@ -111,20 +134,53 @@ const extrasOf = (view: Share, settings: SiteSettings): Extras => {
 };
 
 /**
- * The cache key: the canonical path — with the host, since feeds and link previews write absolute URLs — plus the
- * page number on a listing, and nothing else. The routes read no other query parameter, so `?junk=1` is the same
- * page, not a slot of its own: keyed by the whole URL, two hundred variants of one token's address evicted every
- * real page in the isolate.
+ * The page's canonical address: the host — feeds and link previews write absolute URLs — and the path as the router
+ * read it, percent-escapes decoded. Keyed by the path as sent, `/share/%61bc…` was a second copy of `/share/abc…`,
+ * and every character of a token could be spelt two ways.
+ */
+const canonical = (c: Context<AppEnv>) => `${new URL(c.req.url).origin}${c.req.path}`;
+
+/**
+ * The cache key: the canonical address plus the page number on a listing, and nothing else. The routes read no other
+ * query parameter, so `?junk=1` is the same page, not a slot of its own: keyed by the whole URL, two hundred variants
+ * of one token's address evicted every real page in the isolate.
  */
 function cacheKey(c: Context<AppEnv>): string {
-  const url = new URL(c.req.url);
-  return LISTING.test(url.pathname) ? `${url.origin}${url.pathname}?page=${pageOf(c)}` : `${url.origin}${url.pathname}`;
+  return LISTING.test(c.req.path) ? `${canonical(c)}?page=${pageOf(c)}` : canonical(c);
+}
+
+/** A listing render says how many pages it found. */
+function rememberPages(c: Context<AppEnv>, pages: number): void {
+  const key = canonical(c);
+  pageCounts.delete(key); // re-inserted last, so the oldest entry is the listing longest unrendered
+  if (pageCounts.size >= PAGE_CACHE_MAX) {
+    const oldest = pageCounts.keys().next().value;
+    if (oldest !== undefined) pageCounts.delete(oldest);
+  }
+  pageCounts.set(key, { pages, expires: Date.now() + PAGE_TTL_MS });
+}
+
+/**
+ * A listing asked for a page past its last: sent to the last page — one of the real ones, cached as such — and never
+ * rendered under the number asked for. The first page lives at the bare address, as the pagination links write it.
+ * Null when the page asked for is a real one.
+ */
+function pastLastPage(c: Context<AppEnv>, pages: number): Response | null {
+  if (pageOf(c) <= pages) return null;
+  return c.redirect(pages > 1 ? `${c.req.path}?page=${pages}` : c.req.path);
 }
 
 share.use('*', async (c, next) => {
   // search engines never index a share page or its feeds: the header says so where a feed has no <head> for the meta
   c.header('X-Robots-Tag', 'noindex');
-  if (c.req.method !== 'GET') return next();
+  // HEAD is answered as GET is — the router runs GET's handler for it and drops the body on the way out — so it is
+  // served from the cache too, and what it renders on a miss is kept for the next reader: never a render of its own.
+  if (c.req.method !== 'GET' && c.req.method !== 'HEAD') return next();
+  if (LISTING.test(c.req.path)) {
+    const known = pageCounts.get(canonical(c));
+    const away = known && known.expires > Date.now() ? pastLastPage(c, known.pages) : null;
+    if (away) return away;
+  }
   const key = cacheKey(c);
   const hit = pageCache.get(key);
   if (hit && hit.expires > Date.now()) {
@@ -334,6 +390,9 @@ const GiftCard: FC<{ item: GiftItem; token: string }> = ({ item, token }) => (
 /** A gift list: every item its member wants now, on any shelf, with the household's purchase links, and nothing else. */
 async function giftListPage(c: Context<AppEnv>, view: Share & { wantUserId: number }, token: string, pageNum: number) {
   const { items, total, page: current, pages } = await listItems(c.env.DB, view.libraryId, { ...shareFilters(view), page: pageNum });
+  rememberPages(c, pages);
+  const away = pastLastPage(c, pages);
+  if (away) return away;
   // the page's links and the member's public name, in one call
   const { owner, links } = await giftExtras(
     c.env.DB,
@@ -489,6 +548,11 @@ share.get('/:token', async (c) => {
     ...shareFilters(view),
     page: pageNum,
   });
+  // the count this render made is kept, and a page past the last is sent to the last rather than rendered under the
+  // number asked for: the next such request is answered before D1 is asked anything
+  rememberPages(c, pages);
+  const away = pastLastPage(c, pages);
+  if (away) return away;
   // §16 #53: the "Wanted" badge — someone here wants it and it isn't owned; a boolean, never whose
   const wanted = await wantedAmong(
     c.env.DB,
@@ -868,9 +932,12 @@ share.get('/:token/items/:id', async (c) => {
   if (!view) return c.notFound();
   // Past a live token, every answer does the same work — the item, its tags, its play count and the settings, all at
   // once — and only then decides. Stopping early on a missing item made "no such item" measurably faster than "an item
-  // outside this view", so a link's holder could time which ids exist. A non-numeric id looks up 0, which never does.
-  const raw = Number(c.req.param('id'));
-  const id = Number.isSafeInteger(raw) && raw > 0 ? raw : 0;
+  // outside this view", so a link's holder could time which ids exist. An id is the digits this app's links
+  // write and nothing else: `01`, `1.0`, `1e0`, `0x1` and ` 1` all read as 1 through Number(), each a 200 at an address
+  // of its own — a cache entry apiece for one page. They look up 0 now, which never exists: the same work, a 404, and
+  // a 404 is never cached.
+  const param = c.req.param('id');
+  const id = ITEM_ID.test(param) ? Number(param) : 0;
   // Members' reviews are fetched here too, whatever the switch says, so a hit does no more work than a miss with names
   // on — the default for a new instance since §16 #49 — and are used only once the item is known to be in the view.
   // Its tags and who wants it (a gift list's guard, §16 #53) come in one call, for every id alike.

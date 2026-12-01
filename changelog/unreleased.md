@@ -23,6 +23,26 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 - Inside the code only: `src/db/queries.ts` (6,014 lines) is now eighteen modules in `src/db/queries/`, one per
   domain, and re-exports exactly what it did. Nothing a household sees changes (ARCH.md §16 #106).
 
+### Security
+
+- **A share link could be used to spend the household's database reads.** Share pages are kept in memory for an hour
+  so that a busy link costs the database nothing, but there were ways round it: a page number past the last
+  (`?page=2`, `?page=3`… without end), an item's number spelt differently (`/items/01`, `/items/1.0`), a `HEAD`
+  request — each was rendered afresh every time — and anyone at all could empty the whole cache by posting to the
+  logout or login address. On Cloudflare's free plan that could use up the day's reads and take the library offline
+  until midnight UTC. Now a page past the last is sent to the last page without asking the database, an item has
+  one address, `HEAD` is answered from memory, and only a signed-in change clears the cache (ARCH.md §16 #19).
+- **A restored copy with `FEDERATION_OFFLINE` set still contacted a connected household in one case**: pressing
+  **Want** on a recommendation fetched the cover from that household's own address. It no longer does — the item
+  joins the want list without a cover (ARCH.md §16 #92).
+- **A cover URL typed into an item's form is held to stricter rules.** Any member could have the library fetch a
+  cover from any address — one by number, or the machine itself — and whatever came back with no type was stored
+  as a "JPEG" and served publicly at `/covers/…`. Now a cover is fetched only from a public host by name
+  (redirects are followed one at a time under the same rule), and it is kept only if its bytes are a JPEG, PNG,
+  GIF, WebP or AVIF — stored as what the bytes are, whatever the host called it. A URL that no longer qualifies
+  saves the item without a cover, as an unreachable one always did. Covers already stored are untouched, and are
+  served sandboxed as before. A development instance (`npm run dev`) can still fetch from `localhost`.
+
 ### Fixed
 
 - A test of bulk moves used a fixed date that aged out of a connection view's 90-day window on 2026-11-30 and has

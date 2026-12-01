@@ -82,7 +82,7 @@ its routes 404; with it on, each page carries what its switch is for and nothing
   Publish/rotate/remove is admin-only; `/shares` (`src/routes/shares.tsx`) is the
   admin-only inventory of everything published. A shelf is only "Shared" when a
   filterless link exposes it entire — `shareVisibility()`, ARCH.md §16 #23. Share pages are memory-cached per isolate for
-  1 h (burst shield); every successful mutation clears the handling isolate's cache,
+  1 h (burst shield); every successful mutation by a signed-in session clears the handling isolate's cache,
   but rotation can lag up to 1 h on untouched isolates (ARCH.md §16 #19).
 - The shelf's **"Read by" filter** (`ReaderFilter` in `src/db/queries.ts`) is never publishable:
   it is deliberately not part of `ItemFilters`, so `shareFilters()`, `itemMatchesShare()` and
