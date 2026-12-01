@@ -89,7 +89,6 @@ export const PaletteResults: FC<{ q: string; pages: PalettePage[]; matches?: Pal
       { id: 'shelves', label: t('nav.shelves'), options: matches.shelves.map((s) => ({ href: `/libraries/${s.id}`, title: s.name })) },
       { id: 'tags', label: t('nav.tags'), options: matches.tags.map((name) => ({ href: `/tags/${encodeURIComponent(name)}`, title: name })) },
       { id: 'creators', label: t('nav.creators'), options: matches.creators.map((name) => ({ href: `/creators/${encodeURIComponent(name)}`, title: name })) },
-      { id: 'publishers', label: t('nav.publishers'), options: matches.publishers.map((name) => ({ href: `/publishers/${encodeURIComponent(name)}`, title: name })) },
       { id: 'series', label: t('nav.series'), options: matches.series.map((s) => ({ href: `/series/${s.id}`, title: s.name })) },
     );
   }

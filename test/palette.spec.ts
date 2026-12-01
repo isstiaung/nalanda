@@ -1,6 +1,6 @@
 // The command palette (ARCH.md §16 #111): a dialog on every signed-in page, closed until public/palette.js opens it,
 // holding the app's pages as this member's sidebar links them; and GET /palette, the list htmx swaps in as someone
-// types — items from the full-text index, shelves, tags, creators, publishers and series, a few of each. In the app
+// types — items from the full-text index, shelves, tags, creators and series, a few of each (publishers are left out). In the app
 // only: behind the session, never under /share, never kept by the service worker. Its D1 cost is held in
 // test/query-cost.spec.ts.
 import { env } from 'cloudflare:test';
@@ -129,7 +129,7 @@ describe('GET /palette', () => {
     expect(one.at(-1)).toEqual({ id: expect.any(String), href: '/search?q=d', text: 'Search the catalog for “d”' });
   });
 
-  it('finds items, shelves, tags, creators, publishers and series, each linked to its page, then the search page', async () => {
+  it('finds items, shelves, tags, creators and series, each linked to its page, then the search page — and no publisher', async () => {
     const { asha, fiction, games, dune, messiah, game } = await household();
     const list = await answer(asha, 'dune');
     const found = options(list);
@@ -146,7 +146,8 @@ describe('GET /palette', () => {
     expect(hrefs).not.toContain(`/libraries/${fiction.id}`);
     expect(hrefs).toContain('/tags/dune-saga');
     expect(hrefs).not.toContain('/tags/dune-unused'); // a tag nothing carries has no page
-    expect(hrefs.filter((h) => h.startsWith('/publishers/'))).toEqual(['/publishers/Dune%20Press']); // one name, whatever its case
+    // publishers are not matched: that would read every item on every pause in typing (§16 #68, #111)
+    expect(hrefs.filter((h) => h.startsWith('/publishers/'))).toEqual([]);
     const series = hrefs.filter((h) => h.startsWith('/series/'));
     expect(series).toHaveLength(1); // a series with no volume isn't offered
     expect(found.find((o) => o.href === series[0])!.text).toBe('Dune Chronicles');
@@ -200,7 +201,7 @@ describe('GET /palette', () => {
     expect(count('/libraries/')).toBe(4);
     expect(count('/tags/')).toBe(4);
     expect(count('/creators/')).toBe(4);
-    expect(count('/publishers/')).toBe(4);
+    expect(count('/publishers/')).toBe(0);
   });
 
   it('renders everything from data as text: a title, a shelf, a tag and the query itself', async () => {

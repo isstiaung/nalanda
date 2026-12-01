@@ -631,7 +631,7 @@ POST /items/:id/loan           lend    ·  POST /loans/:id/return
 GET  /loans                    out + overdue + history
 GET  /search                   ?q= — FTS5 across title/creators/description/notes
 GET  /palette                  ?q= — the command palette's list (§16 #111), an htmx partial: pages, and in one
-                               batch items, shelves, tags, creators, publishers, series; as a page → /search
+                               batch items, shelves, tags, creators, series; as a page → /search
 GET  /tags · GET /tags/:id     browse by tag
 GET  /series · GET /series/:id  series: volumes in order, missing numbers, the viewer's next up (§16 #52)
 POST /series/:id                rename (a taken name merges) and set its total
@@ -946,7 +946,7 @@ is a section of this document and "#N" another decision.
 | 104 | 2026-10-16 | [Now reading & playing: a page pinned under Overview listing every open read in the household (yours first, by whom, how far) and the games and records played in the last 60 days, recording a page or a play from there through the item's own routes with `back=now`; one D1 call](docs/decisions/104-now-reading-and-playing.md) |
 | 105 | 2026-11-26 | [Explicit state machines: a status column that moves declares its moves in `src/lib/lifecycles.ts` (borrow requests, recommendations, connections), and every statement takes `to` and `from` from there, checked by a test against hand-written statuses and against the diagrams in docs/state-machines.md; every request is idle or pending, shown as `aria-busy` with a sheen, and a plain POST form refuses a second submit while pending; the camera scanner is idle, starting or live, with numbered attempts, so no second or stray camera, frames read one at a time and the decoder loaded once](docs/decisions/105-explicit-state-machines.md) |
 | 106 | 2026-12-02 | [The queries by domain: `src/db/queries.ts`'s statements moved, unedited, into `src/db/queries/` — one module per domain, `core.ts` for what they share — and `queries.ts` re-exports by name exactly what it exported before; everything outside `src/db/` still imports from it, never from a module; a constant read at load time lives in `core.ts`](docs/decisions/106-queries-by-domain.md) |
-| 111 | 2026-12-02 | [A command palette: Ctrl+K, ⌘K, `/` outside a field or a "Jump to…" button opens a native dialog — a combobox over the sidebar's own pages and, in one D1 batch, a few items (the search index), shelves, tags, creators, publishers and series; a link to Search without script; in the app only](docs/decisions/111-command-palette.md) |
+| 111 | 2026-12-02 | [A command palette: Ctrl+K, ⌘K, `/` outside a field or a "Jump to…" button opens a native dialog — a combobox over the sidebar's own pages and, in one D1 batch, a few items (the search index), shelves, tags, creators and series (not publishers: no index holds one); a link to Search without script; in the app only](docs/decisions/111-command-palette.md) |
 
 ## 17. Appendix: why SSR + htmx and not Next.js / Vite + React
 

@@ -27,13 +27,18 @@ page, which finds items only. The owner approved one control that reaches anythi
   the dialog as served: opening it, and nothing typed, ask D1 nothing. Matching a page by name is done on
   the server, in the request's language.
 - **Everything else is one D1 call.** `paletteMatches()` (`src/db/queries/items.ts`) is one `batch()` of up
-  to six statements: 6 items — the search page's own id query, full-text index and operators (#80), with
+  to five statements: 6 items — the search page's own id query, full-text index and operators (#80), with
   title, creators, kind and shelf name joined on, best first, no covers — and 4 each of shelves, tags,
-  series (substring matches on their small tables), creators (distinct `creators` strings from the index,
-  split by `splitCreators()` and kept when a name holds every word typed — there is no creators table, #72)
-  and publishers (one grouped pass over `items.publisher`). The last option is always "Search the catalog
-  for …". Fewer than two characters match pages only: one letter would rank most of the catalogue.
-  `test/query-cost.spec.ts` holds it to one call, a batch, and to 1.2 rows read per item.
+  series (substring matches on their small tables) and creators (distinct `creators` strings from the index,
+  split by `splitCreators()` and kept when a name holds every word typed — there is no creators table, #72).
+  The last option is always "Search the catalog for …". Fewer than two characters match pages only: one
+  letter would rank most of the catalogue. `test/query-cost.spec.ts` holds it to one call, a batch, and to
+  100 rows read (measured: 8 to 45 on 2,000 items).
+- **Publishers are left out.** No index holds `items.publisher`, and the full-text index has no publisher
+  column, so matching one is a pass over every item: 2,010 to 2,047 rows read per request on 2,000 items,
+  on every pause in typing, against 8 to 45 without it — and rows read are what D1's free plan rations
+  (#68). A publisher is two steps away instead: "Publishers" is one of the palette's pages, and that page
+  narrows by name. Bringing them into the palette wants an index, so a migration, first.
 - **In the app only.** The index matches private notes and `location`; the rows show neither. The route is
   registered after the session middleware — `no-store`, a signed-out request sent to log in, a
   temporary-password session refused (and its pages carry no palette) — nothing under `/share` answers for
@@ -43,9 +48,6 @@ page, which finds items only. The owner approved one control that reaches anythi
   that fails is said inside the dialog — the page's own message region (#65) is inert behind it. The
   script's state is one variable, closed or open, mirrored as the dialog's `data-state` (#105).
 
-**Costs accepted.** The publishers' statement reads every item's row on each request (no index holds a
-publisher, and a migration was not wanted for this): about one row per item per pause in typing — as much
-as a shelf's page. Dropping that one statement brings a request to a few dozen rows. Shelf, series and
-publisher names are matched with SQLite's `lower()`, which folds ASCII only, as `itemsByCreator()` already
+**Costs accepted.** Shelf and series names are matched with SQLite's `lower()`, which folds ASCII only, as `itemsByCreator()` already
 does: a name in another script is found by its letters as written. On a phone the bar's magnifier now opens
 the palette rather than the Search page, which is its last option and the first of its pages.

@@ -730,7 +730,6 @@ export type PaletteMatches = {
   shelves: Array<{ id: number; name: string }>;
   tags: string[];
   creators: string[];
-  publishers: string[];
   series: Array<{ id: number; name: string }>;
 };
 
@@ -738,15 +737,17 @@ export type PaletteMatches = {
 const PALETTE_CREATOR_ROWS = 40;
 
 /**
- * Everything the palette offers for what was typed, in ONE D1 call — a batch of up to six statements, a few rows each.
+ * Everything the palette offers for what was typed, in ONE D1 call — a batch of up to five statements, a few rows each.
  * Items are the search page's own id query (the full-text index, operators and all) with the columns a row shows
  * joined on, best first; creators come from the index's `creators` column — there is no creators table (§16 #72) — as
- * distinct strings, split and matched here; shelves, tags and series are substring matches on their own small tables;
- * publishers are one grouped pass over `items.publisher`, which no index holds. Signed-in only: the index matches
- * notes and `location`, so nothing here may ever serve a share page or a connection.
+ * distinct strings, split and matched here; shelves, tags and series are substring matches on their own small tables.
+ * Publishers are left out: no index holds `items.publisher`, so matching one is a pass over every item on every pause
+ * in typing — a row read per item, which is what D1's free plan rations (§16 #68); the Publishers page, one of the palette's pages,
+ * narrows by name.
+ * Signed-in only: the index matches notes and `location`, so nothing here may ever serve a share page or a connection.
  */
 export async function paletteMatches(d1: D1Database, query: string, limits: { items: number; others: number } = { items: 6, others: 4 }): Promise<PaletteMatches> {
-  const out: PaletteMatches = { items: [], shelves: [], tags: [], creators: [], publishers: [], series: [] };
+  const out: PaletteMatches = { items: [], shelves: [], tags: [], creators: [], series: [] };
   const needle = query.replace(/\s+/g, ' ').trim().toLowerCase();
   if (!needle) return out;
   const statements: D1PreparedStatement[] = [];
@@ -829,19 +830,6 @@ export async function paletteMatches(d1: D1Database, query: string, limits: { it
       out.series = rows;
     },
   );
-  // a publisher's page is keyed by its name without case (itemsByPublisher), so one row per such name
-  add<{ name: string }>(
-    d1
-      .prepare(
-        `SELECT min(trim(publisher)) AS name FROM items WHERE publisher IS NOT NULL AND instr(lower(publisher), ?1) > 0
-         GROUP BY lower(trim(publisher)) ORDER BY instr(lower(trim(publisher)), ?1), name COLLATE NOCASE LIMIT ?2`,
-      )
-      .bind(needle, limits.others),
-    (rows) => {
-      out.publishers = rows.map((r) => r.name).filter(Boolean);
-    },
-  );
-
   const results = await d1.batch(statements);
   results.forEach((r, i) => take[i]!((r.results ?? []) as unknown[]));
   return out;

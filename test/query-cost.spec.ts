@@ -158,29 +158,31 @@ describe('rows read per page, on 2,000 items', () => {
   });
 
   // The command palette (ARCH.md §16 #111) is asked on every pause in typing, so its cost is per keystroke, not per
-  // page: everything it finds — items, shelves, tags, creators, publishers, series — is ONE D1 call, a batch, beyond
+  // page: everything it finds — items, shelves, tags, creators, series — is ONE D1 call, a batch, beyond
   // what any signed-in request spends on its session; nothing typed, or a single letter, asks D1 nothing at all.
   it('the command palette: one D1 call for whatever is typed, none for nothing typed', async () => {
     const { asha } = await household();
     const session = await costOf(asha, '/palette?q='); // the session middleware's own reads, and no more
     const letter = await costOf(asha, '/palette?q=b');
     expect(letter).toEqual(session);
-    // Rows read: about one per item, nearly all of it the publishers' pass over `items` (no index holds a publisher;
-    // the full-text index's rows aren't counted) — beside each, what it read per item on this household.
+    // Rows read: a few dozen, whatever the catalogue's size — the rows it shows, the creators strings it splits and
+    // three small tables (the full-text index's own rows aren't counted). Beside each, what it read on this household
+    // of 2,000 items; with publishers matched too (a pass over `items`, no index holds one) each read 2,010 to 2,047,
+    // which is why they are left out (§16 #111). The budget is a number of rows, not a share of the catalogue.
     const queries: Array<[string, string]> = [
-      ['a word every title has', 'book'], // 1.01
-      ['a narrow one', 'book 123'], // 1.01
-      ['an author', 'author 42'], // 1.02
-      ['a tag operator', 'tag:small'], // 1.02
-      ['nothing there', 'zzzzqqq'], // 1.00
+      ['a word every title has', 'book'], // 25
+      ['a narrow one', 'book 123'], // 17
+      ['an author', 'author 42'], // 45
+      ['a tag operator', 'tag:small'], // 39
+      ['nothing there', 'zzzzqqq'], // 8
     ];
-    const perItem = 1.2;
+    const budget = 100;
     for (const [name, q] of queries) {
       const cost = await costOf(asha, `/palette?q=${encodeURIComponent(q)}`);
       expect(cost.calls - session.calls, `${name}: D1 calls`).toBe(1);
       expect(cost.batches - session.batches, `${name}: the call is a batch`).toBe(1);
       const read = cost.rows - session.rows;
-      expect(read, `${name}: ${read} rows read, ${(read / ITEMS).toFixed(2)} per item`).toBeLessThanOrEqual(ITEMS * perItem);
+      expect(read, `${name}: ${read} rows read`).toBeLessThanOrEqual(budget);
     }
   });
 });
