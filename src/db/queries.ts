@@ -337,6 +337,7 @@ export {
   itemHistoryStatements,
   historyOf,
   TRASH_DAYS,
+  TRASH_SEATS_BYTES,
   type Deleter,
   trashItems,
   type TrashRow,

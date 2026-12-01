@@ -34,7 +34,8 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   "Who played?" folded beside it, and each play has a **Players** link to fill in or fix later, which anyone in the
   household may use. A game's page shows each person's plays and wins. Players and winners are private: share pages
   still say only how many times a game was played, and nothing goes to connections. They round-trip through the
-  export's `plays` column, and a deleted game's come back with it from the Trash (ARCH.md §16 #108).
+  export's `plays` column, and a deleted game's come back with it from the Trash (ARCH.md §16 #108) — every play, and
+  the players of as many of the newest plays as fit a megabyte: thousands of plays of a household of five, entire.
 - **What should we spin tonight?** (`/spin`) — the game picker's twin for records. Say what you're in the mood for —
   a format (LP, 7", CD…), a tag, a decade, something not played in a while or never played — and see the records
   that fit, in random order, or let it pick one ("Not this one" draws another). Only records in the collection with
