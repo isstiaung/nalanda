@@ -46,6 +46,19 @@ password does and the response time says nothing about which usernames exist. Th
 current-password check under Account counts against the same limits, so a stolen session
 cookie can't be turned into the password by guessing.
 
+An IPv6 address counts by its /64, since one line has that many addresses to itself; an IPv4
+address by itself. And the instance as a whole takes **thirty failures in ten minutes**, from
+whatever addresses under whatever names, before every new attempt is answered 429 unchecked
+(ARCH.md §16 #121). That is a second trade, larger than the first, and made on purpose: anyone
+at all can keep everyone from signing in *anew* for as long as they keep sending a request every
+twenty seconds. Without it the same person, with addresses and made-up usernames to spare, could
+grow the table of attempts until the day's free database reads were spent and the whole library,
+share pages included, stopped answering. Not held by that ceiling: sessions already signed in;
+the current-password check under Account; an admin's recovery code, when it is right; one-time
+links, `npm run reset-admin`'s among them. Held by it, with password login: device pairing and
+`/setup`. Every statement on the table reads a range of one index, so a check costs the same
+few rows however many attempts came before.
+
 **CSRF.** `SameSite=Lax` cookies plus an Origin-check middleware on every mutation. All
 mutations are POSTs; a state-changing GET would itself be a bug.
 
@@ -105,8 +118,14 @@ Please don't file these:
   device's Account page (about 40 bits, five minutes, once, ten wrong an address in ten minutes on a
   counter apart from logins), or a QR on the new device that a signed-in phone approves by **typing** the two-digit
   number shown on that device. One wrong answer ends the request, so a link opened blind is approved
-  once in ninety. It does not stop someone who sends the link *and* the number: the phone's page
-  warns against exactly that, and names the device and the account it would join. Opening either
+  once in ninety. It does not stop someone who sends the link *and* the number. Against that the
+  phone's page shows the device that is asking (ARCH.md §16 #122) — its browser and system, roughly
+  where it is by Cloudflare's lookup, when it asked, the account it would join — beside the phone's
+  own, says in words when the country or the system differs, warns against exactly this, and takes
+  a tick, "This is my device, and I started this just now", checked on the server, before any
+  number is looked at. That makes the lie visible; it is not a second factor. A location is
+  city-level at best and wrong behind a VPN (the page says so), a User-Agent says what it likes,
+  and someone in the member's own city on the same kind of device looks the same. Opening either
   link signs nobody in; codes and requests are kept as SHA-256 and die with the account's
   generation.
 - **No password reset emails.** Deliberate — there is no email infrastructure. An admin

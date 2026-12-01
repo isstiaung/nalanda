@@ -272,14 +272,18 @@ Long forms in [docs/conventions.md](docs/conventions.md).
   within 30 days of its last use (moved at most daily), ended by Log out or Account's per-device Sign out;
   `signIn()` makes the row, and whatever moves the generation deletes the account's rows in its batch. A device
   also signs in from another (§16 #99): a code from Account typed at `/pair`, or the new device's QR approved on
-  a signed-in phone by typing its number — five minutes, once, hashed, bound to key and generation. Opening the
+  a signed-in phone by typing its number — five minutes, once, hashed, bound to key and generation; the approve page
+  shows the asking device (name, `request.cf`'s rough place — untrusted text, on the pairing row only — and when) and
+  takes a server-checked tick, without which the POST neither approves nor ends it (§16 #122). Opening the
   code's QR or the approve page signs nobody in; only the new device's poll, with its cookie, claims, in one
   batch. An admin's recovery code (§16 #100) is made with the account at setup,
   shown once, kept hashed, used once at `/recover` and replaced in that batch; making one on Account takes the
   password, and any other new password (a change, a reset, a link) deletes it in its batch. Login and
   the current-password check are throttled by `recordLoginAttempt()`: ten failures in ten minutes
-  per IP and per account, counted in the statement that checks, *before* the password is verified,
-  answered 429; an unknown username is checked against `DUMMY_HASH`. A temporary-password session
+  per IP (an IPv6 address by its /64, `addressKey()`) and per account, and thirty across everyone (§16 #121 — a
+  lockout anyone can cause, chosen; signed-in checks, a right recovery code and links pass it), counted in the
+  statement that checks, *before* the password is verified, answered 429; every statement on `login_attempts`
+  reads a range of its one index; an unknown username is checked against `DUMMY_HASH`. A temporary-password session
   reaches only `GET /account` and `POST /account/password` (`mustChangeMayReach()`).
 - Never hand-edit drizzle-generated migrations (hand-written SQL goes in `--custom` ones); never
   edit a migration that has been applied anywhere. **Migrations are additive only** from 0063 on

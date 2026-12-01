@@ -81,7 +81,7 @@ delete the row, so no status ends a connection.
 | A plain borrow | borrowed · overdue · returned | the same, on `borrows` |
 | A read | reading · finished · stopped | `reads.status`, set freely from the item page's Edit (any outcome to any other); `items.status` is the household's summary, written only by `refreshReadState()` (ARCH.md §16 #41) |
 | A one-time account link | live · used · expired | the row exists and `expires_at` is ahead; using it deletes it (§16 #97) |
-| A device pairing | waiting · approved · claimed · expired | `approved_at`, `expires_at`; claiming deletes the row (§16 #99) |
+| A device pairing | waiting · approved · claimed · expired | `approved_at`, `expires_at`; claiming deletes the row (§16 #99). An answer without the tick is no move: the request stays waiting (§16 #122) |
 | A session | live · ended | the row exists, its key and generation match the account's, last used within 30 days (§16 #98) |
 | A connection invite | open · used · expired | `used_at`, `expires_at` |
 | An outbox message | queued · delivered | `delivered_at`; `attempted_at` paces the retries |

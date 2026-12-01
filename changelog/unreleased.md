@@ -3,8 +3,39 @@
 <!-- Each pull request adds its entries here (### Added, ### Changed, ### Fixed, and ### Upgrading
 for what a host must do; link runbooks as ../runbooks/…); a release commit renames this file to vX.Y.Z.md and starts a fresh one (ARCH.md §16 #42). -->
 
+### Security
+
+- **The login throttle can no longer be made to spend the day's database reads.** Someone with an IPv6 line — which
+  has 2^64 addresses to itself — could send each login from a new address under a made-up username: neither count of
+  ten ever filled, every request hashed a password and left a row, and every check read the whole table, so about
+  1,800 logins in an hour would have used up D1's free reads for the day and stopped the library answering, share
+  pages included. Now an IPv6 address counts by its /64 (an IPv4 address as before, and so do the counters for
+  pairing codes, sign-in requests and setup); the table has an index and every check reads the same few rows however
+  large it is; and the instance as a whole takes **thirty failed attempts in ten minutes**, from any addresses,
+  before each new one is answered "Too many attempts" (429) unchecked (ARCH.md §16 #121).
+  **What that costs:** anyone can now keep everyone from signing in *anew*, for as long as they keep sending a
+  request every twenty seconds. Devices already signed in are untouched, changing your password under Account still
+  works, an admin's recovery code still works, and so do invite and reset links and `npm run reset-admin`
+  ([accounts runbook](../runbooks/accounts-and-access.md)).
+
+- **Approving a device from your phone now shows you the device, and asks you to say it is yours.** Anyone can open
+  a "Sign in with your phone" request and send its approve link to a member; a member talked into opening it and
+  typing the two digits let that device into their account. The page already warned against that. Now it also shows
+  the device that is asking — its browser and system, roughly where it is (the city Cloudflare places its network
+  address in; approximate, and wrong behind a VPN, as the page says), and when it asked — next to the phone's own,
+  says in words when the country or the kind of device is different, and has a box to tick, **This is my device, and
+  I started this just now**, without which the number is not accepted. Leaving it unticked ends nothing: the request
+  stays open. The place is kept on the request for its five minutes and nowhere after (ARCH.md §16 #122,
+  [docs/privacy.md](../docs/privacy.md)).
+
 ### Upgrading
 
+- **Migration 0068** adds two empty columns to the table of open sign-in requests, `device_pairings.place` and
+  `country`. It changes no data and needs no backup; a request open across the upgrade shows "location unknown".
+- **Migration 0067** adds one index, `idx_login_attempts_at`, on the table of failed sign-in attempts. It changes no
+  data and needs no backup. Failed attempts already counted against an IPv6 address are counted under the old key
+  and age out within the hour. The new code names that index, so sign-in needs the migration applied first — which
+  `npm run deploy` and a fork's Sync fork both do, in that order.
 - **Migration 0063** adds one table, `play_players` (and two indexes); it changes no existing data, so no backup is
   needed for it beyond your usual one. `npm run deploy` (or a fork's Sync fork) applies it.
 - An export made after this release writes a play's players into the `plays` column
