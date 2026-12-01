@@ -123,13 +123,14 @@ describe('with the switch off — every instance until an admin turns it on', ()
       await on();
       const withIt = await capture();
       // the item pages, both feeds and the 404 don't know the switch exists
-      for (const p of paths.filter((x) => x !== '' && x !== '?page=2')) expect(withIt[p], `${p} names=${names}`).toBe(off[p]);
+      // (a page past the listing's last is a redirect to it, with no body, either way — §16 #19)
+      for (const p of paths.filter((x) => x !== '')) expect(withIt[p], `${p} names=${names}`).toBe(off[p]);
       // the listing gains exactly a nav and two <link>s — take them out and it is the page it was
       const nav = `<nav class="share-more" aria-label="More on this link"><a href="/share/${h.token}/reviews">Ratings and reviews</a></nav>`;
       const links =
         `<link rel="alternate" type="application/atom+xml" title="Our fiction — Ratings and reviews — Atom" href="/share/${h.token}/reviews.atom"/>` +
         `<link rel="alternate" type="application/rss+xml" title="Our fiction — Ratings and reviews — RSS" href="/share/${h.token}/reviews.rss"/>`;
-      for (const p of ['', '?page=2']) {
+      for (const p of ['']) {
         expect(withIt[p]).toContain(nav);
         expect(withIt[p]).toContain(links);
         expect(withIt[p]!.replace(nav, '').replace(links, ''), `${p} names=${names}`).toBe(off[p]);
@@ -273,7 +274,11 @@ describe('with the switch on', () => {
     expect(second.body).toContain('Book 03');
     expect(second.body).not.toContain('Book 23');
     expect((await get(`/share/${token}/reviews?page=2&junk=1`)).cache).toBe('hit');
-    expect((await get(`/share/${token}/reviews?page=99`)).body).toContain('Book 01'); // past the end: the last page
+    // past the end: sent to the last page, from memory — never rendered, or cached, under the number asked for
+    const past = await as(null, `/share/${token}/reviews?page=99`);
+    expect([past.status, past.headers.get('location')]).toEqual([302, `/share/${token}/reviews?page=2`]);
+    expect((await as(null, `/share/${token}/reviews?page=12345`)).status).toBe(302);
+    expect((await get(`/share/${token}/reviews?page=2`)).cache).toBe('hit');
   });
 
   it('drops a review that was removed, and an item that left the link, at the next render', async () => {

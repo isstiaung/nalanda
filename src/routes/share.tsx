@@ -658,11 +658,14 @@ share.get('/:token/reviews', async (c) => {
   const names = settings.namesOnShares;
   const asked = Math.min(Math.max(1, pageOf(c)), 100_000);
   const filters = shareFilters(view);
-  let { reviews, total } = await shareReviews(c.env.DB, view.libraryId, filters, { names, limit: REVIEWS_PER_PAGE, offset: (asked - 1) * REVIEWS_PER_PAGE });
+  const { reviews, total } = await shareReviews(c.env.DB, view.libraryId, filters, { names, limit: REVIEWS_PER_PAGE, offset: (asked - 1) * REVIEWS_PER_PAGE });
   const pages = Math.max(1, Math.ceil(total / REVIEWS_PER_PAGE));
   const current = Math.min(asked, pages);
-  // a page past the end shows the last one, as the listing does
-  if (current !== asked) ({ reviews, total } = await shareReviews(c.env.DB, view.libraryId, filters, { names, limit: REVIEWS_PER_PAGE, offset: (current - 1) * REVIEWS_PER_PAGE }));
+  // as the listing does (§16 #19): the count is kept, and a page past the last is sent to the last rather than
+  // rendered under the number asked for — the next such request is answered before D1 is asked anything
+  rememberPages(c, pages);
+  const away = pastLastPage(c, pages);
+  if (away) return away;
   const i18n = await i18nOf(c);
   const { t, n } = i18n;
   const entries = reviews.map((r) => reviewEntry(i18n, r, names));
