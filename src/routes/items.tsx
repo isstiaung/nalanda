@@ -849,6 +849,9 @@ async function itemPage(c: Context<AppEnv>, id: number, reviewError?: string, li
           <a href={`/items/${item.id}/edit`} class="btn">
             {t('item.edit')}
           </a>
+          <a href={`/items/${item.id}/card`} class="btn btn-quiet">
+            {t('item.print_card')}
+          </a>
         </div>
         {tags.length ? (
           <p class="item-tags">

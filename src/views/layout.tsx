@@ -266,6 +266,7 @@ function navGroups(user: SessionUser, libraries: NavLibrary[], federation: boole
       label: t('nav.settings'),
       links: only(
         { href: '/import', label: t('nav.import') },
+        { href: '/bookplates', label: t('nav.bookplates') },
         admin && { href: '/settings/users', label: t('nav.members') },
         admin && { href: '/trash', label: t('nav.trash') },
         { href: '/account', label: t('nav.account') },

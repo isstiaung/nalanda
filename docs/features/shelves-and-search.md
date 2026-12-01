@@ -24,8 +24,14 @@ Completed, Abandoned, with a book being re-read under In progress and Completed 
 Owned, Logged — not owned, Borrowed from someone; **Format**; **Read by**, once the household has
 more than one member — me, not me, a member by name, anyone, or being read now; and a sort — newest
 first, title A–Z, author A–Z, highest rated, date completed. Within a filter the choices are any-of;
-between filters, all must hold. Sixty items a page, as a table or as covers, with a **Play tonight**
-button on a shelf showing board games.
+between filters, all must hold. Sixty items a page, as a table, as covers or as spines, with a
+**Play tonight** button on a shelf showing board games.
+
+**Spines** draws the page as books standing on a shelf
+([#109](../decisions/109-spine-view.md)): a book as wide as its page count, a record a thin sleeve, a
+game a wide box, each in the colour of its own cover — worked out in your browser and remembered
+there. Every spine is a link named in full; reading, lent and not owned are marked with a shape and
+said in words. Bulk edit stays with the table and the covers.
 
 **Author A–Z** sorts by the first creator's surname — "Le Guin, Ursula K." and "Ursula K. Le Guin"
 both under Le Guin — then the full name, then the title; items with nobody named come last

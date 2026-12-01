@@ -550,6 +550,13 @@ document.addEventListener('htmx:afterSettle', (e) => {
   });
 })();
 
+// ── Print (ARCH.md §16 #110) ──
+// A catalogue card's or a sheet of bookplates' Print button: the browser's own print, from a listener — never an
+// inline handler. app.css shows the button only under html.js, and its print rules strip the page to the sheet.
+document.addEventListener('click', (e) => {
+  if (e.target instanceof Element && e.target.closest('button[data-print]')) window.print();
+});
+
 // ── "Held as" follows the Type select (ARCH.md §16 #75) ──
 // The item form renders one formats group per kind; only the chosen kind's shows. Without script every group shows,
 // each labelled with its kind, and the server keeps only the chosen kind's codes anyway.

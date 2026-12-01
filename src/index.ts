@@ -22,6 +22,7 @@ import goalRoutes from './routes/goals';
 import nowRoutes from './routes/now';
 import importExportRoutes from './routes/importexport';
 import itemRoutes from './routes/items';
+import printRoutes from './routes/print';
 import libraryRoutes from './routes/libraries';
 import loanRoutes from './routes/loans';
 import { MISSING_ASSET, notFound } from './routes/notfound';
@@ -196,6 +197,7 @@ app.route('/', spinRoutes); // the records' twin of it (§16 #107)
 app.route('/', libraryRoutes);
 app.route('/', shareAdminRoutes);
 app.route('/', itemRoutes);
+app.route('/', printRoutes); // catalogue cards and bookplates, on paper (§16 #110)
 app.route('/', bulkRoutes);
 app.route('/', addRoutes);
 app.route('/', loanRoutes);

@@ -275,6 +275,22 @@ there; a new surface outside the app adds its crawl.
   move a price into `details`. Money is never a float: parse with `parseMoney()`, sum in SQL as
   `CAST(sum(…) AS TEXT)`, format with `formatMoney()`, and never add two currencies together.
 
+## On paper: catalogue cards and bookplates
+
+- **A catalogue card renders only `toCatalogueCard()`** (`src/lib/cards.ts`, ARCH.md §16 #110): the accession
+  number, title, creators, publisher and year, ISBN and barcode, type and formats, series and number, tags, the
+  shelf — and `location`, the one private field on it. Location is allowed because the pages that print a card
+  (`/items/:id/card`, `/libraries/:id/cards`) are the household's own, behind the session middleware; it is
+  still never on a share page or sent to a connection.
+- **Never on a card**: notes, a price, a record's condition, a loan or its borrower, a read or its dates, a
+  rating or review, the copy count, custom fields, `added_by`. A card is paper and may be left in a book that is
+  lent out, so it is held to nearly what a share page shows, not to what the item page shows. Add a field to
+  `toCatalogueCard()` only on purpose; test/print-pages.spec.ts holds its keys.
+- **The line typed onto a bookplate** (`/bookplates?text=`) is rendered as escaped text and stored nowhere. The
+  name it replaces is the household's own (`federation_settings.household_name`), shown here only to its
+  signed-in members.
+- None of these pages is public, and no share page links to one.
+
 ## Covers and the installed app
 
 - `/covers/:key` is intentionally public — keys are random UUIDs; never make them
@@ -300,3 +316,8 @@ there; a new surface outside the app adds its crawl.
   `Clear-Site-Data: "cache"`. Share pages, covers, static files and the login page are served
   before that middleware and cache as they did — never add `no-store` to `/share/*`, whose
   per-isolate cache (§16 #19) is a different thing and stays.
+- **The spine view's colours** (ARCH.md §16 #109) are the one thing a signed-in page leaves in
+  `localStorage` about the catalogue: `nalanda:spine:<cover key>` holding six hex digits. The key is
+  the cover's random UUID, already public by design; never key it by an item's id or title, and
+  never store anything beside the colour. The view itself is in the app only — a share page draws
+  no spine.

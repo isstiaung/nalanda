@@ -72,6 +72,12 @@
   --brass: #a8770f;
   --stamp: #b93a1c;
   --stamp-tint: rgba(185, 58, 28, 0.08);
+  /* bookcloth, for the spine view's fallback tones alone (§16 #109): they mean nothing anywhere else, as vermilion
+     and gold do. Madder brown and moss green, each with the ink set on it — 4.5:1 or better (test/spines.spec.ts) */
+  --spine-madder: #6b3a2a;
+  --spine-madder-ink: #fdfaf1;
+  --spine-moss: #3f5a3c;
+  --spine-moss-ink: #fdfaf1;
   --shadow: 0 1px 2px rgba(34, 29, 20, 0.06), 0 4px 16px rgba(34, 29, 20, 0.05);
   /* every dropdown's arrow — a <select>'s and a filter menu's alike: a chevron stroked in --ink-2. A data URI can't
      read a custom property, so the colour is written out here and again for dark. */
@@ -114,6 +120,10 @@
     --brass: #d3a02f;
     --stamp: #e06a45;
     --stamp-tint: rgba(224, 106, 69, 0.12);
+    --spine-madder: #b98268;
+    --spine-madder-ink: #171310;
+    --spine-moss: #8fae86;
+    --spine-moss-ink: #171310;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
     --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23ab9f88' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   }
@@ -666,6 +676,87 @@ a.tag:hover { border-color: var(--accent); color: var(--accent); text-decoration
 .item-meta .mline { display: flex; flex-wrap: wrap; gap: 0.15rem 0.4rem; align-items: center; margin-top: 0.1rem; }
 /* the accession number (or a share card's type) never shrinks to "№ 00…" — a pill wraps below it instead */
 .item-meta .mline > small { flex: none; }
+
+/* ── spine view (ARCH.md §16 #109) ────────────────────────────────────────── */
+
+/* A shelf's page as a row of spines. The markup is a list of links; this turns it into a shelf. Each slot is one
+   row's height with the board under it, so a wrapped row is another shelf; the list's own background draws the same
+   board behind every row, on to the wall, where a row's spines stop short of it. A spine's width and height are classes the server chose from the item's
+   pages and id (src/lib/spines.ts) — never changed by script, so nothing moves when a colour arrives. Its colour is
+   --spine-bg with --spine-ink on it: one of six tones — four pairs of the ledger's tokens and two bookcloth colours of its own, madder and moss, never
+   vermilion or gold, which mean something — each pair above 4.5:1 in both themes
+   (test/spines.spec.ts works them out), until public/spines.js sets the pair from the item's own cover. */
+.spine-shelf {
+  --spine-row: 212px; --spine-board: 6px; --spine-gap: 18px;
+  list-style: none; margin: 0 0 0.6rem; padding: 0; display: flex; flex-wrap: wrap; align-items: flex-end; row-gap: var(--spine-gap);
+  background: repeating-linear-gradient(to bottom, transparent 0 var(--spine-row), var(--line-strong) var(--spine-row) calc(var(--spine-row) + var(--spine-board)), transparent calc(var(--spine-row) + var(--spine-board)) calc(var(--spine-row) + var(--spine-board) + var(--spine-gap)));
+}
+.spine-slot { display: flex; align-items: flex-end; height: calc(var(--spine-row) + var(--spine-board)); padding: 0 1px; border-bottom: var(--spine-board) solid var(--line-strong); }
+.spine {
+  --spine-w: 32px;
+  --spine-h: var(--spine-row);
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 4px;
+  width: var(--spine-w); height: var(--spine-h); padding: 8px 0 5px;
+  background: var(--spine-bg); color: var(--spine-ink);
+  border: 1px solid transparent; /* drawn in forced colours, where a background is not */
+  border-radius: 2px 2px 0 0;
+  box-shadow: inset 2px 0 0 rgba(255, 255, 255, 0.1), inset -2px 0 0 rgba(0, 0, 0, 0.16);
+  text-decoration: none; overflow: hidden;
+  transition: transform 120ms ease, background-color 200ms ease, color 200ms ease;
+}
+.spine:hover, .spine:focus-visible { color: var(--spine-ink); text-decoration: none; transform: translateY(-4px); }
+/* a ring in two colours, so it shows against any spine and any neighbour: ink, then paper outside it */
+.spine:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; box-shadow: 0 0 0 5px var(--paper); position: relative; z-index: 1; }
+.spine-title { flex: 1 1 auto; min-height: 0; max-height: 100%; writing-mode: vertical-rl; text-orientation: sideways; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; line-height: 1.25; letter-spacing: 0.01em; }
+.spine-marks { flex: none; display: flex; flex-direction: column; align-items: center; font-family: var(--mono); font-size: 12px; line-height: 1.15; }
+/* not on the shelf: a dashed edge in the spine's own ink, beside its ○ mark and the words in its name */
+.spine-ghost { border: 1px dashed var(--spine-ink); box-shadow: none; }
+
+.spine-w1 { --spine-w: 24px; } /* 24px: the least a target may be (WCAG 2.5.8) */
+.spine-w2 { --spine-w: 28px; }
+.spine-w3 { --spine-w: 32px; }
+.spine-w4 { --spine-w: 38px; }
+.spine-w5 { --spine-w: 44px; }
+.spine-w6 { --spine-w: 52px; }
+.spine-w7 { --spine-w: 60px; }
+/* a little unevenness, so the row is a shelf and not a bar chart: the height says nothing */
+.spine-h1 { --spine-h: calc(var(--spine-row) - 40px); }
+.spine-h2 { --spine-h: calc(var(--spine-row) - 30px); }
+.spine-h3 { --spine-h: calc(var(--spine-row) - 20px); }
+.spine-h4 { --spine-h: calc(var(--spine-row) - 10px); }
+.spine-h5 { --spine-h: var(--spine-row); }
+/* a record is a thin sleeve as tall as the shelf allows; a game a wide box, its title across */
+.spine-vinyl { --spine-w: 24px; --spine-h: var(--spine-row); border-radius: 0; }
+.spine-boardgame { --spine-w: 104px; padding: 8px 6px 5px; border-radius: 2px; }
+.spine-boardgame.spine-h1, .spine-boardgame.spine-h2 { --spine-h: calc(var(--spine-row) * 0.42); }
+.spine-boardgame.spine-h3, .spine-boardgame.spine-h4 { --spine-h: calc(var(--spine-row) * 0.5); }
+.spine-boardgame.spine-h5 { --spine-h: calc(var(--spine-row) * 0.58); }
+.spine-boardgame .spine-title { writing-mode: horizontal-tb; white-space: normal; text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; flex: 0 1 auto; margin-block: auto; }
+.spine-boardgame .spine-marks { flex-direction: row; gap: 4px; }
+
+.spine-tone1 { --spine-bg: var(--accent); --spine-ink: var(--accent-ink); }
+.spine-tone2 { --spine-bg: var(--ink); --spine-ink: var(--paper); }
+.spine-tone3 { --spine-bg: var(--surface-2); --spine-ink: var(--ink); }
+.spine-tone4 { --spine-bg: var(--spine-madder); --spine-ink: var(--spine-madder-ink); }
+.spine-tone5 { --spine-bg: var(--ink-2); --spine-ink: var(--paper); }
+.spine-tone6 { --spine-bg: var(--spine-moss); --spine-ink: var(--spine-moss-ink); }
+
+.spine-legend { list-style: none; margin: 0 0 1rem; padding: 0; display: flex; flex-wrap: wrap; gap: 0.15rem 1rem; font-family: var(--mono); font-size: 11px; color: var(--ink-2); }
+
+@media (max-width: 640px) {
+  .spine-shelf { --spine-row: 176px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* no lift either: the ring, and the pointer, already say which spine */
+  .spine:hover, .spine:focus-visible { transform: none; }
+}
+@media (forced-colors: active) {
+  /* the system's colours, not a cover's: every spine an outlined link, the board in the text's colour */
+  .spine, .spine-ghost { background: Canvas; color: LinkText; border-color: LinkText; box-shadow: none; }
+  .spine:focus-visible { outline-color: Highlight; box-shadow: none; }
+  .spine-shelf { background: none; }
+  .spine-slot { border-bottom-color: CanvasText; }
+}
 
 /* ── toolbar / filters / view toggle ──────────────────────────────────────── */
 
@@ -2000,3 +2091,65 @@ button.mobile-action { padding: 0; border: 0; background: none; }
 
 /* a browser with no <dialog> would draw it as a block at the foot of the page: closed, it is never drawn */
 dialog.palette:not([open]) { display: none; }
+/* ── on paper: catalogue cards and bookplates (ARCH.md §16 #110) ───────────── */
+
+/* Each is an ordinary page — a preview in the theme's own paper and ink, and a Print button — until it is printed:
+   then the rules at the foot of this section leave the sheet alone on the page, black on white whatever the theme.
+   Sizes are in millimetres, so the preview is the size of the paper. Titles and the plate's name are in --serif,
+   which is the household's display font where it has one (§16 #96). No image is printed: a cover is not a card's. */
+.print-bar { display: flex; flex-wrap: wrap; gap: 0.5rem 0.9rem; align-items: center; margin: 0 0 1rem; }
+.print-button { display: none; } /* it needs a script to press it; without one the hint beside it says what to do */
+html.js .print-button { display: inline-flex; }
+.print-sheet { margin: 0 0 1rem; max-width: 190mm; }
+
+/* a catalogue card: 125 × 75 mm, the drawer's 3 × 5 inches, alone; two across a sheet, eight to A4 or Letter */
+.cat-card { position: relative; display: flex; flex-direction: column; width: 125mm; max-width: 100%; min-height: 75mm; padding: 5mm 6mm 9mm; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: 2px; break-inside: avoid; }
+.cat-card::after { content: ''; position: absolute; left: 50%; bottom: 2.5mm; width: 4mm; height: 4mm; margin-left: -2mm; border: 1px solid var(--line-strong); border-radius: 50%; } /* the drawer rod's hole */
+.cat-head { display: flex; justify-content: space-between; gap: 0.3rem 1rem; flex-wrap: wrap; margin: 0 0 3mm; padding-bottom: 1.5mm; border-bottom: 3px double var(--ink-3); font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+.cat-acc { font-weight: 600; white-space: nowrap; }
+.cat-creators { margin: 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.cat-title { margin: 0.5mm 0 1mm; font-family: var(--serif); font-size: 18px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.cat-imprint { margin: 0 0 2mm; font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+.cat-props { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.6mm 4mm; margin: auto 0 0; padding-top: 2mm; font-family: var(--mono); font-size: 11px; line-height: 1.4; }
+.cat-props dt { color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; }
+.cat-props dd { margin: 0; overflow-wrap: anywhere; }
+.card-sheet { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 82mm), 1fr)); gap: 5mm; }
+.card-sheet .cat-card { width: auto; min-height: 58mm; }
+
+/* bookplates: two or three across; each count's height fills an A4 or a Letter sheet */
+.plate-form { align-items: flex-end; }
+.plate-form small { flex-basis: 100%; }
+.plate-sheet { display: grid; gap: 5mm; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.plates-9, .plates-12 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.plate { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3mm; min-width: 0; height: 78mm; padding: 6mm 5mm; text-align: center; background: var(--surface); color: var(--ink); border: 3px double var(--ink-2); outline: 1px solid var(--line-strong); outline-offset: -3mm; break-inside: avoid; }
+.plates-4 .plate { height: 118mm; }
+.plates-12 .plate { height: 58mm; }
+.plate-ex { font-family: var(--mono); font-size: 11px; letter-spacing: 0.3em; text-transform: uppercase; color: var(--ink-2); }
+.plate-name { max-width: 100%; font-family: var(--serif); font-size: 22px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+.plates-9 .plate-name, .plates-12 .plate-name { font-size: 16px; }
+.plate-line { width: 70%; height: 8mm; border-bottom: 1px solid var(--ink-2); } /* no name: a line to sign */
+.plate-no { font-family: var(--mono); font-size: 11px; color: var(--ink-2); white-space: nowrap; }
+.plate-no::after { content: ''; display: inline-block; width: 18mm; margin-left: 1.5mm; border-bottom: 1px solid currentColor; } /* the accession number, by hand */
+
+@media screen and (max-width: 640px) {
+  /* a phone's preview of three across is two: the paper still takes three */
+  .plates-9, .plates-12 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media print {
+  /* Only a page with a sheet on it: every other page prints as it always has. Black on white, whatever the theme —
+     the tokens themselves, so nothing on the sheet keeps a lamp-lit colour. */
+  html:has(.print-sheet) {
+    color-scheme: light;
+    --paper: #fff; --surface: #fff; --surface-2: #fff; --line: #000; --line-strong: #000;
+    --ink: #000; --ink-2: #000; --ink-3: #000; --accent: #000; --accent-strong: #000; --stamp: #000; --brass: #000;
+    background: #fff;
+  }
+  html:has(.print-sheet) body { background: #fff; color: #000; }
+  html:has(.print-sheet) :is(.sidebar, .mobile-bar, .skip-link, .app-status, .no-print) { display: none !important; }
+  html:has(.print-sheet) .app { display: block; min-height: 0; }
+  html:has(.print-sheet) :is(.content, .content-inner) { padding: 0; margin: 0; max-width: none; }
+  .print-sheet { margin: 0; max-width: none; }
+  .card-sheet { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :is(.cat-card, .plate) { background: #fff; color: #000; box-shadow: none; }
+}
