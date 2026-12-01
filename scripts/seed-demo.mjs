@@ -39,7 +39,9 @@ function sessionSecret() {
   return quoted ? quoted[2] : raw.replace(/\s+#.*$/, '').trim();
 }
 
-// libib's CSV column names — mapLibibRow() in src/lib/csv.ts is the contract.
+// libib's CSV column names — mapLibibRow() in src/lib/csv.ts is the contract. The ISBN column is `ean_isbn13`, as
+// libib's export writes it: this script once sent "EAN/ISBN13", which the import then read as a column it didn't
+// know, and every seeded book arrived with no ISBN (ARCH.md §16 #119 — the import reads either spelling now).
 const BOOKS = [
   ['Piranesi', 'Susanna Clarke', '9781635575637', 'completed', '4.5', 'Bloomsbury', '2020', '272',
    'A house of infinite halls and tides, and the gentlest narrator in modern fantasy. Finished it in one sitting and immediately missed it.', 'fantasy, favourites', '1', '2025-11-02'],
@@ -79,7 +81,7 @@ const VINYL = [
 
 const bookRows = BOOKS.map(
   ([title, creators, ean, status, rating, publisher, published, length, review, tags, copies, completed]) => ({
-    Title: title, Creators: creators, 'EAN/ISBN13': ean, 'Item Type': 'Books',
+    Title: title, Creators: creators, ean_isbn13: ean, 'Item Type': 'Books',
     Status: status, Rating: rating, Publisher: publisher, 'Publish Date': published,
     Length: length, Review: review, Tags: tags, Copies: copies,
     // libib's "Completed" column -> items.completed_on; drives the Completed column

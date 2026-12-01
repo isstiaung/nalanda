@@ -5,6 +5,10 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Upgrading
 
+- **Nothing already imported changes.** The new rule for unrecognised CSV columns (above) applies to imports
+  from now on; there is no migration, and whatever an earlier import put into an item's details stays there and
+  stays public. To see what your share pages show from details, open any shared item's page signed out — or look
+  down the `details` column of an export.
 - **Migration 0063** adds one table, `play_players` (and two indexes); it changes no existing data, so no backup is
   needed for it beyond your usual one. `npm run deploy` (or a fork's Sync fork) applies it.
 - An export made after this release writes a play's players into the `plays` column
@@ -14,11 +18,23 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Changed
 
+- **A CSV column Nalanda doesn't recognise is now imported as a private custom field**, not into the item's
+  details. Details are shown on share pages and to connections, so a spreadsheet's own columns ("Insurance ref",
+  "Gift from") were published the moment a shelf was shared. Now each becomes a text field of that name — on the
+  item's page and in the export, never on a share page unless an admin switches that field on under Members. The
+  preview and the result name the fields made and every column left out: past the household's ten fields, in a
+  member's import (only an admin's adds a field), a header longer than 40 characters, a value longer than 500. A
+  format's own catalogue columns (libib's `ensemble`, Goodreads' `Binding`…) stay in details as before, and a
+  Nalanda export imports exactly as it did (ARCH.md §16 #119).
+- The libib import reads "EAN/ISBN13" and "UPC/ISBN10" as libib's `ean_isbn13` and `upc_isbn10`, and a plain
+  spreadsheet's `Author` and `ISBN` columns as the creators and the ISBN.
 - Inside the code only: `src/db/queries.ts` (6,014 lines) is now eighteen modules in `src/db/queries/`, one per
   domain, and re-exports exactly what it did. Nothing a household sees changes (ARCH.md §16 #106).
 
 ### Fixed
 
+- The demo seed (`npm run seed:demo`) sent its books' ISBNs under a header the import didn't know, so every seeded
+  book had none. It sends libib's own `ean_isbn13` now.
 - A test of bulk moves used a fixed date that aged out of a connection view's 90-day window on 2026-11-30 and has
   failed since; it now counts back from today. CI now also runs every Monday on `main`, and by hand, so a test that
   fails with the calendar is seen that week.

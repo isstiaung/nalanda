@@ -259,8 +259,9 @@ CREATE VIRTUAL TABLE items_fts USING fts5(
 );
 ```
 
-**`details` JSON — conventional keys per media type** (extended freely; unmapped import
-columns also land here so imports are lossless):
+**`details` JSON — conventional keys per media type** (extended freely; an import puts only a
+format's own catalogue columns here, by an allowlist — a column nobody recognises becomes a private
+custom field instead, §16 #119):
 
 - `book`: `{ subtitle }` — a series is no longer a details key but its own table and columns (§16 #52); a
   `series` key an older import left in details stays there, as text
@@ -357,8 +358,10 @@ link independently; old URLs die within a minute (§16 #19).
 **Import from libib or Goodreads**: both export CSV. The import page parses the CSV **in
 the browser** and posts JSON batches of ~200 rows (this sidesteps the Worker CPU budget,
 §12); the format is auto-detected per batch (a Goodreads export always has an
-`Exclusive Shelf` column). Known columns map to real columns; anything unrecognized lands
-in `details` JSON so the import is lossless. libib rows always insert (`group` becomes a
+`Exclusive Shelf` column). Known columns map to real columns; a format's own catalogue
+columns (`ensemble`, `binding`) are kept in `details` JSON, and a column nobody recognises
+becomes a private custom field of its name, so the import is lossless and publishes nothing
+new (§16 #119). libib rows always insert (`group` becomes a
 tag, and the series, §16 #52). Goodreads rows **match-and-merge** (§16 #14): a row matching an existing item — by
 ISBN-13, then ISBN-10, then normalized title (any script) + first author, the surname and the whole name — merges rating,
 review, notes and shelves-as-tags onto it (Goodreads wins, but never blanks a field it has
@@ -952,6 +955,7 @@ is a section of this document and "#N" another decision.
 | 110 | 2026-12-02 | [On paper: an item's catalogue card (`/items/:id/card`), a shelf page's cards on a sheet (`/libraries/:id/cards`) and Ex libris bookplates (`/bookplates`) — signed-in pages any member may print; a card is `toCatalogueCard()`'s whitelist, with `location` the one private field and never notes, money, condition, loans or reads; a typed bookplate line is a GET parameter, escaped and stored nowhere; `@media print` strips a page holding a `.print-sheet` to the sheet, black on white](docs/decisions/110-bookplates-and-catalogue-cards.md) |
 | 111 | 2026-12-02 | [A command palette: Ctrl+K, ⌘K, `/` outside a field or a "Jump to…" button opens a native dialog — a combobox over the sidebar's own pages and, in one D1 batch, a few items (the search index), shelves, tags, creators and series (not publishers: no index holds one); a link to Search without script; in the app only](docs/decisions/111-command-palette.md) |
 | 112 | 2026-12-02 | [Stocktake: `/libraries/:id/stocktake` — walk a shelf (or one location on it) scanning every barcode, held on the device like held scans (a barcode and a time, the signed-in account's, emptied with them), then a report from one D1 batch, 500 codes a request: Here, Missing (owned, barcoded, unscanned — with who has it on loan), Elsewhere ("Move here" is the bulk move, which may now carry a location), Not catalogued (handed to the Add page's queue), and Can't be scanned; no table, nothing stored server-side, in the app only; one scan counts for every copy](docs/decisions/112-stocktake.md) |
+| 119 | 2026-12-02 | [A CSV column nobody recognises becomes a private custom field of its name (text, `on_shares` off, made in the import's own batch by one statement, within the household's ten, by an admin's import only) — never `details`, which is published; each format's own catalogue columns stay in `details` by an allowlist; columns that don't fit are skipped and named; existing items untouched](docs/decisions/119-unrecognised-csv-columns-are-private.md) |
 
 ## 17. Appendix: why SSR + htmx and not Next.js / Vite + React
 

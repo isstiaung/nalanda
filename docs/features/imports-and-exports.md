@@ -12,10 +12,19 @@ a request) — the Worker's 10 ms of CPU can't parse a file
 (dry run)** says how the rows map before anything is written: how many match, how many are new,
 whose the reads become. The options are the shelf new items go on, a default type for a file
 without one, whether libib's "music" means vinyl, and **Also set the date added of books already
-here from the file**. A column no mapper recognises is kept in the item's details — except a
-private one: `Location` and `Notes` land in those fields in every format, and anything else private
-a file might carry (reads and their dates, reviews, loans, plays, grades, prices, who added it) is
-dropped rather than published through details.
+here from the file**. A format's own catalogue columns (libib's `ensemble`, Goodreads'
+`Binding`) are kept in the item's details, which share pages show. **A column nobody recognises
+becomes a private custom field of that name**
+([#119](../decisions/119-unrecognised-csv-columns-are-private.md)): a text field, shown on the
+item's page and in the export's `custom` column, never on a share page unless an admin switches
+that field on under Members. The preview names the fields it would make and every column it would
+leave out, with why — the household already has its ten fields; you are a member (only an admin's
+import adds a field: it fills the ones already here); the header is longer than a field's name; a
+value is longer than 500 characters. A reading-site row that matches a book already here brings
+none of them. `Location` and `Notes` land in those fields in every format, and anything else
+private a file might carry (reads and their dates, reviews, loans, plays, grades, prices, who added
+it) goes to its own place or is dropped — never details, never a field. A spreadsheet's `Author`
+and `ISBN` columns are read as the creators and the ISBN.
 
 ## From a reading site
 

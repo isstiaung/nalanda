@@ -533,7 +533,7 @@ async function furnish(admin, member) {
   await post(admin, `/items/${reading}/quotes`, { text: 'A line worth keeping, for the audit.', page: 'p. 12', note: 'And a note on it.', shared: '1' });
   // one item deleted, so the trash has a row to show (§16 #74)
   await post(admin, '/items', { title: 'Doomed Volume', libraryId: String(shelves.books), mediaType: 'book', creators: 'Nobody Much' });
-  // A stocktake's report with a row in every group (§16 #112). The seed's books carry no ISBN, so these do, all on
+  // A stocktake's report with a row in every group (§16 #112), from books of its own, all on
   // the books shelf: at one location, one to be scanned (Here), one never scanned (Missing) and one with nothing to
   // scan (Can't be scanned); at another, one scanned all the same (Elsewhere).
   const bay = { libraryId: String(shelves.books), mediaType: 'book', creators: 'A. Counter', location: 'Audit bay' };

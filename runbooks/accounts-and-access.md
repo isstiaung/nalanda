@@ -248,5 +248,8 @@ or deletes one.
   under Members **before** importing a file from another household, or your own backup after a field was
   deleted. A `custom` column in a libib, Goodreads, StoryGraph or LibraryThing file is dropped, never kept in
   the item's details.
+- **An import can make fields**: a CSV column Nalanda doesn't recognise becomes a text field of that name,
+  private, when an admin imports the file (ARCH.md §16 #119) — the preview lists them. They count towards the
+  ten; delete the ones you don't want here (their values go with them).
 - **Backups** carry the `custom_fields` table; the restore order in the backup runbook has it before `items`.
 

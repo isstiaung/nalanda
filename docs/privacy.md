@@ -37,12 +37,23 @@ there; a new surface outside the app adds its crawl.
   being read now — in progress, or finished and being read again (`rereading`) — as the
   latest page anyone reading it recorded; `toPublicItem(item, { progress })` omits the key
   otherwise. Share pages get `noindex`.
-- **An import never lets a private value into `details`** (`PRIVATE_COLUMNS` in `src/lib/csv.ts`, applied
-  by every mapper — libib, Goodreads, StoryGraph, LibraryThing — before the leftover columns are kept there):
+- **An import puts into `details` only what a format is known to have** (ARCH.md §16 #119). `details` is
+  published whole, so each mapper in `src/lib/csv.ts` — libib, Goodreads, StoryGraph, LibraryThing — keeps an
+  allowlist of that format's own catalogue columns (`LIBIB_FACTS`, `GOODREADS_FACTS`, `STORYGRAPH_FACTS`,
+  `LIBRARYTHING_FACTS`: an ensemble, a binding, a classification), and those alone land there, beside the ids
+  the mapper writes itself. **A column nobody recognises is private by default**: it becomes a household
+  custom field of its name — text, "Show on share pages" off — and its value goes to `items.custom`
+  (`withUnknownColumns()`, the field made in the import's own batch). It is public only if an admin later
+  switches that field on. Columns that can't become one — the household already has its ten fields, the
+  importer is a member, the name is too long or is one of Nalanda's own — are skipped and named in the
+  preview and the result, never kept in `details`. A new column for `details` is added to an allowlist on
+  purpose, after checking it is a fact about the work and not about the household's copy.
+- **Nor a private value, by any name** (`PRIVATE_COLUMNS`, applied by every mapper, now a second guard):
   a column by any name the private things travel under — `location`, `notes`, `private_notes`, `comment`,
   the reading dates and `reads`, `reviews`, `loans`, `borrowed`, `plays`, `wanted_by`, `purchase_links`,
   `editions`, `quotes`, the grades, money, `copies`, `added_by` — is mapped onto its own column where the
-  mapper can (`location` and `notes` everywhere) and dropped otherwise, never kept. So a Nalanda export that
+  mapper can (`location` and `notes` everywhere) and dropped otherwise, never kept — in `details` or as a
+  custom field. So a Nalanda export that
   lost a column in a spreadsheet and is read as a libib file, or a Goodreads export someone added a Location
   column to, publishes nothing it shouldn't; the preview names the format it read, so a mis-read file is
   noticed. A Nalanda export's own `details` cell is the only way into `details` for that format.
@@ -117,6 +128,8 @@ there; a new surface outside the app adds its crawl.
   whatever list it is given) — never a field's id, never the raw column, never on listings, feeds, link
   previews or gift lists, whose bytes are unchanged by a field's existence. The export's `custom` cell is
   by name and `custom` is in `PRIVATE_COLUMNS`, so no other format's import puts one into `details`.
+  An import's unrecognised columns become fields too (§16 #119) — always with the switch **off**, and only
+  in an admin's import; a member's fills the fields already here.
 - **The interface language** (ARCH.md §16 #93) changes a share page only in its own few strings —
   the mark, the footer, the badges, "Not owned", "Read N times", the labels, the feed's titles —
   rendered in the **household's** language (`site_settings.language` where a translation is

@@ -59,7 +59,7 @@ describe('libib row mapping', () => {
     expect(mapped!.tags).toEqual(['utopia', 'classics', 'sci-fi shelf']); // group becomes a tag
   });
 
-  it('remaps music to vinyl when asked, keeps unknown columns in details', () => {
+  it('remaps music to vinyl when asked, keeps libib’s own catalogue columns in details', () => {
     const mapped = mapLibibRow(
       { title: 'Kind of Blue', item_type: 'music', ensemble: 'Miles Davis Sextet', status: 'not begun' },
       opts,
