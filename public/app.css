@@ -648,9 +648,13 @@ html[data-hide-cols~="acc"] .col-acc { display: none; }
   padding: 0.12rem 0.55rem;
   margin: 0 0.3rem 0.3rem 0;
   text-decoration: none;
-  white-space: nowrap; /* a two-word tag is one chip, never two lines inside one */
+  /* A two-word tag is one chip: an inline-block moves to the next line whole before its words part. Only a tag
+     wider than the line it sits on breaks inside the chip — the page never scrolls sideways for one. */
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 a.tag:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+.data-table .tag { white-space: nowrap; } /* in a table's column a chip stays one line: the table scrolls in its own frame */
 .tag-cloud { line-height: 2.1; }
 
 .acc-no { font-family: var(--mono); font-size: 11px; color: var(--ink-3); letter-spacing: 0.04em; white-space: nowrap; }
@@ -907,7 +911,10 @@ html.js .toolbar-filters:not(.open) { display: none; }
 .item-tags { margin: 0.1rem 0 0.4rem; }
 /* the title, in the item page's head or a share page's body */
 :is(.item-head, .item-detail-body) hgroup { margin-bottom: 0.5rem; }
-:is(.item-head, .item-detail-body) hgroup h1 { font-size: 30px; line-height: 1.15; margin-bottom: 0.35rem; overflow-wrap: break-word; }
+:is(.item-head, .item-detail-body) hgroup h1 { font-size: 30px; line-height: 1.15; margin-bottom: 0.35rem; }
+/* a title or a name with nowhere to break (one long word, a URL) breaks where it must: `anywhere`, so the grid's
+   column can shrink to the screen too */
+:is(.item-head, .item-detail-body) hgroup :is(h1, p) { overflow-wrap: anywhere; }
 :is(.item-head, .item-detail-body) hgroup p { color: var(--ink-2); font-size: 14.5px; margin: 0.15rem 0 0; }
 
 .props { display: grid; grid-template-columns: 130px minmax(0, 1fr); border-top: 1px solid var(--line); margin: 1rem 0; }
