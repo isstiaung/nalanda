@@ -1358,6 +1358,12 @@ details.read-add { margin-top: 0.7rem; }
 .review-by .reviewer-self { color: var(--accent); }
 .review-by .mono { font-size: 11px; }
 .member-reviews .prewrap { margin: 0 0 0.35rem; overflow-wrap: anywhere; }
+/* a share link's own pages beyond its listing (§16 #113): the links to them, and its ratings and reviews as a list */
+.share-more { display: flex; flex-wrap: wrap; gap: 0.3rem 1.1rem; margin: 0 0 1rem; font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.04em; }
+.share-more a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.share-reviews { max-width: 46rem; }
+.share-review-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; margin: 0 0 0.2rem; min-width: 0; }
+.share-review-item a { font-weight: 600; overflow-wrap: anywhere; }
 /* a review's own form: rating, text, Save — stacked, since the text wants the width */
 .review-form { display: grid; gap: 0.45rem; max-width: 560px; }
 .review-form select { width: auto; margin: 0; justify-self: start; }

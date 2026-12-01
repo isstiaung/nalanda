@@ -638,5 +638,10 @@ export const hi: Pack = {
     'feed.shared': 'एक नालंदा घरेलू पुस्तकालय से साझा',
     'feed.want_shared': 'एक नालंदा घरेलू पुस्तकालय से साझा इच्छा-सूची',
     'feed.rated': 'रेटिंग {rating}/10',
+    'share.more': 'इस लिंक पर और',
+    'share.reviews_count_one': '{count} प्रविष्टि',
+    'share.reviews_count_other': '{count} प्रविष्टियाँ',
+    'share.reviews_none': 'अभी कोई रेटिंग या समीक्षा नहीं।',
+    'feed.reviews': 'एक नालंदा घरेलू पुस्तकालय से साझा रेटिंग और समीक्षाएँ',
   },
 };

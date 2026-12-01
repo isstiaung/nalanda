@@ -22,6 +22,17 @@ import { isWantListShare, newShareToken, shareFilters } from '../lib/share';
 import { shareScopeLabel } from '../views/components';
 import { page } from '../views/layout';
 import { ledgerDate } from '../lib/dates';
+import type { SiteSettings } from '../db/queries';
+
+/**
+ * The switches Shared links saves, by the name its form posts as `setting`: each form holds one checkbox, named as the
+ * setting's key. Every one is about what a share link publishes; all but names start off (§16 #34, #45, #113).
+ */
+const SHARE_SWITCHES = {
+  progress: 'progressOnShares',
+  names: 'namesOnShares',
+  reviews: 'reviewsOnShares',
+} as const satisfies Record<string, keyof SiteSettings>;
 
 /** What a share link's QR image shows until /qr.js draws it: a blank palm-leaf square, nothing fetched. */
 export const QR_BLANK = "data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'%3E%3Crect width='1' height='1' fill='%23f6f2e7'/%3E%3C/svg%3E";
@@ -150,7 +161,8 @@ shares.get('/shares', async (c) => {
           <p class="muted">
             Public pages show only whitelisted fields — never private notes, loans and borrowers, copy
             counts, or when you read a book, and never a link back into this app. A book finished more
-            than once says how many times. Reading progress stays off them unless you turn it on below. A gift
+            than once says how many times. Reading progress stays off them unless you turn it on below, and so does each
+            link's Ratings and reviews page. A gift
             list shows only what its member wants now — titles, covers and the links pasted under “Where to buy” —
             and is titled “A want list” unless names are on below. Rotating a link issues a new token and kills the old URL; an already-cached
             page can survive up to an hour.
@@ -195,6 +207,26 @@ shares.get('/shares', async (c) => {
           <button type="submit">Save</button>
         </form>
       </section>
+      <section class="settings-section" id="reviews-on-shares">
+        <p class="eyebrow">Ratings and reviews on share links</p>
+        <form method="post" action="/shares/settings" class="switch-form">
+          <input type="hidden" name="setting" value="reviews" />
+          <label>
+            <input type="checkbox" name="reviewsOnShares" value="on" checked={settings.reviewsOnShares} /> Give each shared link
+            a Ratings and reviews page, with an Atom and an RSS feed
+          </label>
+          <p class="muted">
+            Off by default. When on, every shelf and tag link gets a page and two feeds, linked from its share page, listing
+            each member's rating and review of the items inside that link — one entry per member and item, a rating alone
+            included, newest first — each with <strong>the day it was written</strong>. That day is published nowhere else.
+            Entries are unsigned unless names are on above; then each carries its writer's display name, or “A member”.
+            Never a login username, a time of day, or when a book was read. Gift lists get neither page nor feed. Turning it
+            off removes the page and the feeds; a copy someone already loaded can take up to an hour to catch up, and a feed
+            reader keeps what it has fetched.
+          </p>
+          <button type="submit">Save</button>
+        </form>
+      </section>
       <script src="/vendor/qrcode.js" defer></script>
       <script src="/qr.js" defer></script>
     </>,
@@ -205,11 +237,11 @@ shares.get('/shares', async (c) => {
 shares.post('/shares/settings', async (c) => {
   if (c.get('user').role !== 'admin') return c.text('Admins only', 403);
   const body = await c.req.parseBody();
-  // an unchecked checkbox sends nothing at all, so absence means off — for the setting its form names, and only that
-  await updateSiteSettings(
-    c.env.DB,
-    body['setting'] === 'names' ? { namesOnShares: body['namesOnShares'] === 'on' } : { progressOnShares: body['progressOnShares'] === 'on' },
-  );
+  // an unchecked checkbox sends nothing at all, so absence means off — for the setting its form names, and only that;
+  // a form naming none of them is the progress form, as it was before there were others
+  const named = String(body['setting'] ?? '');
+  const key = Object.hasOwn(SHARE_SWITCHES, named) ? SHARE_SWITCHES[named as keyof typeof SHARE_SWITCHES] : SHARE_SWITCHES.progress;
+  await updateSiteSettings(c.env.DB, { [key]: body[key] === 'on' });
   return c.redirect('/shares'); // a successful POST also clears this isolate's share-page cache (index.ts)
 });
 

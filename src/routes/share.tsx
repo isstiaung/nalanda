@@ -15,10 +15,14 @@ import {
   wantedAmong,
   feedItems,
   wantFeedItems,
+  shareReviews,
+  type ShareReview,
+  type SiteSettings,
 } from '../db/queries';
 import type { Item, Share } from '../db/schema';
 import type { AppEnv } from '../env';
-import { atomFeed, entryHtml, FEED_ENTRIES, rfc3339, rssFeed, type FeedEntry } from '../lib/feeds';
+import { ledgerDate } from '../lib/dates';
+import { atomFeed, entryHtml, FEED_ENTRIES, rfc3339, rssFeed, xmlEscape, type FeedEntry } from '../lib/feeds';
 import { formatSeriesNumber } from '../lib/series';
 import { isRecord } from '../lib/condition';
 import {
@@ -66,19 +70,36 @@ export function clearSharePageCache(): void {
 /** The listing's page number from its query string — the one query parameter any share route reads. */
 const pageOf = (c: Context<AppEnv>) => Number.parseInt(c.req.query('page') ?? '1', 10) || 1;
 
-/** A listing: `/share/<token>` alone — the item pages and feeds hang below it, and none of them reads a query. */
-const LISTING = /^\/share\/[^/]+\/?$/;
+/**
+ * The paged pages: `/share/<token>` alone, and its Ratings and reviews page (§16 #113) — the item pages and feeds hang
+ * below the listing, and none of them reads a query.
+ */
+const LISTING = /^\/share\/[^/]+(?:\/reviews)?\/?$/;
 
 /**
  * The link's row, and the page's language with it (§16 #93): the household's, with its own translation and display
  * font (§16 #96), read in the same call as the token and kept on the context, so renderShare() and the feed pay
- * nothing more for it.
+ * nothing more for it. The household's switches come in that call too (§16 #113).
  */
-async function shareFor(c: Context<AppEnv>, token: string): Promise<Share | null> {
-  const { share, language, translation, font } = await shareWithLocale(c.env.DB, token);
+async function linkFor(c: Context<AppEnv>, token: string): Promise<{ view: Share | null; settings: SiteSettings }> {
+  const { share, language, translation, font, settings } = await shareWithLocale(c.env.DB, token);
   c.set('i18n', translator(resolveLocale(null, { language }), translation, font));
-  return share;
+  return { view: share, settings };
 }
+
+const shareFor = async (c: Context<AppEnv>, token: string): Promise<Share | null> => (await linkFor(c, token)).view;
+
+/**
+ * The pages a household switched on for its share links, beyond the listing and its items (§16 #113): none unless an
+ * admin said so, and never on a gift list, which is one member's want list and nothing else (§16 #53). With none, the
+ * listing carries no link and no `rel="alternate"` to any of them — its bytes are what they were — and each route
+ * answers as an unknown path under the token does.
+ */
+type Extras = { reviews: boolean };
+const extrasOf = (view: Share, settings: SiteSettings): Extras => {
+  const shelf = !isWantListShare(view);
+  return { reviews: shelf && settings.reviewsOnShares };
+};
 
 /**
  * The cache key: the canonical path — with the host, since feeds and link previews write absolute URLs — plus the
@@ -118,15 +139,9 @@ share.use('*', async (c, next) => {
  * kind of page it is, above its name — a gift list says so (§16 #53). The page is in the household's language (§16
  * #93): its own few strings translated, the item's data as it is, never a member's choice.
  */
-const ShareLayout: FC<PropsWithChildren<{ title: string; shelf: string; bgg?: boolean; mark?: string; preview?: LinkPreview; feeds?: string }>> = ({
-  title,
-  shelf,
-  bgg,
-  mark,
-  preview,
-  feeds,
-  children,
-}) => {
+const ShareLayout: FC<
+  PropsWithChildren<{ title: string; shelf: string; bgg?: boolean; mark?: string; preview?: LinkPreview; feeds?: string; reviewFeeds?: string }>
+> = ({ title, shelf, bgg, mark, preview, feeds, reviewFeeds, children }) => {
   const i18n = useI18n();
   const { t } = i18n;
   return (
@@ -157,6 +172,13 @@ const ShareLayout: FC<PropsWithChildren<{ title: string; shelf: string; bgg?: bo
         <>
           <link rel="alternate" type="application/atom+xml" title={`${title} — Atom`} href={`${feeds}/feed.atom`} />
           <link rel="alternate" type="application/rss+xml" title={`${title} — RSS`} href={`${feeds}/feed.rss`} />
+        </>
+      ) : null}
+      {/* its ratings and reviews as feeds (§16 #113): only while an admin has that page switched on */}
+      {reviewFeeds ? (
+        <>
+          <link rel="alternate" type="application/atom+xml" title={`${shelf} — ${t('share.ratings_reviews')} — Atom`} href={`${reviewFeeds}/reviews.atom`} />
+          <link rel="alternate" type="application/rss+xml" title={`${shelf} — ${t('share.ratings_reviews')} — RSS`} href={`${reviewFeeds}/reviews.rss`} />
         </>
       ) : null}
       <link rel="stylesheet" href="/app.css" />
@@ -227,13 +249,13 @@ async function renderShare(
   title: string,
   shelf: string,
   body: Child,
-  opts: { bgg?: boolean; mark?: string; preview?: LinkPreview; feeds?: string } = {},
+  opts: { bgg?: boolean; mark?: string; preview?: LinkPreview; feeds?: string; reviewFeeds?: string } = {},
 ) {
   const i18n = await i18nOf(c);
   return c.html(
     `<!doctype html>${(
       <I18n.Provider value={i18n}>
-        <ShareLayout title={title} shelf={shelf} bgg={opts.bgg} mark={opts.mark} preview={opts.preview} feeds={opts.feeds}>
+        <ShareLayout title={title} shelf={shelf} bgg={opts.bgg} mark={opts.mark} preview={opts.preview} feeds={opts.feeds} reviewFeeds={opts.reviewFeeds}>
           {body}
         </ShareLayout>
       </I18n.Provider>
@@ -434,10 +456,22 @@ export async function shareNotFound(c: Context<AppEnv>) {
   return renderShare(c, t('share.not_found'), t('share.not_found'), <p class="muted">{t('share.not_found_text')}</p>);
 }
 
+/** The listing's links to the pages switched on for it (§16 #113); nothing at all — not an empty element — with none. */
+const MoreLinks: FC<{ token: string; extras: Extras }> = ({ token, extras }) => {
+  const { t } = useI18n();
+  if (!extras.reviews) return null;
+  return (
+    <nav class="share-more" aria-label={t('share.more')}>
+      {extras.reviews ? <a href={`/share/${token}/reviews`}>{t('share.ratings_reviews')}</a> : null}
+    </nav>
+  );
+};
+
 share.get('/:token', async (c) => {
   const token = c.req.param('token');
-  const view = await shareFor(c, token);
+  const { view, settings } = await linkFor(c, token);
   if (!view) return c.notFound();
+  const extras = extrasOf(view, settings);
   const pageNum = pageOf(c);
   if (isWantListShare(view)) return giftListPage(c, view, token, pageNum);
   const { items, total, page: current, pages } = await listItems(c.env.DB, view.libraryId, {
@@ -464,6 +498,7 @@ share.get('/:token', async (c) => {
     view.name,
     <>
       <p class="eyebrow">{i18n.n('share.items', total)}</p>
+      <MoreLinks token={token} extras={extras} />
       <div class="item-grid">
         {publicItems.map((item) => (
           <PublicCard item={item} token={token} />
@@ -471,7 +506,7 @@ share.get('/:token', async (c) => {
       </div>
       <Pagination page={current} pages={pages} makeHref={(p) => `/share/${token}?page=${p}`} />
     </>,
-    { bgg: publicItems.some(fromBgg), mark: shareMark(i18n, view), preview, feeds: `/share/${token}` },
+    { bgg: publicItems.some(fromBgg), mark: shareMark(i18n, view), preview, feeds: `/share/${token}`, reviewFeeds: extras.reviews ? `/share/${token}` : undefined },
   );
 });
 
@@ -517,6 +552,127 @@ async function feed(c: Context<AppEnv>, token: string, kind: 'atom' | 'rss') {
 
 share.get('/:token/feed.atom', (c) => feed(c, c.req.param('token'), 'atom'));
 share.get('/:token/feed.rss', (c) => feed(c, c.req.param('token'), 'rss'));
+
+// ---------- a link's ratings and reviews, as a page and two feeds (ARCH.md §16 #113) ----------
+
+/** How many entries the Ratings and reviews page shows at a time: as many as its feeds carry. */
+const REVIEWS_PER_PAGE = FEED_ENTRIES;
+
+/**
+ * One entry as the page and the feeds show it: the item through the whitelist (toPublicItem() — its title, creators,
+ * cover and "Not owned", nothing else of it), the member's rating and words, the DAY it is dated by, and a name only
+ * while names are on for share pages — the display name, or "A member" as a shared item's page signs someone without
+ * one (§16 #45). With names off `by` is null and the entry is unsigned: no name was read at all.
+ */
+function reviewEntry(i18n: Translator, r: ShareReview, names: boolean) {
+  const item = toPublicItem(r.item);
+  return { id: r.id, item, rating: r.rating, review: r.review, day: ledgerDate(r.at), by: names ? (r.by ?? i18n.t('share.a_member')) : null };
+}
+
+/** The link, if it has a Ratings and reviews page: a shelf's or a tag's, with the switch on. Else null — a 404. */
+async function reviewsLink(c: Context<AppEnv>, token: string): Promise<{ view: Share; settings: SiteSettings } | null> {
+  const { view, settings } = await linkFor(c, token);
+  return view && extrasOf(view, settings).reviews ? { view, settings } : null;
+}
+
+share.get('/:token/reviews', async (c) => {
+  const token = c.req.param('token');
+  const found = await reviewsLink(c, token);
+  if (!found) return c.notFound();
+  const { view, settings } = found;
+  const names = settings.namesOnShares;
+  const asked = Math.min(Math.max(1, pageOf(c)), 100_000);
+  const filters = shareFilters(view);
+  let { reviews, total } = await shareReviews(c.env.DB, view.libraryId, filters, { names, limit: REVIEWS_PER_PAGE, offset: (asked - 1) * REVIEWS_PER_PAGE });
+  const pages = Math.max(1, Math.ceil(total / REVIEWS_PER_PAGE));
+  const current = Math.min(asked, pages);
+  // a page past the end shows the last one, as the listing does
+  if (current !== asked) ({ reviews, total } = await shareReviews(c.env.DB, view.libraryId, filters, { names, limit: REVIEWS_PER_PAGE, offset: (current - 1) * REVIEWS_PER_PAGE }));
+  const i18n = await i18nOf(c);
+  const { t, n } = i18n;
+  const entries = reviews.map((r) => reviewEntry(i18n, r, names));
+  const title = `${t('share.ratings_reviews')} · ${view.name}`;
+  const preview: LinkPreview = {
+    title,
+    description: `${n('share.reviews_count', total)} · ${t('share.footer')}`,
+    ...firstCover(c, entries.map((e) => e.item)),
+    url: absolute(c, `/share/${token}/reviews`),
+  };
+  return renderShare(
+    c,
+    title,
+    view.name,
+    <>
+      <h2 class="eyebrow">
+        {t('share.ratings_reviews')} · {n('share.reviews_count', total)}
+      </h2>
+      {entries.length ? (
+        <ol class="member-reviews share-reviews">
+          {entries.map((e) => (
+            <li id={`review-${e.id}`}>
+              <p class="share-review-item">
+                <a href={`/share/${token}/items/${e.item.id}`}>{e.item.title}</a>
+                {e.item.creators ? <small class="muted">{e.item.creators}</small> : null}
+                {!e.item.inCollection ? <NotOwnedPill /> : null}
+              </p>
+              <p class="review-by">
+                {/* a display name or "A member" while names are on; unsigned otherwise — never a username */}
+                {e.by !== null ? <span class="reviewer">{e.by}</span> : null}
+                {e.rating ? <span class="rating">{stars(e.rating)}</span> : null}
+                {/* the day it was written — never the time of day, never when anything was read */}
+                <time class="mono muted" datetime={e.day}>
+                  {e.day}
+                </time>
+              </p>
+              {e.review ? <p class="prewrap">{e.review}</p> : null}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p class="muted">{t('share.reviews_none')}</p>
+      )}
+      <Pagination page={current} pages={pages} makeHref={(p) => `/share/${token}/reviews?page=${p}`} />
+      <p class="back-link">
+        <a href={`/share/${token}`}>{t('share.back_to', { name: view.name })}</a>
+      </p>
+    </>,
+    { bgg: entries.some((e) => fromBgg(e.item)), mark: shareMark(i18n, view), preview, reviewFeeds: `/share/${token}` },
+  );
+});
+
+/**
+ * The same entries as a feed, the twenty newest (§16 #113), built as the additions feed is (§16 #86). An entry's id is
+ * the review's own — the page's address and the review's number — so it stays the same when a display name changes,
+ * names are switched, or the review is edited; it links to the item's share page.
+ */
+async function reviewsFeed(c: Context<AppEnv>, token: string, kind: 'atom' | 'rss') {
+  const found = await reviewsLink(c, token);
+  if (!found) return c.notFound();
+  const { view, settings } = found;
+  const { reviews } = await shareReviews(c.env.DB, view.libraryId, shareFilters(view), { names: settings.namesOnShares, limit: FEED_ENTRIES });
+  const i18n = await i18nOf(c);
+  const entries: FeedEntry[] = reviews.map((r) => {
+    const e = reviewEntry(i18n, r, settings.namesOnShares);
+    const link = absolute(c, `/share/${token}/items/${e.item.id}`);
+    const image = e.item.coverKey ? absolute(c, `/covers/${e.item.coverKey}`) : null;
+    const summary = [e.by, e.item.creators, e.rating !== null ? i18n.t('feed.rated', { rating: e.rating }) : null].filter(Boolean).join(' · ');
+    const html = entryHtml({ image, title: e.item.title, creators: e.item.creators, rating: e.rating, review: e.review }) + (e.by !== null ? `<p>${xmlEscape(e.by)}</p>` : '');
+    return { id: absolute(c, `/share/${token}/reviews#review-${e.id}`), title: e.item.title, link, updated: rfc3339(e.day), summary, html, image };
+  });
+  const meta = {
+    title: `${view.name} — ${i18n.t('share.ratings_reviews')}`,
+    link: absolute(c, `/share/${token}/reviews`),
+    self: absolute(c, `/share/${token}/reviews.${kind}`),
+    updated: entries[0]?.updated ?? rfc3339(view.createdAt),
+    description: i18n.t('feed.reviews'),
+  };
+  return c.body(kind === 'atom' ? atomFeed(meta, entries) : rssFeed(meta, entries), 200, {
+    'content-type': kind === 'atom' ? 'application/atom+xml; charset=utf-8' : 'application/rss+xml; charset=utf-8',
+  });
+}
+
+share.get('/:token/reviews.atom', (c) => reviewsFeed(c, c.req.param('token'), 'atom'));
+share.get('/:token/reviews.rss', (c) => reviewsFeed(c, c.req.param('token'), 'rss'));
 
 share.get('/:token/items/:id', async (c) => {
   const token = c.req.param('token');

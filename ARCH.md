@@ -551,6 +551,13 @@ portable, and makes share routes trivially public. CF Access remains available l
   filters a view captures, so no link can be made of it (§16 #43).
 - **Reading goals never reach a share page** (§16 #49): no field of `toPublicItem()` carries one, and
   a share page has no person to hang one on. They go only to connections, signed, under two switches.
+- **A link's Ratings and reviews page and feeds are a switch of their own** (§16 #113):
+  `site_settings.reviews_on_shares`, admin-only on **Shared links**, off for every instance, new or
+  upgraded. On, `/share/:token/reviews` (paged), `reviews.atom` and `reviews.rss` list each member's
+  rating and review of an item inside that link — the item through the whitelist, the **day** it was
+  written (never the time, never a read's date), signed with a display name only while names are on —
+  and the listing links to them. Off, the routes 404 as an unknown path and nothing else changes. Not
+  on a gift list.
 - **Reading progress is opt-in, household-wide** (`site_settings.progress_on_shares`, off by
   default, admin-only on **Shared links**). Even when on, only a book being read now — marked
   *in progress*, or finished before and being read again (§16 #41) — shows its page and bar,
@@ -649,11 +656,13 @@ POST /settings/display-fonts   admin: upload a display font for a shipped locale
                                POST /settings/display-fonts/:locale/delete removes it
 POST /shares                   admin: publish a view (captures shelf + filters + name), or wantUserId=:id — a gift list
 POST /shares/:id               admin: action=rotate | delete
-POST /shares/settings          admin: setting=progress | names (the share-page switches, §16 #34, #45)
+POST /shares/settings          admin: setting=progress | names | reviews (the share-page switches, §16 #34, #45, #113)
 POST /settings/users/:id/display-name   admin: set a member's display name (§16 #45)
 
 GET  /share/:token             public read-only library (whitelisted fields, noindex)
 GET  /share/:token/items/:id   public read-only item detail
+GET  /share/:token/reviews     public, only while reviews_on_shares is on: the link's ratings and reviews, paged (§16 #113)
+GET  /share/:token/reviews.atom | .rss   the same, as feeds: the twenty newest
 
 connections between instances — every route 404s without a federation key (§16 #29)
 GET  /.well-known/nalanda       public: household name, public key, protocol version, accepts (§16 #58)
@@ -946,6 +955,7 @@ is a section of this document and "#N" another decision.
 | 106 | 2026-12-02 | [The queries by domain: `src/db/queries.ts`'s statements moved, unedited, into `src/db/queries/` — one module per domain, `core.ts` for what they share — and `queries.ts` re-exports by name exactly what it exported before; everything outside `src/db/` still imports from it, never from a module; a constant read at load time lives in `core.ts`](docs/decisions/106-queries-by-domain.md) |
 | 107 | 2026-12-02 | ["What should we spin tonight?" (`/spin`) is the game picker's twin for records: format, tag, decade and "not played lately" — each from what the catalogue already holds — filter the records that are here, in SQL, in random order, with "Pick one for us" and "Not this one"; it shares `/play`'s list and pick, costs one D1 call, adds no column, and stays in the app](docs/decisions/107-what-should-we-spin-tonight.md) |
 | 108 | 2026-12-02 | [A board game's play may say who played and who won: `play_players`, one row a seat — a member, or a guest's name typed by hand — with `won` on as many as won; optional at logging and editable after by anyone in the household; a game's page tallies each person's plays and wins; a member removed leaves an unnamed seat; the export's `plays` cell carries them after a `|`, the trash snapshot nests them; private — `playCount` stays all that is published](docs/decisions/108-players-and-winners-on-a-play.md) |
+| 113 | 2026-12-02 | [A share link may have a Ratings and reviews page and Atom/RSS feeds: `reviews_on_shares`, an admin's switch, off for every instance new or upgraded; one entry per member's rating or review of an item inside the link, the item through the whitelist, dated by the day it was written — never a time, never a read's date — and signed with a display name only while names are on; off, the routes 404 as an unknown path and every other byte is unchanged; never on a gift list](docs/decisions/113-share-reviews-feed.md) |
 
 ## 17. Appendix: why SSR + htmx and not Next.js / Vite + React
 

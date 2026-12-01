@@ -9,7 +9,9 @@ for a surface before changing anything it shows to someone outside the household
 private field with a sentinel (a location, a note, a price, a borrower, both usernames, a read's dates, an unshared
 quote, a private custom field…), switches everything on, then crawls every page under a share link and a gift list,
 asks every connection endpoint, and searches each answer for each sentinel. A new private column adds its sentinel
-there; a new surface outside the app adds its crawl.
+there; a new surface outside the app adds its crawl. The pages a share link has only by a switch of their own
+(below) are crawled both ways: with the switch off, what it would publish is as forbidden as everything else and
+its routes 404; with it on, each page carries what its switch is for and nothing else on the list.
 
 ## Share pages and published views
 
@@ -91,6 +93,22 @@ there; a new surface outside the app adds its crawl.
   feed, the time of day never; a gift list's entries are all dated by the day of its newest want,
   never each want's own — never a read, a finish or its date, never progress, never a name. The
   feed is the page's whitelist in another shape.
+- **A link's Ratings and reviews page and its feeds** (ARCH.md §16 #113) — `/share/:token/reviews`, `reviews.atom`,
+  `reviews.rss` — exist only while an admin has `site_settings.reviews_on_shares` on, and it is **off for every
+  instance, new or upgraded** (the column's default and `SITE_DEFAULTS`; unlike names, a new instance does not start
+  with it). Off, the three routes answer exactly as an unknown path under the token does, the listing has no link
+  and no `rel="alternate"` to them, and every other byte a link serves is what it was. On, they carry one entry per
+  row of `reviews` — a rating, words, or both — for an item **inside that link** (`shareReviews()` filters by
+  `itemFilterWhere()` with the link's `shareFilters()`, as the listing does, so no entry names a title the link
+  doesn't already expose): the item through `toPublicItem()`, the member's rating and words, and the **day** it is
+  dated by — the day the words were last written (`reviewed_at`), or for a rating alone the day it was given
+  (`rated_at`). That day is the one thing published nowhere else; it is the review's own, never a read's date, and
+  the time of day is never served. An entry is **signed only while `names_on_shares` is on** — the display name, or
+  "A member", as a shared item's page signs — and unsigned otherwise, when no name is even read; never a username.
+  So with names off these pages still show that several people rated a book, and each one's words: that is what the
+  switch is for, and its text on Shared links says so. Never on a gift list. Entry ids are the review's own
+  (`…/reviews#review-<id>`), so a rename changes none. Cached with the share pages (an hour per isolate; the admin's
+  Save empties the handling isolate's cache, as for the other switches).
 - **Saved views** (ARCH.md §16 #81) are the shelf's filter bar stored verbatim, so one may hold `q`,
   `readBy` and the decluttering filters (`addedYears`, `unplayedMonths` — `StaleFilter`, outside
   `ItemFilters` like `ReaderFilter`): never a share's source, never a key the publish form carries,

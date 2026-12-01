@@ -649,6 +649,11 @@ export const en = {
   'feed.shared': 'Shared from a Nalanda home library',
   'feed.want_shared': 'A want list shared from a Nalanda home library',
   'feed.rated': 'Rated {rating}/10',
+  'share.more': 'More on this link',
+  'share.reviews_count_one': '{count} entry',
+  'share.reviews_count_other': '{count} entries',
+  'share.reviews_none': 'No ratings or reviews yet.',
+  'feed.reviews': 'Ratings and reviews shared from a Nalanda home library',
 } as const;
 
 export type StringKey = keyof typeof en;

@@ -59,7 +59,8 @@ src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's devi
                    language.ts (every ISO 639-1 language by name, the household default, what a provider's
                    or a file's code means — ARCH.md §16 #76),
                    feeds.ts (a share link's Atom and RSS: the XML, the dates, an entry's HTML — ARCH.md §16 #86;
-                   the route is in routes/share.tsx, the queries in db/queries.ts),
+                   the route is in routes/share.tsx, the queries in db/queries.ts; a link's ratings-and-reviews
+                   feeds are written by it too — §16 #113),
                    quotes.ts (a quote's shape and tidying, the `quotes` CSV cell, what the Kindle import posts —
                    ARCH.md §16 #77; its pages are routes/quotes.tsx and views/quotes.tsx, the file's parsing
                    public/kindle.js),

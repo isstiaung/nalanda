@@ -108,6 +108,8 @@ export {
   deleteShare,
   feedItems,
   wantFeedItems,
+  type ShareReview,
+  shareReviews,
 } from './queries/shares';
 export {
   PAGE_SIZE,

@@ -11,6 +11,8 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   (`2026-09-14@asha|asha*,ravi,~Guest`). Older versions of Nalanda import such a file but drop the players and credit
   that play to whoever imports it; files from older versions import here exactly as before.
 - `npm run backup` now backs up `play_players` as well.
+- **Migration 0064** adds one column, `site_settings.reviews_on_shares`, off. It changes no existing data and nothing
+  any share link serves: the new page and feeds exist only once an admin turns them on under **Shared links**.
 
 ### Changed
 
@@ -25,6 +27,13 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Added
 
+- **Ratings and reviews on a share link — off until you turn it on.** A new switch under **Shared links** gives every
+  shelf and tag link a Ratings and reviews page (`/share/…/reviews`) and an Atom and an RSS feed, linked from its share
+  page: each member's rating and review of the items inside that link, a rating alone included, newest first, with
+  the day it was written. Entries are unsigned unless names are on for share pages; then each carries its writer's
+  display name, or "A member". Never a username, a time of day, or when a book was read; never on a gift list. Off —
+  as every instance starts, new or upgraded — the pages don't exist and share links serve exactly what they did
+  (ARCH.md §16 #113).
 - **Who played, and who won.** A board game's play can name its players — members of the household, and guests typed
   by hand — and tick whoever won (several, for a tie or a co-op win). It is optional: **Played** is still one tap, with
   "Who played?" folded beside it, and each play has a **Players** link to fill in or fix later, which anyone in the

@@ -59,12 +59,13 @@ export async function householdLocale(d1: D1Database): Promise<{ language: strin
 export async function shareWithLocale(
   d1: D1Database,
   token: string,
-): Promise<{ share: Share | null; language: string; translation: Overrides | null; font: DisplayFace | null }> {
+): Promise<{ share: Share | null; language: string; translation: Overrides | null; font: DisplayFace | null; settings: SiteSettings }> {
   const dbi = db(d1);
   const resolved = sql`coalesce((SELECT CASE WHEN language IN (${shippedLocales()}) THEN language ELSE ${'en'} END FROM site_settings WHERE id = 1), ${'en'})`;
   const [shares, settings, rows, fonts] = await dbi.batch([
     dbi.select().from(s.shares).where(eq(s.shares.token, token || '\u0000')), // '' names no link; the bind keeps the batch's shape
-    dbi.select({ language: s.siteSettings.language }).from(s.siteSettings).where(eq(s.siteSettings.id, 1)),
+    // the whole row, in the statement that read its language: the switches a share page asks about (§16 #113) cost no call more
+    dbi.select().from(s.siteSettings).where(eq(s.siteSettings.id, 1)),
     dbi.select({ locale: s.translations.locale, strings: s.translations.strings }).from(s.translations).where(eq(s.translations.locale, resolved)),
     displayFontFor(dbi, resolved), // and the household's display font for it (§16 #96)
   ]);
@@ -74,6 +75,7 @@ export async function shareWithLocale(
     language: isLanguageCode(language) ? language : DEFAULT_LANGUAGE,
     translation: overridesOf(rows[0]),
     font: displayFaceOf(fonts[0]),
+    settings: settingsOf(settings[0]),
   };
 }
 
@@ -181,6 +183,7 @@ export type SiteSettings = {
   namesOnShares: boolean; // §16 #45 — members' display names, ratings and reviews on share pages
   namesToConnections: boolean; // §16 #45 — per-person feed entries and reviews, with display names, to connections
   goalsToConnections: boolean; // §16 #49 — members' reading goals as per-person entries; only while namesToConnections
+  reviewsOnShares: boolean; // §16 #113 — a share link's Ratings and reviews page and feeds; off for every instance until an admin says
   currency: string | null; // §16 #61 — the household's ISO 4217 code, what purchase prices are entered in; null until an admin sets it
   language: string; // §16 #76 — the household's default language, ISO 639-1: what an added item takes unless told otherwise
 };
@@ -197,6 +200,7 @@ export const SITE_DEFAULTS: SiteSettings = {
   namesOnShares: true,
   namesToConnections: true,
   goalsToConnections: true,
+  reviewsOnShares: false,
   currency: null,
   language: DEFAULT_LANGUAGE,
 };
@@ -219,6 +223,7 @@ export function settingsOf(row: typeof s.siteSettings.$inferSelect | undefined):
         namesOnShares: row.namesOnShares,
         namesToConnections: row.namesToConnections,
         goalsToConnections: row.goalsToConnections,
+        reviewsOnShares: row.reviewsOnShares,
         currency: row.currency,
         language: isLanguageCode(row.language) ? row.language : DEFAULT_LANGUAGE,
       }
