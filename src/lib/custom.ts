@@ -177,6 +177,86 @@ export function parseCustomCell(cell: string | undefined, fields: CustomField[])
 }
 
 /**
+ * What an import's unrecognised columns came to (ARCH.md §16 #119), by the column's name as the file wrote it:
+ * `created` — a private text field made for it; `filled` — a field of that name was here already; and the ones left
+ * out, each with its reason — `full` (the household has its CUSTOM_FIELD_LIMIT fields), `member` (only an admin
+ * makes a field), `unusable` (not a name a field can have), `reserved` (one of Nalanda's own column names).
+ * `values` counts the cells stored, `unfit` the ones that didn't fit their field. Never silent, never `details`.
+ */
+export type UnknownReport = {
+  created: string[];
+  filled: string[];
+  full: string[];
+  member: string[];
+  unusable: string[];
+  reserved: string[];
+  values: number;
+  unfit: number;
+};
+
+export const emptyUnknownReport = (): UnknownReport => ({ created: [], filled: [], full: [], member: [], unusable: [], reserved: [], values: 0, unfit: 0 });
+
+/** How much of a column's name a report quotes: a header can be any length, a field's name can't. */
+const REPORTED_NAME = 60;
+
+/**
+ * Where a batch of rows' unrecognised columns go (§16 #119): each column is a household custom field of its name —
+ * matched as the export's `custom` cell is, case and spacing aside — and each cell a value checked by that field's
+ * kind. A column with no field yet gets a **text** field, private (`on_shares` off), when the importer `mayCreate`
+ * one (an admin: the fields are the household's) and the household has room; the names to make come back in
+ * `create`, in the file's order, and those rows' values in `fresh`, by name — the field's id isn't known until the
+ * batch that makes it runs. A column with no value that fits makes no field. `custom` is each row's values for the
+ * fields already here, by id, over what the row already had.
+ */
+export function planUnknownColumns(
+  rows: ReadonlyArray<{ unknown?: ReadonlyArray<{ name: string; value: string }>; reserved?: readonly string[]; custom?: string | null }>,
+  fields: CustomField[],
+  mayCreate: boolean,
+): { rows: Array<{ custom: string; fresh: Record<string, string> }>; create: string[]; report: UnknownReport } {
+  const byName = new Map(fields.map((f) => [f.name.toLowerCase(), f]));
+  const creating = new Map<string, string>(); // lower-cased → the name the field gets
+  const sets = { filled: new Set<string>(), full: new Set<string>(), member: new Set<string>(), unusable: new Set<string>(), reserved: new Set<string>() };
+  const report = emptyUnknownReport();
+  const quoted = (name: string) => (name.length > REPORTED_NAME ? `${name.slice(0, REPORTED_NAME)}…` : name);
+  const out = rows.map((row) => {
+    const known = parseCustom(row.custom);
+    const fresh: Record<string, string> = {};
+    for (const name of row.reserved ?? []) sets.reserved.add(quoted(name));
+    for (const cell of row.unknown ?? []) {
+      const name = cleanCustomName(cell.name);
+      if (!name) {
+        sets.unusable.add(quoted(String(cell.name).replace(/\s+/g, ' ').trim()));
+        continue;
+      }
+      const key = name.toLowerCase();
+      const field = byName.get(key);
+      const checked = checkCustomValue(field ?? { name, kind: 'text' }, cell.value);
+      if (checked.problem) {
+        report.unfit++;
+        continue;
+      }
+      if (checked.value === null) continue;
+      if (field) {
+        known[String(field.id)] = checked.value;
+        sets.filled.add(field.name);
+        report.values++;
+      } else if (!mayCreate) {
+        sets.member.add(name);
+      } else if (creating.has(key) || fields.length + creating.size < CUSTOM_FIELD_LIMIT) {
+        if (!creating.has(key)) creating.set(key, name);
+        fresh[creating.get(key)!] = checked.value as string;
+        report.values++;
+      } else {
+        sets.full.add(name);
+      }
+    }
+    return { custom: JSON.stringify(known), fresh };
+  });
+  const create = [...creating.values()];
+  return { rows: out, create, report: { ...report, created: create, filled: [...sets.filled], full: [...sets.full], member: [...sets.member], unusable: [...sets.unusable], reserved: [...sets.reserved] } };
+}
+
+/**
  * A `custom` history row's value (§16 #84) as an admin reads it: the row holds the column's JSON by id, cut to 200
  * characters, and ids mean nothing to a person — so it is shown through the household's fields as the item page shows
  * values, `Signed: yes · Gifted by: Ravi`, in the fields' order, a key whose field is gone since as "a field since

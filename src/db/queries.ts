@@ -336,6 +336,7 @@ export {
   editionsOf,
   type ProgressDraft,
   importItems,
+  withUnknownColumns,
   titleKey,
   TitleIndex,
   type MergeImportResult,

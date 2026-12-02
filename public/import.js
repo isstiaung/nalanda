@@ -103,6 +103,34 @@ for (const id of ['import-form', 'kindle-form']) {
   const say = (msg) => { status.textContent = msg; };
   const append = (msg) => { status.textContent += `\n${msg}`; };
 
+  // What the columns nobody recognises become (ARCH.md §16 #119): private custom fields of their names — never the
+  // item's details, which share pages show — and every column left out, by name, with why. `u` is the server's report
+  // for a preview's sample, or the batches' reports joined (joinUnknown); `will` words it for a preview.
+  const KEYS = ['created', 'filled', 'full', 'member', 'unusable', 'reserved'];
+  function joinUnknown(into, u) {
+    if (!u) return into;
+    for (const k of KEYS) for (const name of u[k] ?? []) if (!into[k].includes(name)) into[k].push(name);
+    // a field one batch made is one the next finds already here
+    into.filled = into.filled.filter((name) => !into.created.includes(name));
+    into.values += u.values ?? 0;
+    into.unfit += u.unfit ?? 0;
+    return into;
+  }
+  const noUnknown = () => ({ created: [], filled: [], full: [], member: [], unusable: [], reserved: [], values: 0, unfit: 0 });
+  function sayUnknown(u, will, where) {
+    if (!u) return;
+    const list = (names) => names.join(', ');
+    if (u.created.length) {
+      append(`Columns not recognised ${where} ${will ? 'will become' : 'became'} private custom fields, shown on the item’s page and never on a share page unless an admin switches the field on under Members: ${list(u.created)}.`);
+    }
+    if (u.filled.length) append(`Columns that match a custom field here ${will ? 'will fill' : 'filled'} it: ${list(u.filled)}.`);
+    if (u.full.length) append(`Not imported — the household already has all the custom fields it can (remove one under Members, or rename the column to a field that exists): ${list(u.full)}.`);
+    if (u.member.length) append(`Not imported — only an admin’s import adds a custom field (ask an admin to add fields of these names under Members first, or to run the import): ${list(u.member)}.`);
+    if (u.unusable.length) append(`Not imported — a custom field’s name holds at most 40 characters: ${list(u.unusable)}.`);
+    if (u.reserved.length) append(`Not imported — named as one of Nalanda’s own columns, which this kind of file doesn’t carry: ${list(u.reserved)}.`);
+    if (u.unfit) append(`${plural(u.unfit, 'value')} in those columns ${u.unfit === 1 ? 'doesn’t' : 'don’t'} fit (text holds at most 500 characters; a date field takes a date as 2026-10-01; a yes/no field takes true or false) and ${u.unfit === 1 ? 'is' : 'are'} left out.`);
+  }
+
   function parseCsv(text) {
     const out = [];
     let row = [];
@@ -215,6 +243,8 @@ for (const id of ['import-form', 'kindle-form']) {
     if (data.pricesLeft) append(data.currency
       ? `${data.pricesLeft} ${data.pricesLeft === 1 ? 'price' : 'prices'} couldn’t be read as ${data.currency} and will stay in the item’s details, never shown on share pages.`
       : `${data.pricesLeft} ${data.pricesLeft === 1 ? 'price stays' : 'prices stay'} in the item’s details, never shown on share pages: no household currency is set. An admin sets it under Members, before importing, to bring them in as purchase prices.`);
+    // a reading-site row that matches a book already here brings its reading and nothing else, as ever
+    sayUnknown(data.unknown, true, data.format === 'nalanda' || data.format === 'libib' ? inSample : `${inSample}, for the books the file adds`);
     for (const s of data.sample) {
       append(`  · [${s.mediaType}] ${s.title}${s.creators ? ` — ${s.creators}` : ''}${s.tags.length ? ` (${s.tags.join(', ')})` : ''}`);
     }
@@ -230,6 +260,7 @@ for (const id of ['import-form', 'kindle-form']) {
     let merged = 0;
     let skipped = 0;
     let dated = 0;
+    const unknown = noUnknown();
     say(`Importing ${plural(rows.length, 'row')}…`);
     for (const [i, end] of batches(rows)) {
       const res = await fetch('/api/import', options(false, rows.slice(i, end)));
@@ -243,6 +274,7 @@ for (const id of ['import-form', 'kindle-form']) {
             ? `${plural(inserted, 'row')} added and ${merged} merged so far; re-run after fixing — rows already imported match and merge rather than duplicate.`
             : `${plural(inserted, 'row')} added so far, from the first ${plural(i, 'row')} of the file; re-running the whole file would add them again — delete them first (they are the newest on the shelf), or cut those rows from the file.`;
         append(`Batch at row ${i} failed (${res.status}) — stopped. ${advice}`);
+        sayUnknown(unknown, false, 'in the rows imported');
         previewBtn.disabled = false;
         runBtn.disabled = false;
         return;
@@ -253,12 +285,14 @@ for (const id of ['import-form', 'kindle-form']) {
       merged += data.merged ?? 0;
       skipped += data.skipped;
       dated += data.dated ?? 0;
+      joinUnknown(unknown, data.unknown);
       say(`Importing… ${end}/${rows.length} (${inserted} added${merged ? `, ${merged} merged` : ''})`);
     }
     say(
       `Done: ${plural(inserted, 'item')} added${merged ? `, ${merged} merged onto existing items${dated ? ` (${dated} dated from the file)` : ''}` : ''}, ${plural(skipped, 'row')} skipped (no title).` +
       (inserted ? ' New items arrive without covers — reload this page and run the cover backfill.' : ''),
     );
+    sayUnknown(unknown, false, format === 'goodreads' || format === 'storygraph' || format === 'librarything' ? 'in the file, for the books it added' : 'in the file');
     previewBtn.disabled = false;
     runBtn.disabled = false;
   });

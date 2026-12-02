@@ -21,6 +21,7 @@ import { refreshReviewState, reviewInsertStatements, reviewsFromColumns, reviews
 import { linkInsertStatements, type PersonWant, wantInsertStatements } from './wants';
 import { cellPlay, playInsertStatements, playsRangeSql, type PlayRangeRow } from './plays';
 import { customFieldsOf, customFieldsStatement } from './custom';
+import { CUSTOM_FIELD_LIMIT, planUnknownColumns, type UnknownReport } from '../../lib/custom';
 
 // ---------- want lists and purchase links (ARCH.md §16 #53) ----------
 
@@ -172,7 +173,66 @@ export type ImportRow = {
   editions?: EditionDraft[];
   // quotes and highlights (§16 #77), each already resolved to a member here, nobody (null) or the importer
   quotes?: PersonQuote[];
+  // columns no mapper knew (§16 #119), as the file named them: withUnknownColumns turns them into custom values
+  unknown?: Array<{ name: string; value: string }>;
+  reserved?: string[];
+  // values for custom fields the same batch makes, by the field's name: its id is only known once it exists, so the
+  // item's insert looks it up (customValuesSql)
+  customFresh?: Record<string, string>;
 };
+
+/**
+ * The household's fields an import's unrecognised columns need (§16 #119), made in the import's own batch, before
+ * its items: text, private (`on_shares` 0), after the fields already here, in the file's order. ONE statement however
+ * many names — an import's D1 calls don't grow with its columns. The cap and the name's uniqueness, case aside, are
+ * checked here as createCustomField checks them, so an admin adding a field at the same moment can't make an
+ * eleventh or two of one name: the SELECT is read whole before a row goes in, so `count(*)` is the fields there were.
+ */
+function customFieldCreateStatement(d1: D1Database, names: string[]): D1PreparedStatement {
+  return d1
+    .prepare(
+      `INSERT INTO custom_fields (name, kind, on_shares, position)
+       SELECT j.value, 'text', 0, coalesce((SELECT max(position) FROM custom_fields), 0) + 1 + j.key
+       FROM json_each(?1) AS j
+       WHERE (SELECT count(*) FROM custom_fields) + j.key < ${CUSTOM_FIELD_LIMIT}
+         AND NOT EXISTS (SELECT 1 FROM custom_fields WHERE lower(name) = lower(j.value))
+       ORDER BY j.key`,
+    )
+    .bind(JSON.stringify(names));
+}
+
+/**
+ * An inserted item's `custom` when some of its values are for fields its own batch makes: the values already keyed
+ * by id, patched with the fresh ones, each under the id its name has by then. A name with no field after all — the
+ * cap was reached by someone else in the meantime — brings nothing, rather than a key no field owns.
+ */
+const customValuesSql = (known: string, fresh: Record<string, string>) =>
+  sql`json_patch(${known}, (SELECT coalesce(json_group_object(CAST(f.id AS TEXT), j.value), '{}') FROM json_each(${JSON.stringify(fresh)}) AS j JOIN custom_fields AS f ON lower(f.name) = lower(j.key)))`;
+
+/**
+ * A batch of rows with their unrecognised columns turned into custom values (ARCH.md §16 #119): `rows` to hand to
+ * importItems, `lead` — the one statement that makes the fields they need, to go at the head of the same batch — and
+ * the report of what became of each column. Nothing is read or written here; `fields` are the household's, read by
+ * the caller, and `mayCreate` is whether the importer may make one (an admin).
+ */
+export function withUnknownColumns(
+  d1: D1Database,
+  rows: ImportRow[],
+  fields: CustomField[],
+  mayCreate: boolean,
+): { rows: ImportRow[]; lead: D1PreparedStatement[]; report: UnknownReport } {
+  const plan = planUnknownColumns(rows.map((r) => ({ unknown: r.unknown, reserved: r.reserved, custom: r.item.custom })), fields, mayCreate);
+  return {
+    rows: rows.map((r, i) => {
+      const { custom, fresh } = plan.rows[i]!;
+      const hasFresh = Object.keys(fresh).length > 0;
+      if (!r.unknown?.length && !hasFresh) return r;
+      return { ...r, item: { ...r.item, custom }, ...(hasFresh ? { customFresh: fresh } : {}) };
+    }),
+    lead: plan.create.length ? [customFieldCreateStatement(d1, plan.create)] : [],
+    report: plan.report,
+  };
+}
 
 /** Inserts an item's editions — its id, or 'newest' for one inserted earlier in the batch — at most MAX_EDITIONS_PER_ITEM. */
 export function editionInsertStatements(d1: D1Database, item: number | 'newest', editions: EditionDraft[]): D1PreparedStatement[] {
@@ -229,11 +289,12 @@ const MAX_PROGRESS_ROWS = 5_000;
  * and its plays, which nothing on the item depends on (§16 #54). Loans go only onto the item their row makes, never
  * onto one already here. One batch, the tags inside it (§16 #39): linked after it, as they once were, a failure
  * there left the items committed without them — and a restore's trash row gone. The ids the rows were given, in
- * their order, from the batch's own results.
+ * their order, from the batch's own results. `lead` goes before every item — the custom fields its rows' unrecognised
+ * columns need (withUnknownColumns, §16 #119) — and `extra` after them all.
  */
-export async function importItems(d1: D1Database, rows: ImportRow[], extra: D1PreparedStatement[] = []): Promise<number[]> {
+export async function importItems(d1: D1Database, rows: ImportRow[], extra: D1PreparedStatement[] = [], lead: D1PreparedStatement[] = []): Promise<number[]> {
   if (!rows.length) return [];
-  const writes: D1PreparedStatement[] = [];
+  const writes: D1PreparedStatement[] = [...lead];
   const itemAt: number[] = []; // each row's item insert, as an index into the batch's results
   for (const r of rows) {
     const person = r.item.addedBy ?? null;
@@ -242,7 +303,8 @@ export async function importItems(d1: D1Database, rows: ImportRow[], extra: D1Pr
     // A row dated by its file (§16 #90) keeps the time of its insert in created_at, so its stamp to connections is
     // still the second it was made here: ids are reused, and two books added over there on one day are the common case.
     // A row that brings its own time — a trash restore, giving the book back the stamp it had — keeps that.
-    const values = withSeries(withReviewState(withReadState(r.item, reads), reviews), r.series);
+    const withState = withSeries(withReviewState(withReadState(r.item, reads), reviews), r.series);
+    const values = r.customFresh ? { ...withState, custom: customValuesSql(r.item.custom ?? '{}', r.customFresh) } : withState;
     const q = db(d1)
       .insert(s.items)
       .values(r.item.addedAt && r.item.createdAt == null ? { ...values, createdAt: sql`(datetime('now'))` } : values)
@@ -346,8 +408,12 @@ export class TitleIndex<T = number> {
   }
 }
 
-/** `dated`: the matched books whose date added the file would change — and did, when the caller asked for dates. */
-export type MergeImportResult = { inserted: number; merged: number; reads: number; dated: number };
+/**
+ * `dated`: the matched books whose date added the file would change — and did, when the caller asked for dates.
+ * `unknown`: what became of the unrecognised columns of the rows that were **added** (§16 #119), when the caller
+ * passed the household's fields — a row merged onto a book already here brings its reading and nothing else, as ever.
+ */
+export type MergeImportResult = { inserted: number; merged: number; reads: number; dated: number; unknown?: UnknownReport };
 
 /** What a row says about reading, for one that came without a Goodreads reading (a test, or an older caller). */
 const readingOf = (item: NewItem): GoodreadsReading => ({
@@ -394,7 +460,14 @@ const readingsOf = (r: ImportRow): GoodreadsReading[] => {
  * `updated_at`: nothing a connection sees has changed. `dated` counts the matches whose date differs from the file's,
  * whether or not they were written, so a dry run can say what the box would do.
  */
-export async function mergeImportItems(d1: D1Database, rows: ImportRow[], dryRun = false, who?: Writer, dates = false): Promise<MergeImportResult> {
+export async function mergeImportItems(
+  d1: D1Database,
+  rows: ImportRow[],
+  dryRun = false,
+  who?: Writer,
+  dates = false,
+  custom?: { fields: CustomField[]; mayCreate: boolean },
+): Promise<MergeImportResult> {
   if (!rows.length) return { inserted: 0, merged: 0, reads: 0, dated: 0 };
   const dbi = db(d1);
   const person = rows[0]!.item.addedBy ?? null;
@@ -531,7 +604,9 @@ export async function mergeImportItems(d1: D1Database, rows: ImportRow[], dryRun
       // reads and their refresh first, so a rating merged in the same batch is dated by the finish it arrived with
       await d1.batch(asImport(d1, asWriter(d1, who, [...writes, ...refreshes, ...reviews, ...notes, ...redates, refreshReviewState(d1, ids), ...tags])));
     }
-    await importItems(d1, inserts);
   }
-  return { inserted: inserts.length, merged: merges.length, reads: readChanges, dated: redate.size };
+  // the new books' unrecognised columns (§16 #119): fields made, if any, at the head of the inserts' own batch
+  const planned = custom ? withUnknownColumns(d1, inserts, custom.fields, custom.mayCreate) : null;
+  if (!dryRun) await importItems(d1, planned?.rows ?? inserts, [], planned?.lead ?? []);
+  return { inserted: inserts.length, merged: merges.length, reads: readChanges, dated: redate.size, ...(planned ? { unknown: planned.report } : {}) };
 }

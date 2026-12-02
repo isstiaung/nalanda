@@ -161,6 +161,9 @@ column adds its sentinel there, a new outside surface its crawl.
 - **Custom fields** (`items.custom`, never `details`) are private unless a field's own "Show on share
   pages" switch is on — then by name, on the share item page only (`toPublicItem(item, { customFields })`);
   never to connections (`ConnectionItem` omits the key). The export's `custom` cell is by name (§16 #95).
+  **An import's unrecognised column is one** (§16 #119): a text field of its name, switch off, made in the
+  import's batch by an admin's import only, within the ten — never `details`, which takes only a mapper's
+  `*_FACTS` allowlist; a column that can't become a field is skipped and named, never kept anyway.
 - **Connections** see only `toConnectionItem()` fields, only for items inside a connection view:
   availability a boolean (never borrower, due date, copies or `location`); reading history a count
   (never the reads, their dates or readers); rating and review the household summary, names only as

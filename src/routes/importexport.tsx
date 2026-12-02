@@ -18,6 +18,7 @@ import {
   exportCellsForIdRange,
   updateItem,
   importKindle,
+  withUnknownColumns,
 } from '../db/queries';
 import type { AppEnv } from '../env';
 import { storeCover } from '../lib/covers';
@@ -72,8 +73,9 @@ importexport.get('/import', async (c) => {
       <div id="export-status" class="prewrap muted mono" aria-live="polite"></div>
       <p class="muted">
         Export your libib collection or Goodreads, StoryGraph or LibraryThing library as CSV — or a
-        Nalanda export, to restore or move a catalog — and drop it here; the format is auto-detected. The file is parsed in your browser and uploaded in small batches; columns we
-        don't recognize are kept losslessly in each item's details. Reading-site rows that match a
+        Nalanda export, to restore or move a catalog — and drop it here; the format is auto-detected. The file is parsed in your browser and uploaded in small batches; a column we
+        don't recognize becomes a private custom field of that name — shown on the item's page, never on a share page
+        unless an admin switches that field on under Members (the preview names them). Reading-site rows that match a
         book already on your shelves (by ISBN, then title + author) merge their rating, review,
         shelves, and read date onto it — the file wins. The rest are added as “Not owned”
         reading-log entries, dated when the file says they were added; tick the box below to date
@@ -246,8 +248,9 @@ importexport.post('/api/import', async (c) => {
   const isGoodreads = format === 'goodreads' || format === 'storygraph' || format === 'librarything';
   const dates = body.dates === true;
 
-  // the household's custom fields (§16 #95), which a Nalanda export's `custom` cell is matched to by name — read only for one
-  const customFields = format === 'nalanda' ? await listCustomFields(c.env.DB) : [];
+  // the household's custom fields (§16 #95), which a Nalanda export's `custom` cell is matched to by name — read up
+  // front only for one; any other file's are read below, and only when it has a column nobody recognises (§16 #119)
+  let customFields = format === 'nalanda' ? await listCustomFields(c.env.DB) : [];
   const mapped = [];
   let skipped = sent.length - rows.length;
   for (const row of rows) {
@@ -270,6 +273,10 @@ importexport.post('/api/import', async (c) => {
   // member, who changes only their own reading — is the importer's.
   const user = c.get('user');
   const keepNames = user.role === 'admin';
+  // Unrecognised columns become private custom fields (§16 #119), never details. The fields are the household's, so
+  // only an admin's import makes one (as only an admin adds one under Members); a member's fills the ones already here.
+  const mayCreate = user.role === 'admin';
+  if (format !== 'nalanda' && mapped.some((m) => m.unknown?.length)) customFields = await listCustomFields(c.env.DB);
   const people = await listPeople(c.env.DB);
   const members = new Map(people.map((p) => [p.username, p.id]));
   const tally: PeopleTally = new Map();
@@ -283,7 +290,9 @@ importexport.post('/api/import', async (c) => {
   if (body.dryRun) {
     const byType: Record<string, number> = {};
     for (const m of mapped) byType[m.item.mediaType ?? 'book'] = (byType[m.item.mediaType ?? 'book'] ?? 0) + 1;
-    const match = isGoodreads ? await mergeImportItems(c.env.DB, withOwners, true, undefined, dates) : null;
+    const match = isGoodreads ? await mergeImportItems(c.env.DB, withOwners, true, undefined, dates, { fields: customFields, mayCreate }) : null;
+    // a merge says it for the rows it would add; every row of the other formats is added
+    const unknown = match?.unknown ?? withUnknownColumns(c.env.DB, withOwners, customFields, mayCreate).report;
     const nameOf = (id: number | null) => (id === null ? null : (people.find((p) => p.id === id)?.username ?? null));
     return c.json({
       format,
@@ -309,6 +318,8 @@ importexport.post('/api/import', async (c) => {
       customValues: mapped.reduce((n, m) => n + Object.keys(parseCustom(m.item.custom)).length, 0),
       customDropped: mapped.reduce((n, m) => n + (m.customDropped ?? 0), 0),
       customUnfit: mapped.reduce((n, m) => n + (m.customUnfit ?? 0), 0),
+      // what the columns nobody recognises become (§16 #119): fields made or matched, by name, and every column left out
+      unknown,
       // A household of one importing its own file has nobody to tell apart: the preview says nothing new then.
       ...(people.length > 1 || [...tally.keys()].some((name) => name !== undefined && name !== user.username)
         ? { importer: user.username, keepsNames: keepNames }
@@ -334,11 +345,13 @@ importexport.post('/api/import', async (c) => {
 
   // `format` too: after a failed batch the page says what a re-run would do, which depends on it (public/import.js)
   if (isGoodreads) {
-    const { inserted, merged, reads, dated } = await mergeImportItems(c.env.DB, withOwners, false, writerOf(c), dates);
-    return c.json({ inserted, merged, reads, skipped, dated: dates ? dated : 0, format });
+    const { inserted, merged, reads, dated, unknown } = await mergeImportItems(c.env.DB, withOwners, false, writerOf(c), dates, { fields: customFields, mayCreate });
+    return c.json({ inserted, merged, reads, skipped, dated: dates ? dated : 0, format, unknown });
   }
-  const inserted = (await importItems(c.env.DB, withOwners)).length;
-  return c.json({ inserted, merged: 0, skipped, format });
+  // the fields the batch's unrecognised columns need are made at the head of the items' own batch (§16 #39, #119)
+  const planned = withUnknownColumns(c.env.DB, withOwners, customFields, mayCreate);
+  const inserted = (await importItems(c.env.DB, planned.rows, [], planned.lead)).length;
+  return c.json({ inserted, merged: 0, skipped, format, unknown: planned.report });
 });
 
 /**

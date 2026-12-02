@@ -30,6 +30,10 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Upgrading
 
+- **Nothing already imported changes.** The new rule for unrecognised CSV columns (above) applies to imports
+  from now on; there is no migration, and whatever an earlier import put into an item's details stays there and
+  stays public. To see what your share pages show from details, open any shared item's page signed out — or look
+  down the `details` column of an export.
 - **Migration 0068** adds two empty columns to the table of open sign-in requests, `device_pairings.place` and
   `country`. It changes no data and needs no backup; a request open across the upgrade shows "location unknown".
 - **Migration 0067** adds one index, `idx_login_attempts_at`, on the table of failed sign-in attempts. It changes no
@@ -69,6 +73,16 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   simply stop being listed after their 30 days, and are removed for good — covers included — the next time anything
   is deleted or a Trash button is pressed. **Sign in with your phone** works as before, and now has a Continue
   button for a browser without JavaScript. A test now checks every page for this on every change.
+- **A CSV column Nalanda doesn't recognise is now imported as a private custom field**, not into the item's
+  details. Details are shown on share pages and to connections, so a spreadsheet's own columns ("Insurance ref",
+  "Gift from") were published the moment a shelf was shared. Now each becomes a text field of that name — on the
+  item's page and in the export, never on a share page unless an admin switches that field on under Members. The
+  preview and the result name the fields made and every column left out: past the household's ten fields, in a
+  member's import (only an admin's adds a field), a header longer than 40 characters, a value longer than 500. A
+  format's own catalogue columns (libib's `ensemble`, Goodreads' `Binding`…) stay in details as before, and a
+  Nalanda export imports exactly as it did (ARCH.md §16 #119).
+- The libib import reads "EAN/ISBN13" and "UPC/ISBN10" as libib's `ean_isbn13` and `upc_isbn10`, and a plain
+  spreadsheet's `Author` and `ISBN` columns as the creators and the ISBN.
 - Inside the code only: `src/db/queries.ts` (6,014 lines) is now eighteen modules in `src/db/queries/`, one per
   domain, and re-exports exactly what it did. Nothing a household sees changes (ARCH.md §16 #106).
 
@@ -94,6 +108,8 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Fixed
 
+- The demo seed (`npm run seed:demo`) sent its books' ISBNs under a header the import didn't know, so every seeded
+  book had none. It sends libib's own `ean_isbn13` now.
 - **A shelf's name now takes up to 100 characters.** It had no limit, and every page lists the shelves: a name of a
   million characters, which any member could save, made each page megabytes and many times the work a request is
   allowed, for everyone — the shelf's own page, with its Rename, included. Shelves already named keep their names.

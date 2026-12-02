@@ -260,8 +260,9 @@ CREATE VIRTUAL TABLE items_fts USING fts5(
 );
 ```
 
-**`details` JSON — conventional keys per media type** (extended freely; unmapped import
-columns also land here so imports are lossless):
+**`details` JSON — conventional keys per media type** (extended freely; an import puts only a
+format's own catalogue columns here, by an allowlist — a column nobody recognises becomes a private
+custom field instead, §16 #119):
 
 - `book`: `{ subtitle }` — a series is no longer a details key but its own table and columns (§16 #52); a
   `series` key an older import left in details stays there, as text
@@ -358,8 +359,10 @@ link independently; old URLs die within a minute (§16 #19).
 **Import from libib or Goodreads**: both export CSV. The import page parses the CSV **in
 the browser** and posts JSON batches of ~200 rows (this sidesteps the Worker CPU budget,
 §12); the format is auto-detected per batch (a Goodreads export always has an
-`Exclusive Shelf` column). Known columns map to real columns; anything unrecognized lands
-in `details` JSON so the import is lossless. libib rows always insert (`group` becomes a
+`Exclusive Shelf` column). Known columns map to real columns; a format's own catalogue
+columns (`ensemble`, `binding`) are kept in `details` JSON, and a column nobody recognises
+becomes a private custom field of its name, so the import is lossless and publishes nothing
+new (§16 #119). libib rows always insert (`group` becomes a
 tag, and the series, §16 #52). Goodreads rows **match-and-merge** (§16 #14): a row matching an existing item — by
 ISBN-13, then ISBN-10, then normalized title (any script) + first author, the surname and the whole name — merges rating,
 review, notes and shelves-as-tags onto it (Goodreads wins, but never blanks a field it has
@@ -1001,6 +1004,7 @@ is a section of this document and "#N" another decision.
 | 114 | 2026-12-02 | [A share link may have a Reading now page: `now_on_shares`, an admin's switch, off for every instance new or upgraded; the link's books with a read still open, owned or not — one line a book, or a reader by display name while names are on; a page only while progress is on and only for an owned book; never a start date — and up to twelve of its games and records in the order last played, titles only, no date, count or player; off, the route 404s as an unknown path and every other byte is unchanged; no feed, never on a gift list](docs/decisions/114-share-reading-now.md) |
 | 115 | 2026-12-02 | [A share link may have Year in review pages: `year_on_shares`, off for every instance; the household's year counted over the link's items alone by the app's own statements with the link's filter added — books, pages, finishes by month (the one thing a share page says about when), authors, tags, ratings, longest and shortest, plays; books owned or not, as the app counts; no per-member figure, no fastest read; only years with data exist — and, by `goals_on_shares` with names on, each goal of a member with a display name, counted as the app counts, the one figure not scoped to the link; never on a gift list](docs/decisions/115-share-year-in-review.md) |
 | 118 | 2026-12-02 | [A Content-Security-Policy on every page: `default-src 'none'`, scripts, styles, fonts and fetches from this origin's own files only, images from here plus `data:` and `blob:` — no inline script, style or handler, no eval, no nonce (share pages are cached) — set by one middleware in `src/index.ts` from `src/lib/csp.ts`; a route adds only a named need (`cspAllowWasm` for the scanner's ZXing, `cspAllowImages` for a provider's cover previews or a connected household's covers); what was inline moved to files (`public/boot.js`, `/fonts/<key>.<format>.css`, SVG-attribute bars); `test/no-inline.spec.ts` refuses a new one](docs/decisions/118-content-security-policy.md) |
+| 119 | 2026-12-02 | [A CSV column nobody recognises becomes a private custom field of its name (text, `on_shares` off, made in the import's own batch by one statement, within the household's ten, by an admin's import only) — never `details`, which is published; each format's own catalogue columns stay in `details` by an allowlist; columns that don't fit are skipped and named; existing items untouched](docs/decisions/119-unrecognised-csv-columns-are-private.md) |
 | 120 | 2026-12-02 | [A GET never writes: Notifications and Feed mark themselves seen, and Feed, Loans, Borrowed and Recommended pull connections' news, with one POST the page's script (`public/shown.js`) sends once the page is shown — a button without JavaScript; the Trash lists and no longer purges (the next delete or either button does, covers included); the pairing poll is `POST /pair/scan/status`; `test/get-never-writes.spec.ts` crawls every GET route the app registers, HEAD and OPTIONS too, for a write — one named exception, a device session's daily slide](docs/decisions/120-a-get-never-writes.md) |
 | 121 | 2026-12-02 | [The login throttle counts an IPv6 address by its /64 (IPv4 as before), reads a range of one index in every statement, and refuses everyone past thirty failures in a window, before PBKDF2 — a lockout of new sign-ins anyone can cause, chosen over a table anyone can grow until the day's D1 reads are spent; signed-in sessions, Account's password check, a right recovery code and one-time links pass it](docs/decisions/121-login-throttle-ceiling.md) |
 | 122 | 2026-12-02 | [Approving a device shows the device asking — browser and system, roughly where (Cloudflare's city, region and country, on the pairing row for its five minutes, untrusted text), when — beside the phone's own, differences in words, location honestly approximate; and takes a required tick, "This is my device, and I started this just now", checked on the server: no tick is no answer, neither approving nor ending the request; the owner's choice over asking for the password](docs/decisions/122-pair-approval-shows-the-device.md) |

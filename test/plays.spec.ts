@@ -481,9 +481,11 @@ describe('plays in the export and import', () => {
   it('keep a plays column out of a libib file’s details, where share pages would show its dates', () => {
     const mapped = mapLibibRow({ title: 'Azul', item_type: 'board game', plays: '2025-01-01;2025-02-02' }, { defaultType: 'book', musicAsVinyl: true });
     expect(mapped!.item.details).toBe('{}');
-    // negative control: any other column it doesn't know does land there
+    expect(mapped!.unknown).toBeUndefined(); // nor a custom field made of it (§16 #119)
+    // negative control: any other column it doesn't know is carried — as a private custom field's value, not details
     const other = mapLibibRow({ title: 'Azul', item_type: 'board game', shelf_spot: 'B2' }, { defaultType: 'book', musicAsVinyl: true });
-    expect(JSON.parse(other!.item.details ?? '{}')).toEqual({ shelf_spot: 'B2' });
+    expect(other!.item.details).toBe('{}');
+    expect(other!.unknown).toEqual([{ name: 'shelf_spot', value: 'B2' }]);
   });
 });
 
