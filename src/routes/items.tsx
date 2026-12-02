@@ -1574,13 +1574,16 @@ items.post('/items/:id/reviews/:reviewId/move', async (c) => {
  * already saved, so a failed read-back reloads the page rather than failing the request — a retry would log the play
  * twice.
  */
-async function playsResponse(c: Context<AppEnv>, id: number, error?: string, back?: unknown, why?: NowRefusal) {
+async function playsResponse(c: Context<AppEnv>, found: Item, error?: string, back?: unknown, why?: NowRefusal) {
+  const id = found.id;
   if (!c.req.header('HX-Request')) return c.redirect(landing(id, back, why));
   let item: Item | null;
   let plays: Awaited<ReturnType<typeof playLog>>;
   let people: Person[];
   try {
-    [item, plays, people] = await Promise.all([getItem(c.env.DB, id), playLog(c.env.DB, id, RECENT_PLAYS, 0, true), listPeople(c.env.DB)]);
+    // the tally of who played and won as the item page asks for it — a board game's alone (§16 #108) — so the swap
+    // and the page it lands in say the same: a game turned record keeps its seats in the database, and neither shows them
+    [item, plays, people] = await Promise.all([getItem(c.env.DB, id), playLog(c.env.DB, id, RECENT_PLAYS, 0, hasPlayers(found.mediaType)), listPeople(c.env.DB)]);
   } catch {
     c.header('HX-Redirect', `/items/${id}`);
     return c.body(null, 200);
@@ -1601,11 +1604,11 @@ items.post('/items/:id/plays', async (c) => {
   const body = await c.req.parseBody({ all: true }); // "Who played?" ticks several boxes of one name (§16 #108)
   const playedOn = formDate(body['date']) ?? todayOf(c);
   const problem = playDateProblem(playedOn);
-  if (problem) return playsResponse(c, item.id, problem, body['back'], 'date');
+  if (problem) return playsResponse(c, item, problem, body['back'], 'date');
   // who played is optional and a board game's only; the INSERT checks both again, and that each member is one
   const players = hasPlayers(item.mediaType) ? playersFromForm(body) : [];
   const logged = await logPlay(c.env.DB, item.id, playedOn, c.get('user').id, players);
-  return playsResponse(c, item.id, logged ? undefined : 'This has as many plays as it can hold.', body['back'], logged ? undefined : 'plays');
+  return playsResponse(c, item, logged ? undefined : 'This has as many plays as it can hold.', body['back'], logged ? undefined : 'plays');
 });
 
 /** Every play of an item, a page at a time — where a play older than the item page lists can be removed. */
@@ -1703,7 +1706,8 @@ items.post('/items/:id/plays/:playId/players', async (c) => {
  */
 items.post('/items/:id/plays/:playId/delete', async (c) => {
   const id = Number(c.req.param('id'));
-  if (!(await getItem(c.env.DB, id))) return c.notFound();
+  const item = await getItem(c.env.DB, id);
+  if (!item) return c.notFound();
   const viewer = viewerOf(c);
   const play = await getPlay(c.env.DB, id, Number(c.req.param('playId')));
   if (play && !viewer.admin && play.loggedBy !== viewer.id) {
@@ -1712,7 +1716,7 @@ items.post('/items/:id/plays/:playId/delete', async (c) => {
   if (play) await deletePlay(c.env.DB, id, play.id, viewer);
   const back = playsBack(c.req.query('back'));
   if (back) return c.redirect(`/items/${id}/${back}`);
-  return playsResponse(c, id);
+  return playsResponse(c, item);
 });
 
 /**

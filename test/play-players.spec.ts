@@ -364,6 +364,25 @@ describe('a game’s tally', () => {
     expect((await playLog(env.DB, game.id, 5, 0, true)).tally).toContainEqual({ userId: null, name: null, plays: 2, wins: 0 });
   });
 
+  it('is a board game’s only, on the page and in the swaps alike: a game turned record shows none, one handler, two renders', async () => {
+    const { asha, ravi, game } = await household();
+    await logPlay(env.DB, game.id, daysAgo(10), asha.id, [m(asha, true), m(ravi)]);
+    expect(await html(asha, `/items/${game.id}`)).toContain('play-tally');
+    // its type changed by an edit: the seats stay in the database, and the record's page shows no tally of them
+    await env.DB.prepare(`UPDATE items SET media_type = 'vinyl' WHERE id = ?1`).bind(game.id).run();
+    expect(await html(asha, `/items/${game.id}`)).not.toContain('play-tally');
+    // "Played" and "Remove", swapped in by htmx, render the section the page does
+    const played = await post(asha, `/items/${game.id}/plays`, [], true);
+    expect(played.status).toBe(200);
+    const swapped = await played.text();
+    expect(swapped).toContain('id="plays"');
+    expect(swapped).not.toContain('play-tally');
+    const [newest] = (await playIds(game.id)).slice(-1);
+    const removed = await post(asha, `/items/${game.id}/plays/${newest}/delete`, [], true);
+    expect(removed.status).toBe(200);
+    expect(await removed.text()).not.toContain('play-tally');
+  });
+
   it('costs the item page and the Played swap no D1 call more', async () => {
     const { asha, ravi, game } = await household();
     const calls = async (path: string, init?: RequestInit) => {
