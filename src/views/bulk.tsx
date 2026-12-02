@@ -7,7 +7,7 @@ import { BULK_MAX, type BulkAction } from '../db/queries';
 import type { StringKey } from '../i18n';
 import { accNo, BULK_FORM } from './components';
 import { useI18n } from './i18n';
-import { MAX_TAG } from '../lib/limits';
+import { MAX_TAG, MAX_TAGS_PER_ITEM } from '../lib/limits';
 
 /** How many titles a delete's confirmation lists before "and M more". */
 export const CONFIRM_TITLES = 10;
@@ -141,7 +141,15 @@ export const BulkNotice: FC<{ query: Record<string, string | undefined>; librari
     <output class="notice">
       {text}
       {extra}
-      {skipped ? (
+      {skipped && done === 'tag-add' ? (
+        <>
+          {' '}
+          <strong>
+            Skipped {plural(skipped, 'item', 'items')} that would have more than {MAX_TAGS_PER_ITEM} tags.
+          </strong>{' '}
+          Remove some of their tags on each item’s edit form first.
+        </>
+      ) : skipped ? (
         <>
           {' '}
           <strong>
