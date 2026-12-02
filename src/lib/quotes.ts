@@ -162,7 +162,8 @@ export function clippingPage(place: string | null): number | null {
 }
 
 /** Where the member's own reading of a book stands: whether they have any read of it, and their open one if any. */
-export type MyReading = { reads: number; open: { beganOn: string | null; maxPage: number } | null };
+// maxAt: when the open read's latest page was recorded, 'YYYY-MM-DD HH:MM:SS' as a clipping's `at`; null with none
+export type MyReading = { reads: number; open: { beganOn: string | null; maxPage: number; maxAt: string | null } | null };
 
 /** What a Kindle file suggests about one book's reading: a read to start, a page reached. Each is a suggestion, never a finish. */
 export type ClippingSuggestion = { start: string | null; page: { page: number; at: string; on: string } | null };
@@ -173,7 +174,8 @@ export type ClippingSuggestion = { start: string | null; page: { page: number; a
  * page names, dated by the first clipping that reached it — a Location is never turned into a page, since Kindle's
  * locations don't map onto any edition's pages. A read is offered only to a member with no read of the book at all, on
  * the day of their first clipping; a page only to one with no read (it then opens one, as recording a page does,
- * §16 #34) or an open read it would move forwards — past every page that read has, on or after the day it began. A
+ * §16 #34) or an open read it would move forwards — past every page that read has, dated at or after the latest of them (else it
+ * would land behind a page recorded later), on or after the day it began. A
  * member whose reads are all finished or stopped is offered nothing: reading again is their "Read again". Null when
  * there's nothing to suggest.
  */
@@ -190,7 +192,10 @@ export function clippingSuggestion(highlights: KindleHighlight[], mine: MyReadin
   const open = mine.open;
   const forwards =
     best !== null &&
-    (mine.reads === 0 || (open !== null && best.page > open.maxPage && (!open.beganOn || open.beganOn <= best.at.slice(0, 10))));
+    (mine.reads === 0 || (open !== null &&
+      best.page > open.maxPage &&
+      (!open.maxAt || best.at >= open.maxAt) &&
+      (!open.beganOn || open.beganOn <= best.at.slice(0, 10))));
   const page = forwards && best ? { page: best.page, at: best.at, on: best.at.slice(0, 10) } : null;
   return start || page ? { start, page } : null;
 }
