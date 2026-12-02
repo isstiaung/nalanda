@@ -120,8 +120,21 @@ kosync.put('/kosync/syncs/progress', async (c) => {
   return answer(c, { document: report.document, timestamp });
 });
 
+/**
+ * A server typed with a slash at the end (`https://…/kosync/`) makes KOReader ask for `/kosync//users/auth`: the same
+ * request, answered as if the slashes were one. Only doubled slashes are folded, and only once — never into a path
+ * outside the prefix, which keeps `/kosync` and everything under it the one thing this router answers.
+ */
+kosync.all('/kosync/*', (c) => {
+  const url = new URL(c.req.url);
+  const folded = url.pathname.replace(/\/{2,}/g, '/');
+  if (folded !== url.pathname && (folded === '/kosync' || folded.startsWith('/kosync/'))) {
+    url.pathname = folded;
+    return kosync.fetch(new Request(url, c.req.raw), c.env, c.executionCtx);
+  }
+  return refuse(c, 'notFound');
+});
 /** Nothing else under the prefix goes on to the session middleware: not a route, whoever asks, with whatever cookie. */
-kosync.all('/kosync/*', (c) => refuse(c, 'notFound'));
 kosync.all('/kosync', (c) => refuse(c, 'notFound'));
 
 export default kosync;

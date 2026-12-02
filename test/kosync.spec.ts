@@ -237,6 +237,22 @@ describe('the protocol', () => {
   });
 });
 
+describe('a server typed with a slash at the end', () => {
+  it('is answered as if the slashes were one', async () => {
+    const asha = await member('asha');
+    const kobo = await addDevice(asha, 'Kobo');
+    expect((await sync('GET', '/kosync//healthcheck')).status).toBe(200);
+    expect((await sync('GET', '/kosync//users/auth', { device: kobo })).status).toBe(200);
+    expect((await sync('PUT', '/kosync//syncs/progress', { device: kobo, body: report('d'.repeat(32), 0.25) })).status).toBe(200);
+    const back = await sync('GET', `/kosync//syncs/progress/${'d'.repeat(32)}`, { device: kobo });
+    expect(back.status).toBe(200);
+    expect((await back.json()) as Record<string, unknown>).toMatchObject({ document: 'd'.repeat(32), percentage: 0.25 });
+    // still a 404 where there is no such route, and never a way out of the prefix
+    expect((await sync('GET', '/kosync//nothing-here')).status).toBe(404);
+    expect((await sync('GET', '/kosync//..//account', { device: kobo })).status).toBe(404);
+  });
+});
+
 describe('a session cookie', () => {
   it('signs nobody in under /kosync, and nothing there is a page of the app', async () => {
     const asha = await member('asha');
