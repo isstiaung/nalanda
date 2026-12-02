@@ -37,10 +37,36 @@ export function displayFaceCss(face: DisplayFace | null): string | null {
   );
 }
 
-/** The request's display font as a <style>, for a page's head after app.css — nothing at all when it has none. */
+/**
+ * Where those rules are served: a stylesheet of their own beside the font, /fonts/<key>.<format>.css — a file, not a
+ * <style> in the page, so `style-src 'self'` holds on every page (§16 #118). The address is the whole of its input.
+ */
+export function displayFaceHref(face: DisplayFace | null): string | null {
+  const checked = displayFaceOf(face);
+  return checked ? `/fonts/${checked.key}.${checked.format}.css` : null;
+}
+
+const FACE_SHEET = /^([0-9a-f-]{36})\.([a-z0-9]+)\.css$/;
+
+/**
+ * GET /fonts/<key>.<format>.css — the stylesheet displayFaceHref() names, or null for any other name (the font
+ * itself, say). Public like the font (§16 #96), and made from its own address alone: the key, UUID-checked, and one
+ * of the four formats — no database, no storage, nothing to find out by asking. A key no font has gives a face that
+ * never loads, and titles fall through to Eczar. A day in the browser's cache: its text changes only with a release.
+ */
+export function displayFaceSheet(name: string): Response | null {
+  const m = FACE_SHEET.exec(name);
+  const css = m ? displayFaceCss(displayFaceOf({ key: m[1], format: m[2] })) : null;
+  if (!css) return null;
+  return new Response(`${css}\n`, {
+    headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' },
+  });
+}
+
+/** The request's display font as a stylesheet link, for a page's head after app.css — nothing at all when it has none. */
 export const HouseholdFace: FC = () => {
-  const css = displayFaceCss(useI18n().font);
-  return css ? <style dangerouslySetInnerHTML={{ __html: css }} /> : null;
+  const href = displayFaceHref(useI18n().font);
+  return href ? <link rel="stylesheet" href={href} /> : null;
 };
 
 const Head: FC<{ title: string; palette?: boolean }> = ({ title, palette }) => (
@@ -60,36 +86,10 @@ const Head: FC<{ title: string; palette?: boolean }> = ({ title, palette }) => (
     <link rel="stylesheet" href="/app.css" />
     {/* the household's display font for this page's language (§16 #96), after app.css so its --serif wins */}
     <HouseholdFace />
-    {/* Before paint, not in app.js (which is deferred): a deferred script would let
-        the full table render first and then visibly drop columns. Until someone picks columns on this device,
-        a window under 1400px wide starts without Tags, so the table fits beside the sidebar; Columns shows it
-        again (app.js keeps the same default). It also marks <html class="js">: what folds away on a phone — a shelf's
-        filters — folds only where a script is there to unfold it, and is folded from the first paint. */}
-    <script
-      dangerouslySetInnerHTML={{
-        __html:
-          "document.documentElement.classList.add('js');" +
-          "var h=null;try{h=localStorage.getItem('nalanda:hidden-columns');}catch(e){}" +
-          "if(h===null&&window.matchMedia&&matchMedia('(max-width: 1399px)').matches)h='tags';" +
-          "if(h)document.documentElement.setAttribute('data-hide-cols',h);",
-      }}
-    />
-    {/* Confirmation prompts. Their text lives in a data-confirm attribute, never in an inline handler: a name
-        someone typed must stay text, and the browser decodes HTML escapes back into quotes before it runs
-        inline code — a shelf named x'); … would run as script for whoever pressed Delete. Inline here rather
-        than in the deferred app.js, so a quick tap on a destructive button can't beat the listener. */}
-    <script
-      dangerouslySetInnerHTML={{
-        __html:
-          // A refusal also stops the event: htmx submits from its own listener on the form, which ignores a
-          // cancelled default. Capturing at the document runs first, so a stopped event never reaches it.
-          "function no(e){e.preventDefault();e.stopImmediatePropagation();}" +
-          "document.addEventListener('submit',function(e){var f=e.target;" +
-          "if(f&&f.dataset&&f.dataset.confirm&&!confirm(f.dataset.confirm))no(e);},true);" +
-          "document.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('button[data-confirm]'):null;" +
-          "if(b&&!confirm(b.dataset.confirm))no(e);},true);",
-      }}
-    />
+    {/* What must run before the first paint — <html class="js">, the table's hidden columns, the data-confirm
+        listener — is public/boot.js: the one script loaded without `defer`. No page carries a script, a style or a
+        handler of its own (the Content-Security-Policy, §16 #118). */}
+    <script src="/boot.js"></script>
     <script src="/vendor/htmx.min.js" defer></script>
     <script src="/app.js" defer></script>
     {/* the command palette (§16 #111), on the signed-in pages that carry its dialog */}

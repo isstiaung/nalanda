@@ -176,7 +176,8 @@ column adds its sentinel there, a new outside surface its crawl.
   as `onsubmit="confirm('…')"`. A comment thread is shown only to its two households.
 - `/covers/:key` is public by design: keys are random UUIDs — never enumerable or derived from item
   data. So is `/fonts/:key` (§16 #96): a household's display font, uploaded by an admin alone, its
-  file nothing personal; a page's `<style>` takes only its UUID-checked key and its format.
+  file nothing personal; a page links its rules as `/fonts/<key>.<format>.css` (§16 #118), made from that UUID-checked
+  key and its format alone.
 - Discogs' credit ("Data provided by Discogs." + their notice): `discogsLink()` decides — never on a
   record typed in by hand — and builds the href from a numeric release id only. Never `nofollow`.
 - **The service worker never stores a page or an API answer** — only `STATIC` in `public/sw.js` —
@@ -256,6 +257,13 @@ Long forms in [docs/conventions.md](docs/conventions.md).
 - Accessibility (ARCH.md §18): WCAG 2.2 AA in both themes. `hx-*` only on forms, buttons and links;
   every field labelled; errors `role="alert"` (+ `invalid()`); colour never the only signal; a new
   page or htmx swap joins `scripts/a11y.mjs`; `npm run lint` + `npm run a11y` pass.
+- **No inline code** (ARCH.md §16 #118): no inline `<script>` or `<style>`, no `style=`/`on…=` attribute, no
+  `javascript:`, `eval` or `hx-on` anywhere — every page's Content-Security-Policy refuses them, silently. A script is
+  a file in `public/` (before-paint code in `boot.js`), a style a class in `app.css` (a per-item size is an SVG
+  attribute: `ProgressFill`), a handler a listener. The policy is set only by the middleware in `src/index.ts` from
+  `src/lib/csp.ts`; a route adds a named need with `cspAllowWasm(c)` / `cspAllowImages(c, origins)`, never a header,
+  never `'unsafe-inline'`, never a nonce (share pages are cached). `test/inline-handlers.spec.ts` (handlers, unescaped
+  markup), `test/no-inline.spec.ts` (inline script/style, the header) and `test/csp.spec.ts` (the pages) enforce it; `public/offline.html`'s copy is in `public/_headers`.
 - Mutations are POSTs; CSRF = `SameSite=Lax` session cookie + Origin check. Cookies set `Secure`
   only on https.
 - A write and whatever depends on it are **one batch** (ARCH.md §16 #39) — its queued message,

@@ -47,7 +47,7 @@ import {
 } from '../lib/share';
 import { BggCredit, fromBgg } from '../views/attribution';
 import { languageName } from '../lib/language';
-import { BuyLinks, CustomProps, DetailsList, FormatPills, MEDIA_ICON, NotOwnedPill, Pagination, RecordDetails, stars, WantedPill } from '../views/components';
+import { BuyLinks, CustomProps, DetailsList, FormatPills, MEDIA_ICON, NotOwnedPill, Pagination, ProgressFill, RecordDetails, stars, WantedPill } from '../views/components';
 import { I18n, lengthUnit, mediaCount, mediaLabel, useI18n } from '../views/i18n';
 import { HouseholdFace, i18nOf } from '../views/layout';
 import { resolveLocale, translator, type Translator } from '../i18n';
@@ -828,7 +828,7 @@ share.get('/:token/now', async (c) => {
                 ) : null}
                 {l.progress && l.progress.percent !== null ? (
                   <div class="progress-track" aria-hidden="true">
-                    <div class="progress-fill" style={`width:${l.progress.percent}%`} />
+                    <ProgressFill percent={l.progress.percent} />
                   </div>
                 ) : null}
               </li>
@@ -1038,7 +1038,7 @@ share.get('/:token/items/:id', async (c) => {
                     {' · '}
                     <span class="mono">{pub.progress.percent}%</span>
                     <div class="progress-track" aria-hidden="true">
-                      <div class="progress-fill" style={`width:${pub.progress.percent}%`} />
+                      <ProgressFill percent={pub.progress.percent} />
                     </div>
                   </>
                 ) : null}

@@ -677,6 +677,8 @@ GET  /export.csv               everything; ?library=:id to scope; ?after=:id for
                                Export button's way
 GET  /covers/:key              cover art from R2 (public, unguessable, immutable cache)
 GET  /fonts/:key               a household's display font from R2 (public, unguessable, immutable cache; §16 #96)
+GET  /fonts/<key>.<format>.css  the few CSS rules that name that font, made from the address alone — no D1, no R2
+                               (public; a stylesheet rather than a <style> in the page, §16 #118)
 
 GET  /settings/users           admin: invite/remove members, make reset links (§16 #97); the household currency
 POST /settings/currency        admin: set the household currency — an ISO 4217 code (§16 #61)
@@ -753,10 +755,12 @@ Every authenticated page route returns a full document normally and a partial wh
 │   ├── federation/                   # connections between instances (§16 #29)
 │   └── lib/                          # auth.ts (pbkdf2, cookie), share.ts (public-field
 │                                     # whitelist), csv.ts, covers.ts, fonts.ts (§16 #96),
+│                                     # csp.ts (the Content-Security-Policy, §16 #118),
 │                                     # reads.ts, reviews.ts,
 │                                     # plays.ts, names.ts, goals.ts (a goal's pace, §16 #49),
 │                                     # record-covers.ts (§16 #67's provenance and SQL)
-├── public/                           # app.css, app.js, scanner.js, import.js, covers.js;
+├── public/                           # app.css, boot.js (before first paint, §16 #118), app.js,
+│                                     # scanner.js, import.js, covers.js;
 │                                     # manifest, icons/, sw.js, offline.html, scan-queue.js,
 │                                     # scan-review.js (the installed app, §16 #48);
 │                                     # vendor/ (htmx, zxing wasm, eczar fonts) is copied
@@ -992,6 +996,7 @@ is a section of this document and "#N" another decision.
 | 113 | 2026-12-02 | [A share link may have a Ratings and reviews page and Atom/RSS feeds: `reviews_on_shares`, an admin's switch, off for every instance new or upgraded; one entry per member's rating or review of an item inside the link, the item through the whitelist, dated by the day it was written — never a time, never a read's date — and signed with a display name only while names are on; off, the routes 404 as an unknown path and every other byte is unchanged; never on a gift list](docs/decisions/113-share-reviews-feed.md) |
 | 114 | 2026-12-02 | [A share link may have a Reading now page: `now_on_shares`, an admin's switch, off for every instance new or upgraded; the link's books with a read still open, owned or not — one line a book, or a reader by display name while names are on; a page only while progress is on and only for an owned book; never a start date — and up to twelve of its games and records in the order last played, titles only, no date, count or player; off, the route 404s as an unknown path and every other byte is unchanged; no feed, never on a gift list](docs/decisions/114-share-reading-now.md) |
 | 115 | 2026-12-02 | [A share link may have Year in review pages: `year_on_shares`, off for every instance; the household's year counted over the link's items alone by the app's own statements with the link's filter added — books, pages, finishes by month (the one thing a share page says about when), authors, tags, ratings, longest and shortest, plays; books owned or not, as the app counts; no per-member figure, no fastest read; only years with data exist — and, by `goals_on_shares` with names on, each goal of a member with a display name, counted as the app counts, the one figure not scoped to the link; never on a gift list](docs/decisions/115-share-year-in-review.md) |
+| 118 | 2026-12-02 | [A Content-Security-Policy on every page: `default-src 'none'`, scripts, styles, fonts and fetches from this origin's own files only, images from here plus `data:` and `blob:` — no inline script, style or handler, no eval, no nonce (share pages are cached) — set by one middleware in `src/index.ts` from `src/lib/csp.ts`; a route adds only a named need (`cspAllowWasm` for the scanner's ZXing, `cspAllowImages` for a provider's cover previews or a connected household's covers); what was inline moved to files (`public/boot.js`, `/fonts/<key>.<format>.css`, SVG-attribute bars); `test/no-inline.spec.ts` refuses a new one](docs/decisions/118-content-security-policy.md) |
 | 121 | 2026-12-02 | [The login throttle counts an IPv6 address by its /64 (IPv4 as before), reads a range of one index in every statement, and refuses everyone past thirty failures in a window, before PBKDF2 — a lockout of new sign-ins anyone can cause, chosen over a table anyone can grow until the day's D1 reads are spent; signed-in sessions, Account's password check, a right recovery code and one-time links pass it](docs/decisions/121-login-throttle-ceiling.md) |
 | 122 | 2026-12-02 | [Approving a device shows the device asking — browser and system, roughly where (Cloudflare's city, region and country, on the pairing row for its five minutes, untrusted text), when — beside the phone's own, differences in words, location honestly approximate; and takes a required tick, "This is my device, and I started this just now", checked on the server: no tick is no answer, neither approving nor ending the request; the owner's choice over asking for the password](docs/decisions/122-pair-approval-shows-the-device.md) |
 
@@ -1056,7 +1061,10 @@ pages have no repeated navigation to skip); keyboard focus survives an htmx swap
   goal, want lists with a purchase link, and a published gift list). Playwright's Chromium
   visits every page in the list, as the admin, as that member and signed out, and runs axe-core's
   WCAG 2.0 / 2.1 / 2.2 A and AA rules, its best-practice rules and the two experimental WCAG ones
-  (label in name, bold-paragraph headings), in both themes at 1280 and 390 wide. On a phone it also
+  (label in name, bold-paragraph headings), in both themes at 1280 and 390 wide. It runs with every
+  page's Content-Security-Policy in force (§16 #118), never bypassed: axe-core is evaluated into the
+  page through the debugger rather than added as a `<script>`, and the one rule the audit adds is an
+  adopted stylesheet — so a page the policy breaks is a page the audit sees broken. On a phone it also
   fails a page that scrolls sideways (reflow, which axe doesn't test). It opens every closed
   `<details>` and looks again (the toolbar's Columns menu on its own); performs the htmx interactions
   from the keyboard and audits what comes back, failing one that drops focus to `<body>`; submits the

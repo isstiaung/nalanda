@@ -1,4 +1,5 @@
 import type { Translator } from './i18n';
+import type { CspExtras } from './lib/csp';
 
 export type Bindings = {
   DB: D1Database;
@@ -44,6 +45,9 @@ export type AppEnv = {
     // The device session this request's cookie names (§16 #98): null for a cookie from before device sessions. Account
     // marks "This device" by it, and a member signs out any other one.
     sessionId: string | null;
+    // What this page's route asked its Content-Security-Policy to allow beyond the base (§16 #118): unset for nearly
+    // every request. Written only by cspAllow*() in src/lib/csp.ts; read once, by the middleware that sets the header.
+    csp: CspExtras;
   };
 };
 

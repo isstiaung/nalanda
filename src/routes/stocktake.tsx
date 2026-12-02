@@ -27,6 +27,7 @@ import { classifyBarcode, isbn13Of } from '../metadata';
 import { BulkNotice } from '../views/bulk';
 import { MEDIA_ICON, NotOwnedPill } from '../views/components';
 import { Fill, useI18n } from '../views/i18n';
+import { cspAllowWasm } from '../lib/csp';
 import { page, partial } from '../views/layout';
 
 const stocktakeRoutes = new Hono<AppEnv>();
@@ -82,6 +83,7 @@ stocktakeRoutes.get('/libraries/:id/stocktake', async (c) => {
   if (asked && location === null) return c.redirect(pagePath(id, null));
   const { t } = c.get('i18n');
   const here = pagePath(id, location);
+  cspAllowWasm(c); // the scanner compiles ZXing's WebAssembly on this page (§16 #118)
   return page(
     c,
     t('stocktake.title'),

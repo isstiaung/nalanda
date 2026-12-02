@@ -16,6 +16,8 @@
     -->
     <script src="/scan-queue.js" defer></script>
     <script src="/scanner.js" defer></script>
+    <!-- the page's own wiring: a file, since no page carries an inline script (ARCH.md §16 #118) -->
+    <script src="/offline.js" defer></script>
   </head>
   <body data-scan-mode="hold">
     <main class="offline-shell">
@@ -62,33 +64,5 @@
         <span>Nalanda · <span lang="sa">नालन्दा</span></span>
       </footer>
     </main>
-    <script>
-      // Wires the page to the queue: the count, the typed box, and a way back once the signal returns. Deferred
-      // scripts have run by DOMContentLoaded, so the queue and the scanner are both there.
-      document.addEventListener('DOMContentLoaded', function () {
-        var queue = window.nalandaScanQueue;
-        var countEl = document.getElementById('offline-count');
-        var showCount = function () {
-          if (queue) queue.count().then(function (n) { countEl.textContent = String(n); }, function () {});
-        };
-        if (!queue || !queue.mine()) {
-          document.getElementById('offline-nobody').hidden = false;
-          document.getElementById('offline-scan').hidden = true;
-        }
-        showCount();
-        document.addEventListener('nalanda:held', showCount);
-        document.getElementById('offline-type').addEventListener('submit', function (e) {
-          e.preventDefault();
-          var input = e.target.elements.barcode;
-          if (window.nalandaHoldScan && input.value.trim()) {
-            window.nalandaHoldScan(input.value.trim());
-            input.value = '';
-          }
-        });
-        var online = function () { document.getElementById('offline-online').hidden = !navigator.onLine; };
-        window.addEventListener('online', online);
-        window.addEventListener('offline', online);
-      });
-    </script>
   </body>
 </html>

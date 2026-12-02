@@ -37,6 +37,7 @@ import { federationOffline, OFFLINE_NOTICE } from '../federation/offline';
 import { pushNow, pushQueued } from '../federation/outbox';
 import { DiscogsAttribution, discogsLink } from '../views/attribution';
 import { DetailsList, MEDIA_ICON, MEDIA_LABEL, Pagination, stars } from '../views/components';
+import { cspAllowImages } from '../lib/csp';
 import { page, todayOf } from '../views/layout';
 import { ledgerDate } from '../lib/dates';
 
@@ -182,6 +183,7 @@ borrowing.get('/households/:id/views/:viewId', async (c) => {
   const pageNum = digits(c.req.query('page')) ?? 1;
   const { status, value: shelf } = await readFromHousehold(ctx, connection, `/federation/shelf?view=${viewId}&page=${pageNum}`, parseShelf);
   const base = `/households/${connection.id}/views/${viewId}`;
+  cspAllowImages(c, [connection.baseUrl]); // their covers are on their instance: this page's policy names it (§16 #118)
   return page(
     c,
     shelf ? `${shelf.name} · ${connection.householdName}` : connection.householdName,
@@ -266,6 +268,7 @@ borrowing.get('/households/:id/views/:viewId/items/:itemId', async (c) => {
   const asked = await hasPendingOutgoing(c.env.DB, connection.id, item.id, item.stamp);
   // §16 #63: their record's pressing came from Discogs; the credit links by the release id alone, digits only
   const discogs = discogsLink(item);
+  cspAllowImages(c, [connection.baseUrl]); // their cover is on their instance: this page's policy names it (§16 #118)
   return page(
     c,
     `${item.title} · ${connection.householdName}`,

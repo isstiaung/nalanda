@@ -25,7 +25,8 @@ import { FEED_PAGE_BYTES, FEED_PAGE_ENTRIES, RECENT_COMMENT_DAYS } from '../fede
 import { coverUrl, parseFeedGoal, parseFeedItem, type FeedGoal, type FeedItem } from '../federation/items';
 import { goalPercent } from '../lib/goals';
 import { loadIdentity } from '../federation/keys';
-import { MEDIA_ICON, stars } from '../views/components';
+import { MEDIA_ICON, ProgressFill, stars } from '../views/components';
+import { cspAllowImages } from '../lib/csp';
 import { page } from '../views/layout';
 import { CommentForm, CommentView } from './comments';
 import { ledgerDate } from '../lib/dates';
@@ -249,7 +250,7 @@ const FeedCard: FC<{ card: Card; showHousehold: boolean; thread: Comment[] | nul
                 but one being read again is */}
             {timeline[0]!.percent !== null && (!card.kinds.has('finished') || again) ? (
               <div class="progress-track" aria-hidden="true">
-                <div class="progress-fill" style={`width:${timeline[0]!.percent}%`} />
+                <ProgressFill percent={timeline[0]!.percent} />
               </div>
             ) : null}
             <ol class="progress-log feed-progress">
@@ -336,7 +337,7 @@ const GoalFeedCard: FC<{ card: GoalCard; showHousehold: boolean }> = ({ card, sh
         </p>
         {/* the figures above say the same */}
         <div class="progress-track" aria-hidden="true">
-          <div class="progress-fill" style={`width:${goalPercent(goal.count, goal.target)}%`} />
+          <ProgressFill percent={goalPercent(goal.count, goal.target)} />
         </div>
       </div>
     </article>
@@ -395,6 +396,8 @@ feed.get('/feed', async (c) => {
     return threads.get(key) ?? [];
   };
   const groups = runs(cards);
+  // each card's cover is on its household's own instance: this page's policy names those origins, and no other (§16 #118)
+  cspAllowImages(c, cards.flatMap((card) => ('baseUrl' in card ? [card.baseUrl] : [])));
 
   return page(
     c,

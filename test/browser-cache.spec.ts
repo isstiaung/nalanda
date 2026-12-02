@@ -64,7 +64,7 @@ describe('the static files’ headers', () => {
     for (const path of ['/offline.html', '/app.js', '/app.css', '/sw.js', '/manifest.webmanifest', '/vendor/htmx.min.js', '/icons/icon-192.png', '/robots.txt']) {
       const res = await asset(path);
       expect(res.status, path).toBe(200);
-      expect(res.headers.get('x-frame-options'), path).toBe('SAMEORIGIN');
+      expect(res.headers.get('x-frame-options'), path).toBe('DENY'); // nothing frames a page (§16 #118)
       expect(res.headers.get('x-content-type-options'), path).toBe('nosniff');
     }
   });

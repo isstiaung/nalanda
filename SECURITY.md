@@ -62,6 +62,27 @@ few rows however many attempts came before.
 **CSRF.** `SameSite=Lax` cookies plus an Origin-check middleware on every mutation. All
 mutations are POSTs; a state-changing GET would itself be a bug.
 
+**Content-Security-Policy.** Every page is served with (ARCH.md §16 #118):
+
+```
+default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self';
+connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none';
+frame-ancestors 'none'
+```
+
+No inline script, style or event handler exists in the app, so none is allowed: no `'unsafe-inline'`,
+no `'unsafe-eval'`, no nonce. Escaping is still the first barrier against a string someone typed or
+another household sent; the policy is the second, and it also stops a page sending anything to
+another origin by script or by form. A route may add only two things, by name, to its own page:
+`'wasm-unsafe-eval'` on the pages with the barcode scanner (WebAssembly only — `eval` stays refused),
+and named image origins — the metadata providers' cover hosts on the pages that show search results,
+a connected household's own origin on the pages that show its covers. Everything that isn't a page
+(JSON, CSV, feeds, redirects) is `default-src 'none'`; covers and fonts are served sandboxed. Pages
+also send `X-Frame-Options: DENY`, `nosniff`, HSTS, same-origin opener and resource policies, and a
+`Permissions-Policy` that leaves the camera and clipboard to this origin and switches the rest off.
+A way to run script on a page, to get an inline handler or style past `test/no-inline.spec.ts`, or to
+widen a page's policy from outside its route is a vulnerability.
+
 **Share links.** Tokens are 128-bit random, one per published view. Two mechanisms keep them
 honest, and defeating either is a vulnerability:
 

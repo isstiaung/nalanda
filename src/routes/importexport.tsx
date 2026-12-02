@@ -81,7 +81,7 @@ importexport.get('/import', async (c) => {
         signed-in member's; a Nalanda export keeps each one with the member of the same name here,
         and brings back every loan, open and returned.
       </p>
-      <form id="import-form" onsubmit="return false" class="panel form-card">
+      <form id="import-form" class="panel form-card">
         <label>
           {t('import.csv_file')}
           <input type="file" id="import-file" accept=".csv,text/csv" required />
@@ -126,7 +126,7 @@ importexport.get('/import', async (c) => {
       </form>
       <div id="import-status" class="prewrap muted mono" aria-live="polite"></div>
 
-      <section style="margin-top:2rem" id="kindle">
+      <section class="section-break" id="kindle">
         <p class="eyebrow">{t('import.kindle')}</p>
         <p class="muted">
           Drop <span class="mono">My Clippings.txt</span> from a Kindle, or the notebook a Kindle app emails you (HTML). Each
@@ -134,7 +134,7 @@ importexport.get('/import', async (c) => {
           owned” reading-log entry when it isn’t here — dated when Kindle recorded it, private until you share it. A note
           Kindle attached to a highlight becomes the quote’s note. Importing the same file again adds nothing twice.
         </p>
-        <form id="kindle-form" onsubmit="return false" class="panel form-card">
+        <form id="kindle-form" class="panel form-card">
           <label>
             {t('import.kindle_file')}
             <input type="file" id="kindle-file" accept=".txt,.html,.htm,text/plain,text/html" required />
@@ -159,7 +159,7 @@ importexport.get('/import', async (c) => {
         <div id="kindle-status" class="prewrap muted mono" aria-live="polite"></div>
       </section>
 
-      <section style="margin-top:2rem">
+      <section class="section-break">
         <p class="eyebrow">{t('import.backfill')}</p>
         {backfill.total > 0 ? (
           <>
