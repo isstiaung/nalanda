@@ -95,7 +95,7 @@ only where it is missing:
 - the file's ISBN, if the book had none — or, if it has a different one (the paperback's), the
   file's as an **"also held as"** edition, so scanning either barcode finds the book;
 - its series, if it was in none;
-- the file's tags, added to its own;
+- the file's tags, added to its own — up to the 50 a book holds (the preview says which books are full);
 - your rating, if you had given none.
 
 Never its title, authors, description, publisher, shelf, date added, copies, or a rating or series

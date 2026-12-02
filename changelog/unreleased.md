@@ -192,6 +192,11 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   month: on 30 or 31 March, "a month ago" came out as 2 or 3 March, so a game played four weeks earlier was listed as
   not played in the last month; and on 29 February "three years ago" was 1 March. They now count back to the same day
   of the earlier month, or its last day (28 February from 31 March), from your device's today.
+- **An import never gives a book more tags than its edit form takes.** The form takes 50, but an imported row could
+  bring any number, and a Goodreads, StoryGraph or LibraryThing row merged onto a book already here added its tags
+  to the book's own — leaving a book whose form refused to save until tags were removed. A row with more than 50 is
+  now left out and counted, as an over-long one is, and a merge adds the file's tags only while the book holds fewer
+  than 50, saying how many books were full. Books tagged past 50 before keep their tags.
 
 ### Added
 

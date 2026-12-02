@@ -61,7 +61,7 @@ to hand — see **Unverified**, which is the part to check.
   then title and first author (`TitleIndex`, #14) — but among **books** only. A match gets: the file's formats
   added to its own; the file's ISBNs when it has none at all, or, when it has a different one, the file's as an
   **"also held as" edition** (#75), so a scan of either finds it; the series when it is in none; the file's
-  tags; the importer's rating when they have no review of it (`reviewWriteStatements(…, 'add')`). Never its
+  tags, while it holds fewer than 50 (#123: the rest left out and counted, `tagsFull`); the importer's rating when they have no review of it (`reviewWriteStatements(…, 'add')`). Never its
   title, creators, description, publisher, shelf, date added or **copies** — a matched book catalogued Not
   owned stays so, and the preview counts those ("set it on the book's page"): flipping it would have to settle
   wants and borrows as the Holding toggle does (#13, #82). So a second import changes nothing, not even

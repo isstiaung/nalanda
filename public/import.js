@@ -132,6 +132,9 @@ for (const id of ['import-form', 'kindle-form']) {
     for (const t of list ?? []) into.set(t.reason, (into.get(t.reason) ?? 0) + t.rows);
     return into;
   }
+  // a merge adds the file's tags only while a book holds fewer than the 50 its form takes (ARCH.md §16 #123)
+  const tagsFullLine = (n, will) =>
+    `Tags: ${plural(n, 'matched book')} ${will ? (n === 1 ? 'has' : 'have') : 'had'} no room for all of the file’s tags — a book holds 50 — so ${n === 1 ? 'it' : 'they'} ${will ? 'will take' : 'took'} the first that fit, in the file’s order, and the rest of ${n === 1 ? 'its row' : 'their rows'} ${will ? 'still merges' : 'merged'}.`;
   const countTooLong = (reasons) => [...reasons.values()].reduce((n, rows) => n + rows, 0);
   function sayTooLong(reasons, will) {
     for (const [reason, n] of reasons) {
@@ -289,6 +292,7 @@ for (const id of ['import-form', 'kindle-form']) {
       const source = { goodreads: 'Goodreads', storygraph: 'StoryGraph', librarything: 'LibraryThing' }[data.format];
       append(`${source} export detected: ${data.merged} match books already here (rating/review/shelves will merge onto them — ${source} wins), ${data.fresh} are new (added as “Not owned” reading-log entries).`);
       append(`Reading history: ${data.reads ?? 0} reads to add or date from shelves, Date Read and Read Count — reads already recorded here are never removed, and a second import adds nothing.`);
+      if (data.tagsFull) append(tagsFullLine(data.tagsFull, true));
       if (data.notesFull) append(`Notes ${inSample}: ${plural(data.notesFull, 'book')} already here ${data.notesFull === 1 ? 'has' : 'have'} no room left for the file’s notes (notes hold 10,000 characters) — the rest of ${data.notesFull === 1 ? 'its row' : 'their rows'} still merges.`);
       // the file's Date Added (ARCH.md §16 #90): a new book always takes it; a matched one only with the box ticked
       if (data.dated) {
@@ -307,6 +311,7 @@ for (const id of ['import-form', 'kindle-form']) {
           ? `Matched books only gain what they lack — nothing you typed is changed: ${gains}${cal.unchanged ? `; ${cal.unchanged} would gain nothing` : ''}.`
           : 'The matched books already have everything this file would add: nothing changes for them.');
       }
+      if (data.tagsFull) append(tagsFullLine(data.tagsFull, true));
       if (cal.notOwnedKept) append(`${plural(cal.notOwnedKept, 'matched book')} ${cal.notOwnedKept === 1 ? 'is' : 'are'} “Not owned” here and ${cal.notOwnedKept === 1 ? 'stays' : 'stay'} so — an import never changes whether you own a book already here; set it on the book’s page.`);
       if (cal.rated) append(`Ratings ${inSample}: ${cal.rated}, read as ${cal.ratingOutOfTen ? 'out of ten (half-stars)' : 'stars out of five'} — they become yours${data.importer ? ` (${data.importer})` : ''}, and never replace a rating you have given.`);
       append('Calibre keeps no reading history, so none is added. File paths (formats, cover) are read for the kind of file only and never stored.');
@@ -343,6 +348,7 @@ for (const id of ['import-form', 'kindle-form']) {
     const gains = noGains();
     const left = {};
     let notesFull = 0;
+    let tagsFull = 0;
     const tooLong = new Map();
     const unknown = noUnknown();
     say(`Importing ${plural(rows.length, 'row')}…`);
@@ -373,6 +379,7 @@ for (const id of ['import-form', 'kindle-form']) {
       for (const k of Object.keys(gains)) gains[k] += data.calibre?.added?.[k] ?? 0;
       for (const [why, n] of Object.entries(data.left ?? {})) left[why] = (left[why] ?? 0) + n;
       notesFull += data.notesFull ?? 0;
+      tagsFull += data.tagsFull ?? 0;
       joinTooLong(tooLong, data.tooLong);
       joinUnknown(unknown, data.unknown);
       say(`Importing… ${end}/${rows.length} (${inserted} added${merged ? `, ${merged} merged` : ''})`);
@@ -382,6 +389,7 @@ for (const id of ['import-form', 'kindle-form']) {
       (inserted ? ' New items arrive without covers — reload this page and run the cover backfill.' : ''),
     );
     sayTooLong(tooLong, false);
+    if (tagsFull) append(tagsFullLine(tagsFull, false));
     if (notesFull) append(`${plural(notesFull, 'book')} already here had no room left for the file’s notes (notes hold 10,000 characters): ${notesFull === 1 ? 'its' : 'their'} notes were left as they are, and the rest merged.`);
     if (format === 'calibre' && merged) append(calibreGains(gains) ? `Books already here gained: ${calibreGains(gains)}. Nothing you typed was changed.` : 'The books already here had everything this file brings: nothing changed for them.');
     sayUnknown(unknown, false, format === 'goodreads' || format === 'storygraph' || format === 'librarything' || format === 'calibre' ? 'in the file, for the books it added' : 'in the file');

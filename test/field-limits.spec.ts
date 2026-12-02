@@ -722,6 +722,27 @@ describe('an import', () => {
     expect(await titles()).toEqual(['Kept', 'Thing three']);
   });
 
+  it('an item takes fifty tags from a file, as from the form: a row with more is left out and counted; a merge adds up to fifty and says so', async () => {
+    const many = (n: number, prefix = 't') => Array.from({ length: n }, (_, i) => `${prefix}${i}`).join(', ');
+    // counted as stored: "T0" and "t0" are one tag
+    const libib = await run([{ Title: 'Fifty', Tags: many(50) }, { Title: 'Fifty-one', Tags: many(51) }, { Title: 'Fifty, twice over', Tags: `${many(50)}, T0, t1` }]);
+    expect(libib).toMatchObject({ inserted: 2, skipped: 1, tooLong: [{ reason: 'more than 50 tags', rows: 1 }] });
+    expect(await titles()).toEqual(['Fifty', 'Fifty, twice over']);
+    expect(importRowProblem({ item: { title: 'ok' }, tags: many(51).split(', ') }, 200)).toMatchObject({ field: 'tags', length: 51, max: 50 });
+
+    // a Goodreads row merged onto a book with 48 tags: the file's first two new ones, in its order, and no more
+    const hereId = await createItemWithTags(env.DB, { libraryId: shelf, mediaType: 'book', title: 'Matched', creators: 'Some One', details: '{}' }, many(48, 'own').split(', '));
+    const row = { Title: 'Matched', Author: 'Some One', 'Exclusive Shelf': 'read', Bookshelves: 'own0, a, b, c' };
+    expect(await run([row], true)).toMatchObject({ merged: 1, tagsFull: 1 });
+    expect(await run([row])).toMatchObject({ merged: 1, tagsFull: 1 });
+    const tags = await tagsForItem(env.DB, hereId);
+    expect(tags).toHaveLength(50);
+    expect(tags.filter((t) => !t.startsWith('own'))).toEqual(['a', 'b']);
+    // full now: the same file again adds nothing and says so
+    expect(await run([row])).toMatchObject({ merged: 1, tagsFull: 1 });
+    expect(await tagsForItem(env.DB, hereId)).toHaveLength(50);
+  });
+
   it('an unrecognised column’s over-long value is left out and counted as #119 decided, the row kept', async () => {
     const answer = (await run([{ Title: 'With a column', 'Signed By': 's'.repeat(501) }, { Title: 'With a short one', 'Signed By': 'Asha' }])) as Answer & { unknown: { unfit: number; values: number } };
     expect(answer).toMatchObject({ inserted: 2, skipped: 0, tooLong: [] });

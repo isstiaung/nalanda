@@ -87,8 +87,11 @@ export function longerThan(s: string | null | undefined, max: number): boolean {
   return s.length > max * 2 || charCount(s) > max;
 }
 
-/** A value over its limit: which field, what a sentence calls it, how long it is and how long it may be. */
-export type TooLong = { field: string; label: string; length: number; max: number };
+/**
+ * A value over its limit: which field, what a sentence calls it, how long it is and how long it may be. `many`: the
+ * limit is a count, not characters — more tags than an item takes.
+ */
+export type TooLong = { field: string; label: string; length: number; max: number; many?: true };
 
 const tooLong = (field: string, label: string, value: string, max: number): TooLong => ({ field, label, length: charCount(value), max });
 
@@ -99,11 +102,15 @@ const count = (n: number) => n.toLocaleString('en-US');
  * the most it takes is 500. Shorten it and save again." Worded so that "notes" and "creators" read as well as "title".
  */
 export const tooLongSentence = (p: TooLong): string =>
-  `${p.label.charAt(0).toUpperCase()}${p.label.slice(1)} too long: ${count(p.length)} characters, and the most it takes is ${count(p.max)}. Shorten it and save again.`;
+  p.many
+    ? `Too many ${p.label}: ${count(p.length)}, and the most an item takes is ${count(p.max)}.`
+    : `${p.label.charAt(0).toUpperCase()}${p.label.slice(1)} too long: ${count(p.length)} characters, and the most it takes is ${count(p.max)}. Shorten it and save again.`;
 
 /** What an import says of the rows it left out for it — "a title longer than 500 characters", "notes longer than 10,000 characters". */
-export const tooLongReason = (p: Pick<TooLong, 'label' | 'max'>): string =>
-  `${/s$/.test(p.label) ? '' : /^[aeio]/i.test(p.label) ? 'an ' : 'a '}${p.label} longer than ${count(p.max)} characters`;
+export const tooLongReason = (p: Pick<TooLong, 'label' | 'max' | 'many'>): string =>
+  p.many
+    ? `more than ${count(p.max)} ${p.label}`
+    : `${/s$/.test(p.label) ? '' : /^[aeio]/i.test(p.label) ? 'an ' : 'a '}${p.label} longer than ${count(p.max)} characters`;
 
 /**
  * The first of an item's text fields that is over its limit, or null. Only the fields `values` has: an update that
@@ -127,6 +134,15 @@ export function tagsProblem(names: readonly string[]): TooLong | null {
   const long = names.map((t) => t.trim().toLowerCase()).find((t) => longerThan(t, MAX_TAG));
   if (long !== undefined) return tooLong('tags', 'tag', long, MAX_TAG);
   return null;
+}
+
+/**
+ * An import row's tags past the MAX_TAGS_PER_ITEM an item takes, counted as stored — trimmed, lowercased, once each —
+ * or null. The item form refuses as many (its own message); an import leaves the row out, as it does an over-long one.
+ */
+export function tagCountProblem(names: readonly string[]): TooLong | null {
+  const n = new Set(names.map((t) => t.trim().toLowerCase()).filter(Boolean)).size;
+  return n > MAX_TAGS_PER_ITEM ? { field: 'tags', label: 'tags', length: n, max: MAX_TAGS_PER_ITEM, many: true } : null;
 }
 
 /** A single named value over its limit, or null. */
@@ -197,6 +213,7 @@ export function importRowProblem(row: ImportedText, seriesMax: number): TooLong 
   return (
     itemTextProblem(row.item) ??
     tagsProblem(row.tags ?? []) ??
+    tagCountProblem(row.tags ?? []) ??
     textProblem('series', 'series name', row.series?.name, seriesMax) ??
     first(row.reviews, (r) => textProblem('reviews', 'review', r.review, MAX_REVIEW)) ??
     first(row.loans, (l) => loanText(l, 'borrower')) ??
