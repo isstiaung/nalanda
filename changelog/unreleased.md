@@ -3,8 +3,43 @@
 <!-- Each pull request adds its entries here (### Added, ### Changed, ### Fixed, and ### Upgrading
 for what a host must do; link runbooks as ../runbooks/…); a release commit renames this file to vX.Y.Z.md and starts a fresh one (ARCH.md §16 #42). -->
 
+### Security
+
+- **The login throttle can no longer be made to spend the day's database reads.** Someone with an IPv6 line — which
+  has 2^64 addresses to itself — could send each login from a new address under a made-up username: neither count of
+  ten ever filled, every request hashed a password and left a row, and every check read the whole table, so about
+  1,800 logins in an hour would have used up D1's free reads for the day and stopped the library answering, share
+  pages included. Now an IPv6 address counts by its /64 (an IPv4 address as before, and so do the counters for
+  pairing codes, sign-in requests and setup); the table has an index and every check reads the same few rows however
+  large it is; and the instance as a whole takes **thirty failed attempts in ten minutes**, from any addresses,
+  before each new one is answered "Too many attempts" (429) unchecked (ARCH.md §16 #121).
+  **What that costs:** anyone can now keep everyone from signing in *anew*, for as long as they keep sending a
+  request every twenty seconds. Devices already signed in are untouched, changing your password under Account still
+  works, an admin's recovery code still works, and so do invite and reset links and `npm run reset-admin`
+  ([accounts runbook](../runbooks/accounts-and-access.md)).
+
+- **Approving a device from your phone now shows you the device, and asks you to say it is yours.** Anyone can open
+  a "Sign in with your phone" request and send its approve link to a member; a member talked into opening it and
+  typing the two digits let that device into their account. The page already warned against that. Now it also shows
+  the device that is asking — its browser and system, roughly where it is (the city Cloudflare places its network
+  address in; approximate, and wrong behind a VPN, as the page says), and when it asked — next to the phone's own,
+  says in words when the country or the kind of device is different, and has a box to tick, **This is my device, and
+  I started this just now**, without which the number is not accepted. Leaving it unticked ends nothing: the request
+  stays open. The place is kept on the request for its five minutes and nowhere after (ARCH.md §16 #122,
+  [docs/privacy.md](../docs/privacy.md)).
+
 ### Upgrading
 
+- **Nothing already imported changes.** The new rule for unrecognised CSV columns (above) applies to imports
+  from now on; there is no migration, and whatever an earlier import put into an item's details stays there and
+  stays public. To see what your share pages show from details, open any shared item's page signed out — or look
+  down the `details` column of an export.
+- **Migration 0068** adds two empty columns to the table of open sign-in requests, `device_pairings.place` and
+  `country`. It changes no data and needs no backup; a request open across the upgrade shows "location unknown".
+- **Migration 0067** adds one index, `idx_login_attempts_at`, on the table of failed sign-in attempts. It changes no
+  data and needs no backup. Failed attempts already counted against an IPv6 address are counted under the old key
+  and age out within the hour. Sign-in works without the index too, only slower under attack, so a migration that
+  hasn't run yet never locks anyone out; `npm run deploy` and a fork's Sync fork apply it before the code.
 - **Migration 0063** adds one table, `play_players` (and two indexes); it changes no existing data, so no backup is
   needed for it beyond your usual one. `npm run deploy` (or a fork's Sync fork) applies it.
 - An export made after this release writes a play's players into the `plays` column
@@ -17,9 +52,37 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   admin turns it on.
 - **Migration 0066** adds two columns, `site_settings.year_on_shares` and `goals_on_shares`, both off, likewise. None
   of 0064–0066 needs a backup beyond your usual one, and no switch you had is changed.
+- **Pages now carry a Content-Security-Policy** (see Added). Nothing to do on a `workers.dev` address or a plain
+  custom domain. If your library is on a custom domain **proxied by Cloudflare with features that inject code into
+  pages**, switch them off for it, or the browser will refuse what they add (and say so in its console): **Rocket
+  Loader** and **Email Address Obfuscation** (Speed and Scrape Shield settings), and **Web Analytics**' automatic
+  setup (use it without the injected snippet, or not at all). The same goes for any other proxy, extension-like
+  "optimiser" or snippet that adds scripts or styles to the HTML. Pages can also no longer be shown inside a frame
+  on another page of the same address (`X-Frame-Options: DENY`); nothing in Nalanda did.
+- The installed app's service worker updates itself (version 5): two small scripts joined what it keeps for scanning
+  offline. Nothing to do.
 
 ### Changed
 
+- **Opening a page no longer changes anything.** Four pages used to write as they were opened; now each asks with a
+  small request of its own once you are looking at it (ARCH.md §16 #120). **Notifications** and **Feed** are marked
+  read that way — so a tab opened in the background no longer clears your badge until you look at it — and the
+  badges update without a reload. Feed, **Loans**, **Borrowed** and **Recommended** fetch news from connected
+  households the same way. With JavaScript off, each of those pages has a button instead ("Mark all as read",
+  "Check connected households for news"). The **Trash** no longer deletes expired items when it is opened: they
+  simply stop being listed after their 30 days, and are removed for good — covers included — the next time anything
+  is deleted or a Trash button is pressed. **Sign in with your phone** works as before, and now has a Continue
+  button for a browser without JavaScript. A test now checks every page for this on every change.
+- **A CSV column Nalanda doesn't recognise is now imported as a private custom field**, not into the item's
+  details. Details are shown on share pages and to connections, so a spreadsheet's own columns ("Insurance ref",
+  "Gift from") were published the moment a shelf was shared. Now each becomes a text field of that name — on the
+  item's page and in the export, never on a share page unless an admin switches that field on under Members. The
+  preview and the result name the fields made and every column left out: past the household's ten fields, in a
+  member's import (only an admin's adds a field), a header longer than 40 characters, a value longer than 500. A
+  format's own catalogue columns (libib's `ensemble`, Goodreads' `Binding`…) stay in details as before, and a
+  Nalanda export imports exactly as it did (ARCH.md §16 #119).
+- The libib import reads "EAN/ISBN13" and "UPC/ISBN10" as libib's `ean_isbn13` and `upc_isbn10`, and a plain
+  spreadsheet's `Author` and `ISBN` columns as the creators and the ISBN.
 - Inside the code only: `src/db/queries.ts` (6,014 lines) is now eighteen modules in `src/db/queries/`, one per
   domain, and re-exports exactly what it did. Nothing a household sees changes (ARCH.md §16 #106).
 
@@ -45,6 +108,8 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Fixed
 
+- The demo seed (`npm run seed:demo`) sent its books' ISBNs under a header the import didn't know, so every seeded
+  book had none. It sends libib's own `ean_isbn13` now.
 - **A shelf's name now takes up to 100 characters.** It had no limit, and every page lists the shelves: a name of a
   million characters, which any member could save, made each page megabytes and many times the work a request is
   allowed, for everyone — the shelf's own page, with its Rename, included. Shelves already named keep their names.
@@ -154,3 +219,15 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   held scans do, until you start over; the server stores nothing, and nothing leaves the app (ARCH.md §16 #112).
 - A canary test of the privacy rules (`test/privacy-canary.spec.ts`): a sentinel in every private field, then every
   share page, feed, gift list and connection endpoint searched for it, with every switch on.
+- **A Content-Security-Policy on every page** (ARCH.md §16 #118). Each page now tells the browser exactly what it may
+  load and run: this library's own scripts, styles and fonts, its own images, and nothing else — no inline script,
+  style or event handler (the app no longer has any), no `eval`, and nothing sent to another address by script or
+  form. Until now, escaping was the only thing between a name someone typed — or a connected household sent — and a
+  script running in your browser; this is a second barrier behind it. A page asks for more only where it needs it:
+  the barcode scanner's pages may compile its WebAssembly decoder, search results may show the catalogues' own cover
+  previews (Open Library, Google Books, BoardGameGeek, Discogs), and a connected household's pages may show covers
+  from that household's address. Share pages, gift lists, the login page, print pages and the offline page are all
+  covered. Pages also send a `Permissions-Policy`: the camera and the clipboard for this library alone, and
+  microphone, location, payment and the like switched off. Nothing looks or works differently.
+- For contributors: a test (`test/no-inline.spec.ts`) fails, with what to do instead, when a change adds an inline
+  script, style or handler; `test/csp.spec.ts` holds every kind of page to its policy.

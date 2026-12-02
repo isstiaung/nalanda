@@ -251,10 +251,18 @@ export type MappedRow = {
   // didn't fit their field's kind — for the preview to say; any other format brings none
   customDropped?: number;
   customUnfit?: number;
+  // columns the mapper doesn't know, with a value (§16 #119): the importer makes them private custom fields — never details
+  unknown?: UnknownCell[];
+  // columns named as one of Nalanda's own that this format doesn't carry (a `details` column in a libib file): left out, and said
+  reserved?: string[];
 };
 
+/** A column no mapper knows, with a value (§16 #119): the header as the file wrote it, and the cell. */
+export type UnknownCell = { name: string; value: string };
+
 /**
- * Columns no mapper lets fall through into `details`, which share pages and connections render (§9), under every
+ * Columns no mapper lets into `details`, which share pages and connections render (§9) — nor, since §16 #119, into a
+ * custom field made from an unrecognised column: each has a home of its own or none. Under every
  * name a file might carry them: Nalanda's own export missing a column and so read as libib's, or one of these added
  * to a Goodreads, StoryGraph or LibraryThing file before import. Where it lives and the notes on it (§16 #51), everyone's
  * reading and its dates (§16 #41, #43), loans and borrows (§16 #57, #82), when a game was played (§16 #54), who wants
@@ -320,19 +328,64 @@ export const PRIVATE_COLUMNS: ReadonlySet<string> = new Set([
   'custom',
 ]);
 
+/** Nalanda's own column names: a file of another format that carries one this format doesn't read never makes a custom field of that name. */
+const RESERVED_COLUMNS: ReadonlySet<string> = new Set(EXPORT_COLUMNS);
+
+/** What a row's columns beyond the mapped ones become. */
+type Leftover = { details: Record<string, string>; unknown: UnknownCell[]; reserved: string[] };
+
 /**
- * A row's leftover columns, for `details`: what the mapper doesn't know by name, never a private column
- * (PRIVATE_COLUMNS), never an empty cell, and none `skip` names.
+ * A row's columns beyond the ones its mapper maps (ARCH.md §16 #119). Only a column the format is **known** to have
+ * and that is a catalogue fact (`facts`: libib's `ensemble`, Goodreads' `binding`) goes into `details`, which share
+ * pages publish whole. A column nobody recognises is `unknown`: the importer makes it a private custom field of that
+ * name (`headers` gives the name as the file wrote it), never `details` — a denylist of private-sounding names was
+ * all that stood between an unknown column and a share page. Never an empty cell, never a private column
+ * (PRIVATE_COLUMNS), none `skip` names; a column named as one of Nalanda's own that this format doesn't read
+ * (`details` in a libib file) is `reserved`: left out, and the preview says so.
  */
-function leftover(r: Record<string, string>, known: ReadonlySet<string>, skip: (key: string) => boolean = () => false): Record<string, string> {
-  const details: Record<string, string> = {};
-  for (const [k, v] of Object.entries(r)) if (v && !known.has(k) && !PRIVATE_COLUMNS.has(k) && !skip(k)) details[k] = v;
-  return details;
+function leftover(
+  r: Record<string, string>,
+  headers: ReadonlyMap<string, string>,
+  known: ReadonlySet<string>,
+  facts: ReadonlySet<string>,
+  skip: (key: string) => boolean = () => false,
+): Leftover {
+  const out: Leftover = { details: {}, unknown: [], reserved: [] };
+  for (const [k, v] of Object.entries(r)) {
+    if (!v || known.has(k) || PRIVATE_COLUMNS.has(k) || skip(k)) continue;
+    if (facts.has(k)) out.details[k] = v;
+    else if (RESERVED_COLUMNS.has(k)) out.reserved.push(headers.get(k) ?? k);
+    else out.unknown.push({ name: headers.get(k) ?? k, value: v });
+  }
+  return out;
+}
+
+/** The leftover columns as a mapped row carries them: nothing when there are none. */
+const leftoverOf = (l: Leftover): Pick<MappedRow, 'unknown' | 'reserved'> => ({
+  ...(l.unknown.length ? { unknown: l.unknown } : {}),
+  ...(l.reserved.length ? { reserved: l.reserved } : {}),
+});
+
+/**
+ * A row with its column names as `key` reads them, and each name as the file wrote it. A header `key` makes nothing
+ * of — "#", "№" — keeps a key of its own no mapper's names can meet, so its column is unknown rather than lost.
+ */
+function keyedRow(row: Record<string, string>, key: (header: string) => string): { r: Record<string, string>; headers: Map<string, string> } {
+  const r: Record<string, string> = {};
+  const headers = new Map<string, string>();
+  for (const [k, v] of Object.entries(row)) {
+    const name = key(k) || (k.trim() ? `\u0000${k.trim().toLowerCase()}` : '');
+    if (!name) continue;
+    r[name] = (v ?? '').trim();
+    headers.set(name, k);
+  }
+  return { r, headers };
 }
 
 /**
- * Columns we map onto real item fields; everything else lands in `details` (lossless) — except a private column by any
- * name, which PRIVATE_COLUMNS keeps out whatever the mapper.
+ * Columns we map onto real item fields. Of the rest, libib's own catalogue facts (LIBIB_FACTS) are kept in `details`;
+ * a column nobody recognises becomes a private custom field (§16 #119) — and a private column by any name goes to its
+ * own place or nowhere, which PRIVATE_COLUMNS sees to whatever the mapper.
  */
 const KNOWN_COLUMNS = new Set([
   // Nalanda's own export: reading progress is private and must never fall through into `details`,
@@ -384,6 +437,11 @@ const KNOWN_COLUMNS = new Set([
   'series_total',
   'title',
   'creators',
+  // a hand-made spreadsheet's words for the same things (§16 #119): otherwise each would take one of the household's
+  // ten custom fields, and the books would arrive with no author and no ISBN
+  'author',
+  'authors',
+  'isbn',
   'first_name',
   'last_name',
   'description',
@@ -407,6 +465,25 @@ const KNOWN_COLUMNS = new Set([
   // a file with series columns of its own (§16 #52) — libib's own word for a series is "group"
   'series',
   'series_number',
+]);
+
+/**
+ * libib's own columns that are catalogue facts, kept in `details` as they always were (§16 #119): anyone could look
+ * them up. `price` is here for the one that couldn't be read as a purchase price — published pages strip money keys.
+ */
+const LIBIB_FACTS: ReadonlySet<string> = new Set([
+  'number_of_discs',
+  'number_of_players',
+  'age_group',
+  'ensemble',
+  'aspect_ratio',
+  'esrb',
+  'review_date',
+  'ddc',
+  'lcc',
+  'lccn',
+  'oclc',
+  'price',
 ]);
 
 function mapMediaType(raw: string | undefined, opts: ImportOptions): MediaType {
@@ -449,19 +526,18 @@ function digits(raw: string | undefined): string {
 
 /** Maps one parsed libib CSV row (header → value) onto our item shape. Null if unusable. */
 export function mapLibibRow(row: Record<string, string>, opts: ImportOptions): MappedRow | null {
-  // normalize header keys once: lowercase, spaces → underscores
-  const r: Record<string, string> = {};
-  for (const [k, v] of Object.entries(row)) {
-    const key = k.trim().toLowerCase().replace(/\s+/g, '_');
-    if (key) r[key] = (v ?? '').trim();
-  }
+  // normalize header keys once: lowercase, every run of anything else one underscore — libib's export writes
+  // `ean_isbn13`, its screens "EAN/ISBN13", and a spreadsheet "EAN ISBN13": all one column (§16 #119)
+  const { r, headers } = keyedRow(row, columnKey);
 
   const title = r['title'];
   if (!title) return null;
 
-  const creators = r['creators'] || [r['first_name'], r['last_name']].filter(Boolean).join(' ') || undefined;
-  const isbn13 = digits(r['ean_isbn13'] ?? r['isbn13']);
-  const isbn10Upc = (r['upc_isbn10'] ?? r['isbn10'] ?? r['isbn10_upc'] ?? '').trim();
+  const creators = r['creators'] || r['authors'] || r['author'] || [r['first_name'], r['last_name']].filter(Boolean).join(' ') || undefined;
+  // a plain `isbn` column is whichever it holds: thirteen digits, or nine and a check digit — anything else is no ISBN
+  const plainIsbn = r['isbn'] ?? '';
+  const isbn13 = digits(r['ean_isbn13'] ?? r['isbn13'] ?? isbn13Of(plainIsbn) ?? '');
+  const isbn10Upc = (r['upc_isbn10'] ?? r['isbn10'] ?? r['isbn10_upc'] ?? isbn10Of(plainIsbn) ?? '').trim();
   const lengthNum = Number.parseInt(digits(r['length']), 10);
   const copiesNum = Number.parseInt(digits(r['copies']), 10);
 
@@ -474,7 +550,8 @@ export function mapLibibRow(row: Record<string, string>, opts: ImportOptions): M
   // column, so it never lands in details
   const added = addedAtOf(r['added']);
   // libib's price stays in details only when it couldn't be read as one; published pages strip it there (§16 #61)
-  const details = leftover(r, KNOWN_COLUMNS, (k) => k === 'price' && !!libibPrice);
+  const rest = leftover(r, headers, KNOWN_COLUMNS, LIBIB_FACTS, (k) => k === 'price' && !!libibPrice);
+  const details = rest.details;
 
   const tags = (r['tags'] ?? '')
     .split(',')
@@ -516,6 +593,7 @@ export function mapLibibRow(row: Record<string, string>, opts: ImportOptions): M
       ...(price ?? { purchasePrice: null, purchaseCurrency: null }),
     },
     tags,
+    ...leftoverOf(rest),
   };
 }
 
@@ -756,7 +834,8 @@ export function attributePeople(
 
 /**
  * Columns we map onto item fields, plus pure duplicates we drop (author_l-f,
- * bookshelves_with_positions). Everything else lands in `details` (lossless).
+ * bookshelves_with_positions). Goodreads' other columns (GOODREADS_FACTS) stay in `details`; a column that isn't
+ * Goodreads' at all becomes a private custom field (§16 #119).
  */
 const KNOWN_GOODREADS = new Set([
   'book_id',
@@ -797,6 +876,9 @@ const KNOWN_GOODREADS = new Set([
   'purchase_price',
   'purchase_currency',
 ]);
+
+/** Goodreads' own columns that are catalogue facts (or say only that a review has spoilers), kept in `details` (§16 #119). */
+const GOODREADS_FACTS: ReadonlySet<string> = new Set(['average_rating', 'binding', 'original_publication_year', 'spoiler']);
 
 /** Goodreads' three built-in exclusive shelves — they map to status, not tags. */
 const EXCLUSIVE_SHELVES = new Set(['read', 'currently-reading', 'to-read']);
@@ -849,17 +931,12 @@ function goodreadsStatus(exclusive: string, shelves: string[]): ItemStatus {
 //
 // Two more match-and-merge importers beside Goodreads': each row becomes the importer's own reads, rating and review
 // on the book already here that matches (ISBN, then title and author — mergeImportItems) or a new Not owned entry.
-// A column name as these files write it, lower-cased, with every run of other characters as one underscore:
-// "ISBN/UID" → isbn_uid, "Owned?" → owned, "Character- or Plot-Driven?" → character_or_plot_driven.
-const columnKey = (h: string) => h.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-const keyed = (row: Record<string, string>): Record<string, string> => {
-  const r: Record<string, string> = {};
-  for (const [k, v] of Object.entries(row)) {
-    const key = columnKey(k);
-    if (key) r[key] = (v ?? '').trim();
-  }
-  return r;
-};
+// A column name as these files write it, lower-cased, with every run of anything but letters and digits as one
+// underscore: "ISBN/UID" → isbn_uid, "Owned?" → owned, "Character- or Plot-Driven?" → character_or_plot_driven.
+// Letters in any script: a column headed "Подарок от" keeps a key (and becomes a field of that name, §16 #119),
+// where reading Latin letters alone made the same empty key of every such header and dropped the column.
+const columnKey = (h: string) => h.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '_').replace(/^_|_$/g, '');
+const keyed = (row: Record<string, string>) => keyedRow(row, columnKey);
 
 /** A StoryGraph export is recognised by its Read Status and Dates Read columns, which no other file has. */
 export function looksLikeStoryGraph(headers: string[]): boolean {
@@ -915,6 +992,9 @@ const KNOWN_STORYGRAPH = new Set([
   'purchase_currency',
 ]);
 
+/** StoryGraph's own catalogue fact, kept in `details` (§16 #119). */
+const STORYGRAPH_FACTS: ReadonlySet<string> = new Set(['contributors']);
+
 /** The reader's impressions StoryGraph exports, as the private notes word them. */
 const STORYGRAPH_IMPRESSIONS: ReadonlyArray<readonly [string, string]> = [
   ['moods', 'moods'],
@@ -961,10 +1041,10 @@ function storyGraphRanges(raw: string | undefined): Array<{ start: string | null
  * Read" becomes a read of its own, and Read Count tops them up with undated finishes, as it does a book with no dates
  * and as a merge does; the row's status, last read and count make the `goodreads` reading a merge reconciles with the
  * reads already here (every earlier dated range too — readingsOf in queries.ts). Owned? says whether it is a copy;
- * Format says which. Moods, pace and the rest stay in details.
+ * Format says which. Moods, pace and the rest go to the private notes; Contributors stays in details.
  */
 export function mapStoryGraphRow(row: Record<string, string>): MappedRow | null {
-  const r = keyed(row);
+  const { r, headers } = keyed(row);
   const title = r['title'];
   if (!title) return null;
   const rawUid = (r['isbn_uid'] ?? '').trim();
@@ -996,7 +1076,8 @@ export function mapStoryGraphRow(row: Record<string, string>): MappedRow | null 
   // review than to catalogue data, so they go to the private notes and never to details, which share pages publish;
   // what is left over (contributors, say) is catalogue data and stays in details
   const impressions = STORYGRAPH_IMPRESSIONS.map(([key, label]) => (r[key] ? `${label}: ${r[key]}` : null)).filter((x): x is string => x !== null);
-  const details = leftover(r, KNOWN_STORYGRAPH, (k) => STORYGRAPH_PRIVATE.has(k));
+  const rest = leftover(r, headers, KNOWN_STORYGRAPH, STORYGRAPH_FACTS, (k) => STORYGRAPH_PRIVATE.has(k));
+  const details = rest.details;
   if (rawUid && !isbn13 && !isbn10) details['storygraph_uid'] = rawUid; // StoryGraph's own id, kept as it is
   const split = parseTitleSeries(title);
   const format = bookFormat(r['format']);
@@ -1028,6 +1109,7 @@ export function mapStoryGraphRow(row: Record<string, string>): MappedRow | null 
     reads,
     goodreads,
     tags: (r['tags'] ?? '').split(',').map((t) => t.trim()).filter(Boolean),
+    ...leftoverOf(rest),
   };
 }
 
@@ -1085,6 +1167,25 @@ const KNOWN_LIBRARYTHING = new Set([
   'purchase_currency',
 ]);
 
+/** LibraryThing's own columns that are catalogue facts — classification, subjects, the book's size — kept in `details` (§16 #119). */
+const LIBRARYTHING_FACTS: ReadonlySet<string> = new Set([
+  'physical_description',
+  'weight',
+  'height',
+  'thickness',
+  'length',
+  'dimensions',
+  'lccn',
+  'oclc',
+  'issn',
+  'original_languages',
+  'lc_classification',
+  'subjects',
+  'dewey_decimal',
+  'dewey_wording',
+  'work_id',
+]);
+
 /** "Mander, Jerry" as "Jerry Mander" — LibraryThing writes one person surname first; several are kept apart by "|". */
 function turnedRound(raw: string | undefined): string[] {
   return (raw ?? '')
@@ -1102,7 +1203,7 @@ function turnedRound(raw: string | undefined): string[] {
  * Read but unowned (read, and not a copy). Media is the format, Comment and Private Comment the notes.
  */
 export function mapLibraryThingRow(row: Record<string, string>): MappedRow | null {
-  const r = keyed(row);
+  const { r, headers } = keyed(row);
   const title = r['title'];
   if (!title) return null;
   const codes = `${r['isbns'] ?? ''} ${r['isbn'] ?? ''}`.replace(/[[\]]/g, ' ').split(/[\s,]+/).filter(Boolean);
@@ -1132,7 +1233,8 @@ export function mapLibraryThingRow(row: Record<string, string>): MappedRow | nul
   const year = r['date'] || r['original_publication_year'] || /\((\d{4})\)/.exec(publication)?.[1] || null;
   const pages = Number.parseInt((r['page_count'] ?? '').replace(/\D/g, ''), 10);
   const language = languageCode((r['languages'] ?? '').split(/[|,]/)[0] ?? '');
-  const details = leftover(r, KNOWN_LIBRARYTHING);
+  const rest = leftover(r, headers, KNOWN_LIBRARYTHING, LIBRARYTHING_FACTS);
+  const details = rest.details;
   if (r['book_id']) details['librarything_book_id'] = r['book_id'];
   const split = parseTitleSeries(title);
   const volume = Number.parseFloat(r['volume'] ?? '');
@@ -1168,6 +1270,7 @@ export function mapLibraryThingRow(row: Record<string, string>): MappedRow | nul
     reads,
     goodreads,
     tags: (r['tags'] ?? '').split(/[|,]/).map((t) => t.trim()).filter(Boolean),
+    ...leftoverOf(rest),
   };
 }
 
@@ -1178,11 +1281,7 @@ export function looksLikeGoodreads(headers: string[]): boolean {
 
 /** Maps one parsed Goodreads-export CSV row onto our item shape. Null if unusable. */
 export function mapGoodreadsRow(row: Record<string, string>): MappedRow | null {
-  const r: Record<string, string> = {};
-  for (const [k, v] of Object.entries(row)) {
-    const key = k.trim().toLowerCase().replace(/\s+/g, '_');
-    if (key) r[key] = (v ?? '').trim();
-  }
+  const { r, headers } = keyedRow(row, (k) => k.trim().toLowerCase().replace(/\s+/g, '_'));
 
   const title = r['title'];
   if (!title) return null;
@@ -1204,7 +1303,8 @@ export function mapGoodreadsRow(row: Record<string, string>): MappedRow | null {
   const tagShelves = new Set(shelves);
   if (exclusive) tagShelves.add(exclusive);
 
-  const details = leftover(r, KNOWN_GOODREADS);
+  const rest = leftover(r, headers, KNOWN_GOODREADS, GOODREADS_FACTS);
+  const details = rest.details;
   if (r['book_id']) details['goodreads_book_id'] = r['book_id'];
   if (isbn13Raw && !isbn13) details['isbn13'] = isbn13Raw;
   if (isbn10Raw && !isbn10) details['isbn'] = isbn10Raw;
@@ -1252,5 +1352,6 @@ export function mapGoodreadsRow(row: Record<string, string>): MappedRow | null {
     reads,
     goodreads,
     tags: [...tagShelves].filter((sh) => !EXCLUSIVE_SHELVES.has(sh)),
+    ...leftoverOf(rest),
   };
 }

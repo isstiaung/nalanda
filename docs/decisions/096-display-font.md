@@ -55,7 +55,10 @@ uploaded by an admin from the language section on Members.
   layouts read it with `useI18n()`. A signed-in page takes the font of the locale the member
   resolves to; the login page and share pages the household's — never a member's.
 - **What the page gets.** Only when the resolved locale has a font, the head carries — after
-  `app.css`, so it wins — a `<style>` with `@font-face { font-family: 'Household'; src:
+  `app.css`, so it wins — a stylesheet of its own, `<link rel="stylesheet" href="/fonts/<key>.<format>.css">`
+  (*amended 2026-12-02 by #118:* it was a `<style>` in the page, and that decision's Content-Security-Policy
+  allows no inline style; the sheet is made from its address alone, public like the font, with no D1 or R2
+  read), holding `@font-face { font-family: 'Household'; src:
   url('/fonts/<key>') format('<format>'); font-weight: 100 900; font-display: swap; }` and `:root {
   --serif: 'Household', <the shipped stack>; }`. The format hint is CSS's name for it (`truetype`,
   `opentype` for `.ttf` and `.otf` — a hint browsers don't know would make them skip the source).
@@ -85,7 +88,7 @@ language bring the font). Tests: `test/display-font.spec.ts` — the sniffer on 
 image, a page and garbage; the name's cleaning; the key and format checks; the served headers, and
 neither route serving the other's objects; the upload's refusals (member 403, a language that isn't
 shipped 400, 1.5 KB of garbage 400, 3 MB 413) with nothing stored; a valid upload under a UUID key,
-listed on Members; replace and Remove (row gone, object gone, style gone); the `<style>` only for
+listed on Members; replace and Remove (row gone, object gone, style gone); the face's stylesheet link only for
 the locale that has a font and only its key, on the app, the login page and share pages; a
 tampered row setting nothing; and the Overview, Account, a share page, the login page and Members
 making the calls they made without one.

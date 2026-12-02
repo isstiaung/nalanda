@@ -39,7 +39,6 @@ import {
 } from '../db/queries';
 import type { FederationSettings, Item, RecommendationStatus } from '../db/schema';
 import type { AppEnv } from '../env';
-import { refreshInBackground } from '../federation/background';
 import { MAX_RECOMMEND_NOTE_CHARS, MAX_RECOMMENDATIONS_PER_DAY, MAX_SENT_PER_DAY, RECOMMENDATIONS_SHOWN } from '../federation/config';
 import { fetchDescriptor, peerAccepts } from '../federation/http';
 import { coverUrl, itemStamp, toRecommendedItem } from '../federation/items';
@@ -51,7 +50,8 @@ import { isRecord } from '../lib/condition';
 import { deleteCover, isLocalInstance, storeCover } from '../lib/covers';
 import { recordCover } from '../metadata';
 import { MEDIA_LABEL } from '../views/components';
-import { page } from '../views/layout';
+import { cspAllowImages } from '../lib/csp';
+import { page, PullNews } from '../views/layout';
 import { TheirCover } from './borrowing';
 import { ledgerDate } from '../lib/dates';
 
@@ -289,16 +289,19 @@ recommendations.get('/recommendations', async (c) => {
     sentRecommendations(c.env.DB, RECOMMENDATIONS_SHOWN),
     listLibraries(c.env.DB),
   ]);
-  // opening the list pulls connections' outboxes too, after the response — where a recommendation that missed its push waits
-  refreshInBackground(c, ctx.identity, ctx.settings, false);
+  // opening the list no longer pulls connections' outboxes itself — a GET writes nothing (§16 #120): the page asks for
+  // the pull once it is shown (PullNews below) — where a recommendation that missed its push waits
   const code = c.req.query('done');
   const done = code && Object.hasOwn(DONE, code) ? DONE[code]! : null;
   const added = code === 'wanted' ? digits(c.req.query('item')) : null;
+  // a recommended item's cover is on the household's instance that sent it: this page's policy names those (§16 #118)
+  cspAllowImages(c, received.map((r) => r.baseUrl));
 
   return page(
     c,
     'Recommended to you',
     <>
+      {federationOffline(c.env) ? null : <PullNews back="/recommendations" />}
       <div class="page-head">
         <div>
           <h1>Recommended to you</h1>

@@ -1,7 +1,15 @@
 // Nothing typed by a person or sent by another instance may reach an inline event handler. hono/jsx escapes
 // a quote to &#39; inside an attribute, but the browser decodes that back into a quote before it runs the
 // handler — so a shelf named  x'); alert(1); ('  used to run as script for the admin who pressed Delete.
-// Confirmation text now travels in data-confirm, read by one static listener in the page head.
+// Confirmation text now travels in data-confirm, read by one static listener (public/boot.js).
+//
+// This file owns one question: can a STRING become SCRIPT? Event-handler attributes however they are spelled, the
+// htmx attributes that evaluate their value, markup that skips escaping (the raw-HTML prop, hono/html, a framed
+// document), and what a browser script writes into the page (raw markup, eval, a handler set as text). Since the
+// Content-Security-Policy (ARCH.md §16 #118) there is no exception left: no handler is written out at all, and no
+// markup is unescaped anywhere. Its twin, test/no-inline.spec.ts, owns what else that policy refuses and this file
+// never looks at: inline script and style elements, style attributes, script-scheme addresses, string timers, and
+// who may set the header. Neither repeats the other.
 import { createExecutionContext, env, waitOnExecutionContext } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { createConnection } from '../src/db/federation';
@@ -34,8 +42,18 @@ const scripts = import.meta.glob('../public/*.js', { query: '?raw', import: 'def
  */
 const NOT_HANDLERS = new Set(['onLoanIds', 'onLoan', 'onShares', 'onDelete', 'onOurItem', 'onTheirItem', 'onePerson', 'only', 'one', 'ones', 'once']);
 
-/** The one inline handler a page may carry, and only as this constant: a form a script submits, never a browser. */
-const CONSTANT_HANDLERS = new Set(['return false']);
+/**
+ * The inline handlers a page may carry as a constant: none. The import forms' `return false` went to a listener in
+ * public/import.js with the Content-Security-Policy (§16 #118), which refuses every handler attribute, constant or not.
+ */
+const CONSTANT_HANDLERS = new Set<string>();
+
+/** What to do instead, said with every failure: the browser refuses these silently, so the test must say it. */
+const INSTEAD =
+  'No page may carry an inline handler or unescaped markup: the Content-Security-Policy refuses handlers silently (ARCH.md §16 #118). ' +
+  'Listen from the script that owns the element (addEventListener in a file under public/); a confirmation is a data-confirm attribute (public/boot.js), ' +
+  'a Print button data-print; htmx gets plain hx-get/hx-post and hidden inputs — it runs with allowEval off; render JSX, never raw HTML. ' +
+  'See docs/conventions.md, "No inline code".';
 
 /**
  * What in a source file could run a string as script: `why: text` for each. The whole file at once — an attribute and
@@ -79,18 +97,18 @@ const named = (files: Record<string, string>, find: (text: string) => string[]) 
 describe('inline event handlers', () => {
   it('are never built from an expression anywhere in src/', () => {
     expect(Object.keys(sources).length).toBeGreaterThan(20); // the glob really found the source tree
-    expect(named(sources, scriptSinks)).toEqual([]);
+    expect(named(sources, scriptSinks), INSTEAD).toEqual([]);
   });
 
-  it('are written out only as the one constant, on the two forms a script submits', () => {
+  it('are never written out either — not even a constant: the two import forms are held by a listener now', () => {
     const written = Object.entries(sources).flatMap(([file, text]) => [...text.matchAll(/\bon[a-z]+="[^"]*"/g)].map((m) => `${file.replace('../', '')} ${m[0]}`));
-    expect(written).toEqual(['src/routes/importexport.tsx onsubmit="return false"', 'src/routes/importexport.tsx onsubmit="return false"']);
+    expect(written, INSTEAD).toEqual([]);
   });
 
-  it('have no way round them: unescaped markup is the layout’s three constants, and no script writes any but two', () => {
+  it('have no way round them: no markup is unescaped anywhere, and no script writes any but two', () => {
     const raw = Object.entries(sources).flatMap(([file, text]) => [...text.matchAll(/dangerouslySetInnerHTML/g)].map(() => file.replace('../', '')));
-    // two constant scripts and the display font's rule, which takes a UUID-checked key and a format (§16 #96)
-    expect(raw).toEqual(['src/views/layout.tsx', 'src/views/layout.tsx', 'src/views/layout.tsx']);
+    // none: the layout's two scripts are public/boot.js and the display font's rule a stylesheet of its own (§16 #118)
+    expect(raw, INSTEAD).toEqual([]);
     expect(Object.keys(scripts).length).toBeGreaterThan(8); // the glob really found the scripts
     // each parses this server's own escaped partial into a <template>, and nothing else
     expect(named(scripts, scriptWrites)).toEqual([
@@ -110,6 +128,7 @@ describe('inline event handlers', () => {
       "<form {...{ onsubmit: `return confirm('${name}')` }} />",
       "<form {...{ 'onsubmit': `return confirm('${name}')` }} />",
       '<form onsubmit="return confirm(\'Delete?\')">',
+      '<form onsubmit="return false" id="import-form">', // a constant was allowed until §16 #118; the policy refuses it too
       "<div hx-on:click={`go('${name}')`}>",
       "<div hx-on--after-swap={`go('${name}')`}>",
       "<div {...{ 'hx-on:click': `go('${name}')` }}>",
@@ -126,10 +145,9 @@ describe('inline event handlers', () => {
     }
     for (const fine of [
       '<ItemTable items={items} onLoanIds={onLoanIds} />',
-      '<form onsubmit="return false" id="import-form">',
       'const view = { onShares: true, once: 1, only: 2 };',
       '<input hx-get="/palette" hx-trigger="input delay:200ms" />',
-      '<form hx-get={`/pair/scan/status?r=${request}`} hx-trigger="every 2s" hx-swap="outerHTML">',
+      '<form hx-post={`/pair/scan/status?r=${request}`} hx-trigger="every 2s" hx-swap="outerHTML">',
       "references(() => users.id, { onDelete: 'cascade' })",
     ]) {
       expect(scriptSinks(fine), fine).toEqual([]);

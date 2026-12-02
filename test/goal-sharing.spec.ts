@@ -461,8 +461,8 @@ describe('compatibility: the protocol stays version 1', () => {
       return json({}, 404);
     });
     const cookie = await sessionCookie('member');
-    await a.get('/feed', cookie); // pulls one subscription after the response…
-    await a.get('/feed', cookie); // …and the other on the next load
+    await a.visit('/feed', cookie); // pulls one subscription after the response…
+    await a.visit('/feed', cookie); // …and the other on the next load
     const stored = await rows<{ subscription_id: number; kind: string; item_remote_id: number; item_stamp: string }>(
       'SELECT subscription_id, kind, item_remote_id, item_stamp FROM remote_activities ORDER BY id',
     );
@@ -475,7 +475,7 @@ describe('compatibility: the protocol stays version 1', () => {
       `INSERT INTO remote_activities (subscription_id, remote_id, item_remote_id, item_stamp, kind, published_at, item, bytes)
        SELECT ?1, remote_id, item_remote_id, item_stamp, kind, published_at, item, bytes FROM remote_activities WHERE kind = 'goal_reached'`,
     ).bind(sub!.id).run();
-    const html = (await (await a.get('/feed', cookie)).text()).replace(/\s+/g, ' ');
+    const html = (await (await a.visit('/feed', cookie)).text()).replace(/\s+/g, ' ');
     expect(html).toContain('Their Piranesi'); // the 1.3.0 entry, as ever
     expect(html).toContain('A house of tides.');
     expect(html).toContain('<span class="feed-by">&lt;script&gt;alert(1)&lt;/script&gt; </span><span class="muted">reached their 2026 goal</span>');

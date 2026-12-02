@@ -57,6 +57,9 @@ const NEVER = {
   quoteNote: 'CANARY-QUOTENOTE',
   privateField: 'CanaryPrivateField',
   privateFieldValue: 'CANARY-CUSTOM-PRIVATE',
+  // a CSV column nobody recognises (§16 #119): once it went into details, which share pages publish whole
+  importedColumn: 'CanaryImportedColumn',
+  importedValue: 'CANARY-IMPORTED-VALUE',
   savedView: 'CANARY-SAVEDVIEW',
   conditionKey: /media_?condition|sleeve_?condition/i,
   moneyKey: /purchase_?(price|currency)/i,
@@ -168,6 +171,15 @@ async function household(opts: { extras: boolean } = { extras: true }) {
     await borrowIfNotOwned(env.DB, { itemId: borrowed.id, lender: NEVER.lender, borrowedOn: '2026-01-02', contact: NEVER.borrowerContact, dueOn: NEVER.loanDue, note: NEVER.lenderNote }),
   ).toBe(true);
 
+  // a book from a CSV with a column nobody recognises: it becomes a private custom field, never details (§16 #119)
+  const imported = await as(asha, '/api/import', {
+    json: { libraryId: shelf.id, rows: [{ Title: 'Canary Imported', Creators: 'A. Writer', [NEVER.importedColumn]: NEVER.importedValue, Ensemble: 'A public fact' }] },
+  });
+  expect(await imported.json()).toMatchObject({ inserted: 1, unknown: { created: [NEVER.importedColumn] } });
+  const importedBook = (await env.DB.prepare("SELECT * FROM items WHERE title = 'Canary Imported'").first<{ id: number; custom: string; details: string }>())!;
+  expect(importedBook.custom).toContain(NEVER.importedValue);
+  expect(importedBook.details).not.toContain('CANARY');
+
   await saveView(env.DB, { libraryId: shelf.id, name: NEVER.savedView, params: `q=${NEVER.location}`, createdBy: asha.id });
   await setGoal(env.DB, asha.id, GOAL_YEAR, 4747, actor(asha));
   await setGoal(env.DB, ravi.id, GOAL_YEAR, 3838, actor(ravi)); // no display name: his goal is never published at all
@@ -180,7 +192,7 @@ async function household(opts: { extras: boolean } = { extras: true }) {
 
   const shelfShare = await createShare(env.DB, { token: newShareToken(), name: 'Our fiction', libraryId: shelf.id });
   const giftShare = await createShare(env.DB, { token: newShareToken(), name: 'Wants', libraryId: null, wantUserId: asha.id });
-  return { asha, ravi, shelf, items: { book, record, game, wanted, borrowed }, shelfShare, giftShare };
+  return { asha, ravi, shelf, items: { book, record, game, wanted, borrowed, imported: importedBook }, shelfShare, giftShare };
 }
 
 /** Every page under a share: the page itself, then whatever it links to under the same token, until nothing is new. */
@@ -211,7 +223,7 @@ describe('the canaries', () => {
   it('are really in the household: its own pages show them (so a clean page outside means something)', async () => {
     const h = await household();
     const own = (await Promise.all(Object.values(h.items).map((i) => html(h.asha, `/items/${i.id}`)))).join('\n') + (await html(h.asha, '/loans'));
-    for (const seen of [NEVER.notes, NEVER.location, NEVER.borrower, NEVER.lender, NEVER.privateQuote, NEVER.privateFieldValue, NEVER.guestPlayer, SHARED_FIELD.value, LINK]) {
+    for (const seen of [NEVER.notes, NEVER.location, NEVER.borrower, NEVER.lender, NEVER.privateQuote, NEVER.privateFieldValue, NEVER.importedColumn, NEVER.importedValue, NEVER.guestPlayer, SHARED_FIELD.value, LINK]) {
       expect(own, seen).toContain(seen);
     }
     expect(own).toMatch(NEVER.price);
@@ -232,7 +244,8 @@ describe('the canaries', () => {
       pages.set(`/share/${h.shelfShare.token}/${extra}`, await res.text());
     }
     const all = [...pages.values()].join('\n');
-    for (const title of ['Canary Book', 'Canary Record', 'Canary Game', 'Canary Wanted', 'Canary Borrowed', 'A public review.']) expect(all).toContain(title);
+    for (const title of ['Canary Book', 'Canary Record', 'Canary Game', 'Canary Wanted', 'Canary Borrowed', 'Canary Imported', 'A public review.']) expect(all).toContain(title);
+    expect(all).toContain('A public fact'); // the imported row's libib column did reach details, and the page: only the unknown one is held back
     // what a share page may show did show, so the whitelist was exercised rather than empty
     expect(all).toContain(SHARED_FIELD.value);
     expect(all).toContain('A quote the household shares.');
@@ -338,7 +351,7 @@ describe('the canaries', () => {
       served.set(path, await res.text());
     }
     const all = [...served.values()].join('\n');
-    for (const title of ['Canary Book', 'Canary Record', 'Canary Game', 'Canary Wanted', 'A public review.']) expect(all).toContain(title);
+    for (const title of ['Canary Book', 'Canary Record', 'Canary Game', 'Canary Wanted', 'Canary Imported', 'A public review.']) expect(all).toContain(title);
     expect(all).toContain('Asha of the Hill'); // names are on: the display name went, so the username had its chance
 
     for (const [path, body] of served) {

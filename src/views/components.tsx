@@ -54,6 +54,31 @@ export const MEDIA_PLURAL: Record<MediaType, string> = {
   other: 'other',
 };
 
+/** A percentage as an attribute's value: a whole number from 0 to 100, whatever it was given. */
+const percentOf = (value: number) => `${Math.min(100, Math.max(0, Math.round(Number.isFinite(value) ? value : 0)))}%`;
+
+/**
+ * How much of its track a bar fills — or, with `rising`, how tall a chart's column stands. An empty <svg>, sized by
+ * its `width` or `height` attribute and painted by its class: a size that is a number per item can't be a class, and a
+ * `style` attribute is refused by every page's Content-Security-Policy (ARCH.md §16 #118). No script, so it is right
+ * in the first paint; its track is hidden from assistive tech, which reads the figure beside it.
+ */
+export const ProgressFill: FC<{ percent: number; rising?: boolean }> = ({ percent, rising }) =>
+  rising ? (
+    <svg class="yr-fill" height={percentOf(percent)} aria-hidden="true" focusable="false" />
+  ) : (
+    <svg class="progress-fill" width={percentOf(percent)} aria-hidden="true" focusable="false" />
+  );
+
+/** A tick across a bar at `percent` of its width — a goal's pace (§16 #118: placed by an attribute, as ProgressFill is). */
+const PaceTick: FC<{ percent: number; title: string }> = ({ percent, title }) => (
+  <svg class="goal-pace-layer" aria-hidden="true" focusable="false">
+    <rect class="goal-pace" x={percentOf(percent)} width="2" height="14" rx="1">
+      <title>{title}</title>
+    </rect>
+  </svg>
+);
+
 export const MEDIA_ICON: Record<MediaType, string> = {
   book: '📖',
   boardgame: '🎲',
@@ -403,7 +428,7 @@ export const ProgressLine: FC<{ page: number; length: number | null; percent: nu
     </p>
     {percent !== null ? (
       <div class="progress-track" aria-hidden="true">
-        <div class="progress-fill" style={`width:${percent}%`} />
+        <ProgressFill percent={percent} />
       </div>
     ) : null}
   </>
@@ -1483,9 +1508,9 @@ export const GoalMeter: FC<{ count: number; target: number; year: number; today:
       {/* the count and the pace are in words just above, and the tick in words just below */}
       <div class="goal-track" aria-hidden="true">
         <div class="progress-track">
-          <div class="progress-fill" style={`width:${goalPercent(count, target)}%`} />
+          <ProgressFill percent={goalPercent(count, target)} />
         </div>
-        {tick !== null ? <span class="goal-pace" style={`left:${tick}%`} title={t('goal.tick')} /> : null}
+        {tick !== null ? <PaceTick percent={tick} title={t('goal.tick')} /> : null}
       </div>
       {tick !== null ? <p class="goal-note">{t('goal.note')}</p> : null}
     </div>

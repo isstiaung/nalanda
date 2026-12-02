@@ -101,7 +101,7 @@ describe('connection events', () => {
     expect(await kinds()).toEqual(['connection_request']);
     expect((await unreadCounts(env.DB, admin.id)).notifications).toBe(1);
     expect((await unreadCounts(env.DB, member.id)).notifications).toBe(0); // they can't confirm it anyway
-    const html = await (await a.get('/notifications', admin.cookie)).text();
+    const html = await (await a.visit('/notifications', admin.cookie)).text();
     expect(html).toContain('Riverbank library</strong> wants to connect');
   });
 
@@ -221,7 +221,7 @@ describe('borrowing and comment events', () => {
 
     expect(await kinds()).toEqual(['borrow_request']);
     expect((await unreadCounts(env.DB, member.id)).notifications).toBe(1);
-    expect(await (await a.get('/notifications', member.cookie)).text()).toContain('asked to borrow <em>The Dispossessed</em>');
+    expect(await (await a.visit('/notifications', member.cookie)).text()).toContain('asked to borrow <em>The Dispossessed</em>');
   });
 
   it('notifies a comment on one of our reviews once, linking to the book', async () => {
@@ -286,14 +286,14 @@ describe('reading notifications', () => {
     const two = await person('member');
     await notify(env.DB, { kind: 'comment', householdName: peer.name, subject: 'Piranesi', href: '/items/1' });
 
-    const page = await (await a.get('/notifications', one.cookie)).text();
+    const page = await (await a.visit('/notifications', one.cookie)).text();
     expect(page).toContain('class="unread"');
     expect((await unreadCounts(env.DB, one.id)).notifications).toBe(0);
     expect((await unreadCounts(env.DB, two.id)).notifications).toBe(1); // someone else's visit reads nothing for them
 
     await notify(env.DB, { kind: 'comment', householdName: peer.name, subject: 'Kindred', href: '/items/2' });
     expect((await unreadCounts(env.DB, one.id)).notifications).toBe(1); // arrived after the visit
-    expect(await (await a.get('/notifications', one.cookie)).text()).not.toMatch(/class="unread"[^>]*>\s*<a[^>]*>\s*<strong>Riverbank library<\/strong> commented on <em>Piranesi/);
+    expect(await (await a.visit('/notifications', one.cookie)).text()).not.toMatch(/class="unread"[^>]*>\s*<a[^>]*>\s*<strong>Riverbank library<\/strong> commented on <em>Piranesi/);
   });
 
   it('shows the count on every page, and escapes names from other instances', async () => {
@@ -304,7 +304,7 @@ describe('reading notifications', () => {
     expect(overview).toContain('aria-label="1 unread"');
     // a phone folds the sidebar away, so the mobile bar carries its own link
     expect(overview).toContain('aria-label="1 unread notifications"');
-    const list = await (await a.get('/notifications', me.cookie)).text();
+    const list = await (await a.visit('/notifications', me.cookie)).text();
     expect(list).toContain('&lt;img src=x onerror=alert(1)&gt;');
     expect(list).not.toContain('<img src=x');
   });
@@ -312,7 +312,7 @@ describe('reading notifications', () => {
   it('does not exist on an instance without connections, and costs its pages nothing', async () => {
     const plain = instanceA(env); // no federation key
     const me = await person('admin');
-    expect((await plain.get('/notifications', me.cookie)).status).toBe(404);
+    expect((await plain.visit('/notifications', me.cookie)).status).toBe(404);
     expect(await (await plain.get('/', me.cookie)).text()).not.toContain('/notifications');
   });
 });
@@ -341,7 +341,7 @@ describe('new feed activity', () => {
     expect((await unreadCounts(env.DB, me.id)).feed).toBe(2);
 
     answerOutbound(() => json({ view: 7, latest: 0, more: false, entries: [] }));
-    await a.get('/feed', me.cookie);
+    await a.visit('/feed', me.cookie);
 
     expect((await unreadCounts(env.DB, me.id)).feed).toBe(0);
   });
@@ -350,7 +350,7 @@ describe('new feed activity', () => {
     const me = await person('member');
     await storeEntries(env.DB, subscriptionId, [entry(1), entry(2)]);
     answerOutbound(() => json({ view: 7, latest: 0, more: false, entries: [] }));
-    await a.get('/feed', me.cookie); // seen up to the newest stored entry
+    await a.visit('/feed', me.cookie); // seen up to the newest stored entry
     // the owner withdraws that newest entry; a new one arrives
     await env.DB.prepare('DELETE FROM remote_activities WHERE id = (SELECT max(id) FROM remote_activities)').run();
     await storeEntries(env.DB, subscriptionId, [entry(3)]);
@@ -371,7 +371,7 @@ describe('new feed activity', () => {
         : json({ invalid: [], viewGone: false }),
     );
 
-    await a.get('/feed', me.cookie); // waits for the background pull too
+    await a.visit('/feed', me.cookie); // waits for the background pull too
 
     expect((await unreadCounts(env.DB, me.id)).feed).toBe(1);
   });

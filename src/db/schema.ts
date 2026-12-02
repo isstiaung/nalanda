@@ -428,8 +428,9 @@ export type DeviceSession = typeof sessions.$inferSelect;
  * Signing in a device from another one (ARCH.md §16 #99), either way round, for a few minutes:
  * - `code`: a signed-in device shows a short code (and its QR); the new device enters it. The row names the account
  *   from the start, bound to its key and generation as a session is (#56, #70).
- * - `scan`: the new device shows a QR and two digits; a signed-in phone scans it, sees which device is asking, picks
- *   the same two digits and approves — only then does the row name an account. The new device, which holds the
+ * - `scan`: the new device shows a QR and two digits; a signed-in phone scans it, sees which device is asking — its
+ *   browser and system, roughly where it is, and when it asked (§16 #122) — ticks that it is theirs, types the same two
+ *   digits and approves — only then does the row name an account. The new device, which holds the
  *   poll secret in a cookie, claims its session.
  * Every secret is kept only as a SHA-256; a row is used once, by the batch that starts the new device's session.
  */
@@ -444,6 +445,10 @@ export const devicePairings = sqliteTable('device_pairings', {
   approveHash: text('approve_hash').unique(), // `scan`: the secret in the QR the phone scans
   matchDigits: text('match_digits'), // `scan`: the two digits the new device shows and the phone must pick
   device: text('device').notNull().default(''), // `scan`: the asking device's name, as Account names devices (§16 #98)
+  // `scan`: roughly where the asking device was when it asked, from Cloudflare's lookup on that request (§16 #122) —
+  // "City, Region" and the country's two letters, either null when unknown. For the approve page alone; gone with the row.
+  place: text('place'),
+  country: text('country'),
   approvedAt: text('approved_at'),
   expiresAt: text('expires_at').notNull(),
   createdAt: text('created_at').notNull().default(now),
@@ -474,12 +479,19 @@ export const recoveryCodes = sqliteTable('recovery_codes', {
  * statement that also refuses it once the IP or the account has ten in ten minutes (`recordLoginAttempt()`), and
  * taken back when the password turns out right. `username` is as typed — the account guessed at — so guesses spread
  * over many addresses are still counted together, and one address's guesses lock out only the accounts they named.
+ * The same statement refuses once the whole table has `LOGIN_ATTEMPT_CEILING` rows in the window (§16 #121).
  */
-export const loginAttempts = sqliteTable('login_attempts', {
-  ip: text('ip').notNull(),
-  username: text('username').notNull().default(''),
-  attemptedAt: text('attempted_at').notNull().default(now),
-});
+export const loginAttempts = sqliteTable(
+  'login_attempts',
+  {
+    ip: text('ip').notNull(), // the address's key (`addressKey()`): an IPv4 address, or an IPv6 address's /64
+    username: text('username').notNull().default(''),
+    attemptedAt: text('attempted_at').notNull().default(now),
+  },
+  // the one index every statement on this table reads (§16 #121): the window's rows are a range of it, with what is
+  // counted in them — the address, the name — in the index itself, and the prune is the range before it
+  (t) => [index('idx_login_attempts_at').on(t.attemptedAt, t.ip, t.username)],
+);
 
 // ---------- connections between instances (docs/proposals/connections.md) ----------
 // Phase 1: identity, invites and connections. Inert unless FEDERATION_PRIVATE_KEY is set.
@@ -551,7 +563,7 @@ export const translations = sqliteTable('translations', {
  * The household's own display font (§16 #96), at most one per shipped locale: the face titles and the brand take in
  * that language, ahead of Eczar and Tiro Tamil. Uploaded by an admin under Members; the file is an R2 object under a
  * random UUID (`key`), public at /fonts/<key> like a cover. `name` is the file's name as uploaded, cleaned, shown on
- * Members alone; `bytes` its size. Pages read only `key` and `format`, each checked before it reaches a <style>.
+ * Members alone; `bytes` its size. Pages read only `key` and `format`, each checked before it reaches a page's font stylesheet link.
  */
 export const displayFonts = sqliteTable('display_fonts', {
   locale: text('locale').primaryKey(),

@@ -308,7 +308,7 @@ describe('the Feed page', () => {
     ]);
     const html = await feed();
     expect(html).toContain('re-reading</span> <strong>Piranesi');
-    expect(html).toContain('width:30%');
+    expect(html).toContain('<svg class="progress-fill" width="30%"');
     expect(html).toContain('p. 90');
     expect(html).not.toContain('p. 280'); // the first read's page isn't this read's timeline
   });

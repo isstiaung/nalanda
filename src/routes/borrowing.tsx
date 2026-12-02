@@ -26,7 +26,6 @@ import {
 import type { BorrowRequestRow, BorrowStatus, Connection, FederationSettings } from '../db/schema';
 import { activeBorrows, borrowHistory, outwardName } from '../db/queries';
 import type { AppEnv } from '../env';
-import { refreshInBackground } from '../federation/background';
 import { MAX_BORROW_NOTE_CHARS, MAX_SENT_PER_DAY, SHELF_CACHE_ENTRIES, SHELF_CACHE_MS } from '../federation/config';
 import { parseSharedViews } from '../federation/feed';
 import { getSigned } from '../federation/http';
@@ -37,7 +36,8 @@ import { federationOffline, OFFLINE_NOTICE } from '../federation/offline';
 import { pushNow, pushQueued } from '../federation/outbox';
 import { DiscogsAttribution, discogsLink } from '../views/attribution';
 import { DetailsList, MEDIA_ICON, MEDIA_LABEL, Pagination, stars } from '../views/components';
-import { page, todayOf } from '../views/layout';
+import { cspAllowImages } from '../lib/csp';
+import { page, PullNews, todayOf } from '../views/layout';
 import { ledgerDate } from '../lib/dates';
 
 const borrowing = new Hono<AppEnv>();
@@ -53,11 +53,6 @@ async function enabled(c: Context<AppEnv>): Promise<Enabled | null> {
 }
 
 const digits = (raw: unknown) => (typeof raw === 'string' && /^\d{1,15}$/.test(raw) ? Number(raw) : null);
-
-/** Pulls connections' outboxes and retries our undelivered pushes, after the response and within its query budget. */
-function refreshAfterResponse(c: Context<AppEnv>, ctx: Enabled) {
-  refreshInBackground(c, ctx.identity, ctx.settings, false);
-}
 
 // ---------- reading a connection's shelves ----------
 
@@ -182,6 +177,7 @@ borrowing.get('/households/:id/views/:viewId', async (c) => {
   const pageNum = digits(c.req.query('page')) ?? 1;
   const { status, value: shelf } = await readFromHousehold(ctx, connection, `/federation/shelf?view=${viewId}&page=${pageNum}`, parseShelf);
   const base = `/households/${connection.id}/views/${viewId}`;
+  cspAllowImages(c, [connection.baseUrl]); // their covers are on their instance: this page's policy names it (§16 #118)
   return page(
     c,
     shelf ? `${shelf.name} · ${connection.householdName}` : connection.householdName,
@@ -266,6 +262,7 @@ borrowing.get('/households/:id/views/:viewId/items/:itemId', async (c) => {
   const asked = await hasPendingOutgoing(c.env.DB, connection.id, item.id, item.stamp);
   // §16 #63: their record's pressing came from Discogs; the credit links by the release id alone, digits only
   const discogs = discogsLink(item);
+  cspAllowImages(c, [connection.baseUrl]); // their cover is on their instance: this page's policy names it (§16 #118)
   return page(
     c,
     `${item.title} · ${connection.householdName}`,
@@ -519,7 +516,6 @@ async function renderBorrowed(c: Context<AppEnv>, ctx: Enabled | null, flash: { 
     ctx ? recentOutgoing(c.env.DB, 30) : Promise.resolve([] as Awaited<ReturnType<typeof recentOutgoing>>),
     ctx ? listConnections(c.env.DB) : Promise.resolve([] as Awaited<ReturnType<typeof listConnections>>),
   ]);
-  if (ctx) refreshAfterResponse(c, ctx);
   const now = borrowed.filter((b) => !b.returnedOn);
   const returned = borrowed.filter((b) => b.returnedOn);
   const households = connections.filter((row) => row.status === 'active');
@@ -530,6 +526,8 @@ async function renderBorrowed(c: Context<AppEnv>, ctx: Enabled | null, flash: { 
     c,
     'Borrowed',
     <>
+      {/* opening this page no longer pulls connections' outboxes itself — a GET writes nothing (§16 #120): it asks, once shown */}
+      {ctx && !ctx.offline ? <PullNews back="/borrowed" /> : null}
       <div class="page-head">
         <div>
           <h1>Borrowed</h1>
@@ -817,20 +815,23 @@ borrowing.get('/federation/export.json', async (c) => {
 });
 
 /**
- * Requests from connections, for the top of the Loans page — null unless connections are enabled and someone
- * is waiting, so the page is otherwise unchanged. Opening Loans also pulls connections' outboxes.
+ * Requests from connections, for the top of the Loans page — null unless connections are enabled, so the page is
+ * otherwise unchanged. With them enabled it carries the form that asks for connections' outboxes to be pulled once
+ * the page is shown (§16 #120: opening Loans used to start that pull itself), and the requests when someone is waiting.
  */
 export async function loanRequestsSection(c: Context<AppEnv>): Promise<Child | null> {
   const ctx = await enabled(c);
   if (!ctx) return null;
-  refreshAfterResponse(c, ctx);
+  const pull = ctx.offline ? null : <PullNews back="/loans" />;
   const requests = await pendingIncoming(c.env.DB);
-  if (!requests.length) return null;
+  if (!requests.length) return pull;
   const free = await availability(
     c.env.DB,
     requests.map((r) => r.item),
   );
   return (
+    <>
+    {pull}
     <section>
       <p class="eyebrow">Requests from connections</p>
       <div class="data-table cards">
@@ -887,6 +888,7 @@ export async function loanRequestsSection(c: Context<AppEnv>): Promise<Child | n
         </table>
       </div>
     </section>
+    </>
   );
 }
 

@@ -46,8 +46,8 @@ src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's devi
                    and routes/account.tsx), recovery.ts (an admin's recovery code — §16 #100), share.ts (public whitelist), csv.ts
                    (export + libib, Goodreads, StoryGraph and LibraryThing mappings, whose reads an import brings), covers.ts (with
                    fonts.ts, the only R2 code), fonts.ts (a household's display fonts: the sniffer, the
-                   1 KB–2 MB caps, store, delete, serve, the checked face a page's <style> takes — ARCH.md
-                   §16 #96; the upload in routes/settings.tsx, the <style> in views/layout.tsx), reads.ts (each read: how reads decide status, the legacy mapping, the
+                   1 KB–2 MB caps, store, delete, serve, the checked face a page's font stylesheet takes — ARCH.md
+                   §16 #96; the upload in routes/settings.tsx, the stylesheet (/fonts/<key>.<format>.css, §16 #118) in views/layout.tsx), reads.ts (each read: how reads decide status, the legacy mapping, the
                    export cell, Goodreads), reviews.ts (each member's review: the household
                    summary, the export's reviews cell), loans.ts (the export's loans cell),
                    names.ts (display names, and names peers send), plays.ts (the household's play
@@ -72,6 +72,9 @@ src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's devi
                    condition.ts (a record's grades and their fixed scale), pressing.ts (what an add
                    and "Refresh from Discogs" may write into a record's details, and reading it back),
                    goals.ts (a reading goal's pace and limits; what counts is goalCountSql in queries.ts),
+                   csp.ts (the Content-Security-Policy every page carries, and the two named ways a route adds to
+                   its own — cspAllowWasm, cspAllowImages; the middleware in src/index.ts is the only place the
+                   header is set — ARCH.md §16 #118),
                    lifecycles.ts (every status column that moves, as data: its states and each move's from and to —
                    borrow requests, recommendations, connections; src/db takes them from here, docs/state-machines.md
                    draws them, ARCH.md §16 #105),
@@ -107,7 +110,12 @@ src/federation/    connections between instances (docs/proposals/connections.md)
 src/routes/print.tsx  what is printed on paper (ARCH.md §16 #110): an item's catalogue card, a shelf page's cards
                    (the shelf's own listing, shelfListing() in routes/libraries.tsx) and bookplates; what a card
                    may carry is toCatalogueCard() in src/lib/cards.ts, a whitelist; the print rules are app.css's
-public/            app.css, palette.js (the command palette's opening, closing and keyboard — ARCH.md §16 #111; its
+public/            app.css, boot.js (what runs before the first paint — <html class="js">, the table's hidden columns,
+                   the data-confirm listener: the one script loaded without `defer`, where the layout's inline
+                   scripts went; no page has inline code, ARCH.md §16 #118),
+                   shown.js (posts the form a page carries for what it used to do as it was opened — mark Feed or
+                   Notifications seen, pull connections' news — once the page is visible, and sets the unread badges
+                   from the answer: a GET writes nothing, ARCH.md §16 #120), palette.js (the command palette's opening, closing and keyboard — ARCH.md §16 #111; its
                    dialog is views/palette.tsx, rendered by views/layout.tsx on every signed-in page, its answers
                    routes/palette.tsx, its one batch paletteMatches() in db/queries/items.ts), scanner.js, import.js, translations.js (the Members page reads a translation file in the
                    browser and posts it as JSON — ARCH.md §16 #93), qr.js (each share link's QR code, drawn on the Shared links
@@ -118,7 +126,7 @@ public/            app.css, palette.js (the command palette's opening, closing a
                    shapes are src/lib/spines.ts, the markup src/views/spines.tsx) + vendor/ (htmx, zxing, the Eczar and Tiro Tamil fonts)
                    + the installed app (ARCH.md §16 #48): manifest.webmanifest, icons/, sw.js (keeps
                    only static files — never a page or API answer, never touches /share), offline.html
-                   (static scan-only page), scan-queue.js (the device's IndexedDB queue of offline
+                   (static scan-only page; offline.js is its script), scan-queue.js (the device's IndexedDB queue of offline
                    scans: barcode + time only — offline, or with "Keep scanning" on, ARCH.md §16 #94) and
                    scan-review.js (the Add page's review list, and the "Add all" loop that posts
                    held barcodes to POST /api/scans/add twenty a request), stocktake.js (a stocktake's walk —
@@ -129,7 +137,9 @@ public/            app.css, palette.js (the command palette's opening, closing a
                    require them beside its data; src/views/attribution.tsx, ARCH.md §16 #44 —
                    Discogs' credit, text only, lives there too, §16 #63)
                    + _headers (Cloudflare serves these files before the Worker runs, so
-                   secureHeaders() never sees them: X-Frame-Options and nosniff for every one,
+                   secureHeaders() never sees them: X-Frame-Options and nosniff for every one, and for
+                   offline.html — the one page among them — the Content-Security-Policy and
+                   Permissions-Policy the Worker's pages carry (§16 #118; test/csp.spec.ts holds the words),
                    Cache-Control left at the asset server's revalidate-always default; never served
                    itself; honoured by wrangler dev and the tests' ASSETS binding alike)
 migrations/        append-only: drizzle-generated + custom SQL (FTS5/triggers)

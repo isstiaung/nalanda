@@ -6,7 +6,7 @@ import type { FC } from 'hono/jsx';
 import type { ShareYear } from '../db/queries';
 import type { StringKey } from '../i18n';
 import { barPercent, outOfFive, type PlayStats } from '../lib/yearreview';
-import { stars } from './components';
+import { ProgressFill, stars } from './components';
 import { mediaCount, useI18n } from './i18n';
 
 const num = (n: number) => n.toLocaleString('en-US');
@@ -44,7 +44,7 @@ const MonthChart: FC<{ months: ShareYear['stats']['months']; year: number }> = (
           <div class="yr-month">
             <span class="yr-n">{m.books ? m.books : ''}</span>
             <span class="yr-bar">
-              <span class="yr-fill" style={`height:${barPercent(m.books, max)}%`} />
+              <ProgressFill percent={barPercent(m.books, max)} rising />
             </span>
             <span class="yr-m">{t(`month.short_${MONTH_NUMBERS[i]!}` as StringKey)}</span>
           </div>

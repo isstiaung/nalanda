@@ -28,7 +28,15 @@ constraints bullets.
 - Accessibility (ARCH.md §18): WCAG 2.2 AA in both themes. `hx-*` only on forms, buttons and links,
   every field labelled, errors `role="alert"` (+ `invalid()` on their fields), colour never the only
   signal; a new page or htmx swap joins `scripts/a11y.mjs`, and `npm run lint` + `npm run a11y` pass.
-- Mutations are POSTs; CSRF = `SameSite=Lax` session cookie + Origin-check middleware.
+- Mutations are POSTs; CSRF = `SameSite=Lax` session cookie + Origin-check middleware. **A GET handler writes
+  nothing** (ARCH.md §16 #120) — not a "seen" mark, not a sweep, not work left for `waitUntil` that writes — and
+  `test/get-never-writes.spec.ts` crawls every GET route the app registers (HEAD and OPTIONS too) over a D1 handle
+  that fails on a write. A new GET route joins the crawl by being registered; one with a path parameter must be
+  given realistic ids in that test's `addresses()`. What a page needs done because it was opened goes in a form
+  (`<ShownPost>` in `src/views/layout.tsx`) that `public/shown.js` posts once the page is visible, with a button
+  inside `<noscript>`; the handler answers `shownAnswer()` — the unread counts as JSON, or a 303 back. Housekeeping
+  rides on a POST that already writes. The one exception is the session's daily slide, named in the test and in
+  SECURITY.md; adding another means adding it to both, with its reason.
 - **Today is the device's day** (ARCH.md §16 #69). The Worker's clock is UTC; `public/app.js` writes the
   browser's IANA zone into a `tz` cookie, and `todayOf(c)` (src/views/layout.tsx) reads it, falling back to
   UTC for a missing or unknown zone. Every date a page offers (Finish, Played, Start) or a handler fills in
@@ -150,6 +158,28 @@ constraints bullets.
 
 ## Styling
 
+- **No inline code** (ARCH.md §16 #118). Every page is served with a Content-Security-Policy that allows this
+  origin's own files and nothing inline: no `<script>` with a body, no `<style>`, no `style=""` or `on…=""`
+  attribute, no `javascript:` address, no `eval`/`new Function`, nothing htmx would evaluate (`hx-on`, a `js:`
+  value, an event filter in `hx-trigger`). The browser refuses these silently, so the source is checked instead:
+  `test/inline-handlers.spec.ts` (can a string become script: handlers, htmx's evaluating attributes, unescaped
+  markup) and `test/no-inline.spec.ts` (the rest: inline `<script>`/`<style>`, `style` attributes, who sets the
+  header) fail with what to do, and `test/csp.spec.ts` holds every page to its policy. Instead:
+  - a script is a file in `public/` loaded with `<script src="/name.js" defer>`, its data in `data-*` attributes;
+    what must run before first paint goes in `public/boot.js` (the one script without `defer`); a new file the
+    offline page needs joins `STATIC` in `public/sw.js`;
+  - a handler is `addEventListener` in the script that owns the element — a confirmation is `data-confirm="…"`, a
+    Print button `data-print`;
+  - a style is a class in `public/app.css`. A size that is a number per item is an SVG attribute (`ProgressFill`
+    in `src/views/components.tsx`: an empty `<svg>` sized by `width`/`height`) or a `data-*` attribute a selector
+    matches; from a script, the CSSOM (`el.style.setProperty('--x', v)`), never `setAttribute('style', …)`;
+  - the policy is set in one place — the middleware in `src/index.ts`, from `src/lib/csp.ts` — and a route never
+    writes the header. A page that must load something else asks by name before it renders: `cspAllowWasm(c)` (the
+    scanner's pages), `cspAllowImages(c, origins)` (a provider's cover previews — `PREVIEW_IMAGE_SOURCES` in
+    `src/metadata/provider.ts`, to which a new provider adds its image host — or a connected household's covers). A
+    new kind of need is a new named function in `src/lib/csp.ts` with its reason, and a test in `test/csp.spec.ts`;
+    never `'unsafe-inline'`, never a nonce (share pages are cached). `public/offline.html`'s policy is in
+    `public/_headers`, held to the same words by that test.
 - Styling is the hand-written design system in `public/app.css` — no CSS framework. The
   visual identity is "the manuscript ledger" (ARCH.md §16 #16), grounded in Nalanda's
   Pala-era scriptorium: palm-leaf buff paper, lampblack ink, indigo working accent,
@@ -157,8 +187,8 @@ constraints bullets.
   monospace for all data (counts, ISBNs, dates, pills, accession numbers via `accNo()`),
   Eczar (vendored woff2, Latin and Devanagari subsets — Tiro Tamil behind it for Tamil headings,
   declared for Tamil's range alone, §16 #93) for page titles and brand only — a household's own
-  display font goes in front of them for its language by a `<style>` the layout writes, never by
-  editing `--serif`, which `SERIF_STACK` in src/views/layout.tsx mirrors (§16 #96) — light +
+  display font goes in front of them for its language by a stylesheet of its own the layout links
+  (`/fonts/<key>.<format>.css`, §16 #118), never by editing `--serif`, which `SERIF_STACK` in src/views/layout.tsx mirrors (§16 #96) — light +
   dark (lamp-lit) via `prefers-color-scheme`. The brand hangs from its vermilion
   headstroke (śirorekhā) — that rule lives in `.brand-rule` only. Extend with the
   existing tokens/components (`.pill`, `.data-table`, `.props`, `.eyebrow`) — don't add

@@ -297,7 +297,7 @@ describe('comments on a connected household’s reviews', () => {
     expect(await (await inbox(peer, onTheirReview(peer, 77, 'Thank you!'))).json()).toEqual({ status: 'received' });
     expect(await (await inbox(peer, onTheirReview(peer, 78, 'Unfollowed'))).json()).toEqual({ status: 'not kept' });
 
-    const html = await (await a.get('/feed', member)).text();
+    const html = await (await a.visit('/feed', member)).text();
     expect(html).toContain('Lovely review');
     expect(html).toContain('Thank you!');
     expect(html).toContain('Seen only by Riverbank library and this library.');
@@ -375,7 +375,7 @@ describe('comments on a connected household’s reviews', () => {
       if (pathname === '/federation/feed/check') return json({ invalid: [577], viewGone: false });
       return json({}, 404);
     });
-    await a.get('/feed', member);
+    await a.visit('/feed', member);
     expect(await rows('SELECT * FROM remote_activities')).toHaveLength(0);
     expect(await rows('SELECT body FROM comments')).toEqual([{ body: 'Keep me' }]);
   });
@@ -401,13 +401,13 @@ describe('the outbox', () => {
     );
     const member = await sessionCookie('member');
 
-    await a.get('/feed', member);
+    await a.visit('/feed', member);
     expect(outbound.map((r) => `${new URL(r.url).pathname}${new URL(r.url).search}`)).toEqual(['/federation/outbox?since=0']);
     expect(await signedBy(keysA.pair.publicKey, outbound[0]!)).toBe(true);
     expect(await rows('SELECT author_name, body FROM comments')).toEqual([{ author_name: 'narain', body: null }]);
     expect(await rows('SELECT outbox_cursor FROM connections WHERE id = ?', connectionId)).toEqual([{ outbox_cursor: 3 }]);
 
-    await a.get('/feed', member);
+    await a.visit('/feed', member);
     expect(outbound).toHaveLength(1); // not due again for a few minutes
   });
 
@@ -429,7 +429,7 @@ describe('the outbox', () => {
     const logged = vi.spyOn(console, 'error');
     for (let load = 0; load < 12; load++) {
       const before = counter.left;
-      await counted.get('/feed', member);
+      await counted.visit('/feed', member);
       expect(before - counter.left).toBeLessThanOrEqual(50);
     }
     expect(logged.mock.calls.map((call) => String(call[0]))).toEqual([]);
@@ -449,7 +449,7 @@ describe('the outbox', () => {
         ? json({ latest: 1, more: false, messages: [{ seq: 1, message }] })
         : json({ latest: 0, more: true, messages: [] });
     });
-    await a.get('/feed', await sessionCookie('member'));
+    await a.visit('/feed', await sessionCookie('member'));
     expect(await rows('SELECT body FROM comments')).toEqual([{ body: 'From the honest one' }]);
   });
 
@@ -471,7 +471,7 @@ describe('the outbox', () => {
   it('lists recent comments on this household’s reviews at the top of Feed', async () => {
     await inbox(peer, onOurReview(peer, 'Great pick'));
     answerOutbound(() => json({}, 404));
-    const html = await (await a.get('/feed', await sessionCookie('member'))).text();
+    const html = await (await a.visit('/feed', await sessionCookie('member'))).text();
     expect(html).toContain('Comments on your reviews');
     expect(html).toContain(`href="/items/${itemId}#comments"`);
   });

@@ -9,6 +9,8 @@ import { catalogMatches, getSeries, listLibraries, listSeries, seriesWithVolumes
 import type { Series } from '../db/schema';
 import type { AppEnv } from '../env';
 import { cleanSeriesName, countRanges, formatRanges, inRanges, missingNumbers, nextUp, parseSeriesTotal, seriesKey } from '../lib/series';
+import { cspAllowImages } from '../lib/csp';
+import { PREVIEW_IMAGE_SOURCES } from '../metadata/provider';
 import { page } from '../views/layout';
 import { GapsLine, NextUpLine, positionLabel, VolumeLedger } from '../views/series';
 import { writerOf } from './items';
@@ -107,6 +109,8 @@ async function seriesPage(c: Context<AppEnv>, id: number, { error, sent, found, 
   const foundSeries = own ?? (await seriesWithVolumes(c.env.DB, id, c.get('user').id));
   if (!foundSeries) return c.notFound();
   const found_ = foundSeries;
+  // a look-up's cards show Open Library's own cover previews: this page's policy names the providers' image hosts (§16 #118)
+  if (found) cspAllowImages(c, PREVIEW_IMAGE_SOURCES);
   const { series: s } = found_;
   // the cards' shelves and the shelf each type starts on: read only when a look-up has cards to offer, and the list
   // handed to page() for the sidebar rather than read a second time (§16 #68)

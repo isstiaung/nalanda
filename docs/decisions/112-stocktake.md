@@ -71,8 +71,9 @@ and a retention rule, to answer a question nobody has asked yet. The report is w
 
 **Costs accepted.** The report POST is a read, but the CSRF middleware's coarse rule clears this isolate's share-page
 cache after any successful POST. A duplicate entry elsewhere under the same barcode is not listed when one in scope
-matched. The demo seed's books carry no ISBN (its `EAN/ISBN13` header lands in `details`), so on a seeded instance
-they all read as Can't be scanned.
+matched. (When this was written the demo seed's books carried no ISBN — the script sent an `EAN/ISBN13` header
+where libib's export writes `ean_isbn13`, and it landed in `details` — so on a seeded instance they all read as Can't
+be scanned. The script sends libib's own header now, and #119 made the import read either spelling.)
 
 **Tests:** `test/stocktake.spec.ts` (the forms a code matches under, every group, scope by location, the lent-out
 note, the lists cut at 500 and 250, two D1 calls for a 300-code report, who is refused, the cap, the move through `/bulk`),

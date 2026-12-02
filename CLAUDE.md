@@ -161,6 +161,9 @@ column adds its sentinel there, a new outside surface its crawl.
 - **Custom fields** (`items.custom`, never `details`) are private unless a field's own "Show on share
   pages" switch is on — then by name, on the share item page only (`toPublicItem(item, { customFields })`);
   never to connections (`ConnectionItem` omits the key). The export's `custom` cell is by name (§16 #95).
+  **An import's unrecognised column is one** (§16 #119): a text field of its name, switch off, made in the
+  import's batch by an admin's import only, within the ten — never `details`, which takes only a mapper's
+  `*_FACTS` allowlist; a column that can't become a field is skipped and named, never kept anyway.
 - **Connections** see only `toConnectionItem()` fields, only for items inside a connection view:
   availability a boolean (never borrower, due date, copies or `location`); reading history a count
   (never the reads, their dates or readers); rating and review the household summary, names only as
@@ -176,7 +179,8 @@ column adds its sentinel there, a new outside surface its crawl.
   as `onsubmit="confirm('…')"`. A comment thread is shown only to its two households.
 - `/covers/:key` is public by design: keys are random UUIDs — never enumerable or derived from item
   data. So is `/fonts/:key` (§16 #96): a household's display font, uploaded by an admin alone, its
-  file nothing personal; a page's `<style>` takes only its UUID-checked key and its format.
+  file nothing personal; a page links its rules as `/fonts/<key>.<format>.css` (§16 #118), made from that UUID-checked
+  key and its format alone.
 - Discogs' credit ("Data provided by Discogs." + their notice): `discogsLink()` decides — never on a
   record typed in by hand — and builds the href from a numeric release id only. Never `nofollow`.
 - **The service worker never stores a page or an API answer** — only `STATIC` in `public/sw.js` —
@@ -256,8 +260,17 @@ Long forms in [docs/conventions.md](docs/conventions.md).
 - Accessibility (ARCH.md §18): WCAG 2.2 AA in both themes. `hx-*` only on forms, buttons and links;
   every field labelled; errors `role="alert"` (+ `invalid()`); colour never the only signal; a new
   page or htmx swap joins `scripts/a11y.mjs`; `npm run lint` + `npm run a11y` pass.
-- Mutations are POSTs; CSRF = `SameSite=Lax` session cookie + Origin check. Cookies set `Secure`
-  only on https.
+- **No inline code** (ARCH.md §16 #118): no inline `<script>` or `<style>`, no `style=`/`on…=` attribute, no
+  `javascript:`, `eval` or `hx-on` anywhere — every page's Content-Security-Policy refuses them, silently. A script is
+  a file in `public/` (before-paint code in `boot.js`), a style a class in `app.css` (a per-item size is an SVG
+  attribute: `ProgressFill`), a handler a listener. The policy is set only by the middleware in `src/index.ts` from
+  `src/lib/csp.ts`; a route adds a named need with `cspAllowWasm(c)` / `cspAllowImages(c, origins)`, never a header,
+  never `'unsafe-inline'`, never a nonce (share pages are cached). `test/inline-handlers.spec.ts` (handlers, unescaped
+  markup), `test/no-inline.spec.ts` (inline script/style, the header) and `test/csp.spec.ts` (the pages) enforce it; `public/offline.html`'s copy is in `public/_headers`.
+- Mutations are POSTs; CSRF = `SameSite=Lax` session cookie + Origin check, and a test crawls every GET
+  for a write (`test/get-never-writes.spec.ts`, §16 #120: HEAD and OPTIONS too; one named exception, the
+  session's daily slide). What a page does because it was opened is a `<ShownPost>` form that
+  `public/shown.js` posts — never the GET, never `waitUntil` from one. Cookies set `Secure` only on https.
 - A write and whatever depends on it are **one batch** (ARCH.md §16 #39) — its queued message,
   notification, replay marker, an item and its tags. Nothing after the batch may be able to fail
   the request.
@@ -272,14 +285,18 @@ Long forms in [docs/conventions.md](docs/conventions.md).
   within 30 days of its last use (moved at most daily), ended by Log out or Account's per-device Sign out;
   `signIn()` makes the row, and whatever moves the generation deletes the account's rows in its batch. A device
   also signs in from another (§16 #99): a code from Account typed at `/pair`, or the new device's QR approved on
-  a signed-in phone by typing its number — five minutes, once, hashed, bound to key and generation. Opening the
+  a signed-in phone by typing its number — five minutes, once, hashed, bound to key and generation; the approve page
+  shows the asking device (name, `request.cf`'s rough place — untrusted text, on the pairing row only — and when) and
+  takes a server-checked tick, without which the POST neither approves nor ends it (§16 #122). Opening the
   code's QR or the approve page signs nobody in; only the new device's poll, with its cookie, claims, in one
   batch. An admin's recovery code (§16 #100) is made with the account at setup,
   shown once, kept hashed, used once at `/recover` and replaced in that batch; making one on Account takes the
   password, and any other new password (a change, a reset, a link) deletes it in its batch. Login and
   the current-password check are throttled by `recordLoginAttempt()`: ten failures in ten minutes
-  per IP and per account, counted in the statement that checks, *before* the password is verified,
-  answered 429; an unknown username is checked against `DUMMY_HASH`. A temporary-password session
+  per IP (an IPv6 address by its /64, `addressKey()`) and per account, and thirty across everyone (§16 #121 — a
+  lockout anyone can cause, chosen; signed-in checks, a right recovery code and links pass it), counted in the
+  statement that checks, *before* the password is verified, answered 429; every statement on `login_attempts`
+  reads a range of its one index; an unknown username is checked against `DUMMY_HASH`. A temporary-password session
   reaches only `GET /account` and `POST /account/password` (`mustChangeMayReach()`).
 - Never hand-edit drizzle-generated migrations (hand-written SQL goes in `--custom` ones); never
   edit a migration that has been applied anywhere. **Migrations are additive only** from 0063 on

@@ -655,7 +655,7 @@ describe('following another household', () => {
     });
     const member = await sessionCookie('member');
 
-    await a.get('/feed', member); // the pull runs after the response
+    await a.visit('/feed', member); // the pull runs after the response
     const feedCalls = () => outbound.filter((r) => new URL(r.url).pathname.startsWith('/federation/feed'));
     expect(feedCalls().map((r) => `${new URL(r.url).pathname}${new URL(r.url).search}`)).toEqual([
       '/federation/feed?view=7&since=0',
@@ -671,7 +671,7 @@ describe('following another household', () => {
     expect(kept[1]!.published_at <= sqlAgo(0)).toBe(true); // a date from the future is clamped to now
     expect(await rows('SELECT cursor FROM feed_subscriptions WHERE id = ?', sub.id)).toEqual([{ cursor: 13 }]);
 
-    const html = await (await a.get('/feed', member)).text();
+    const html = await (await a.visit('/feed', member)).text();
     expect(feedCalls()).toHaveLength(2); // not due again within its interval
     expect(html).toContain('Hostile');
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
@@ -702,7 +702,7 @@ describe('following another household', () => {
     const logged = vi.spyOn(console, 'error');
     for (let load = 0; load < 3; load++) {
       const before = counter.left;
-      await counted.get('/feed', member);
+      await counted.visit('/feed', member);
       expect(before - counter.left).toBeLessThanOrEqual(50);
     }
     expect(logged.mock.calls.map((call) => String(call[0]))).toEqual([]);
@@ -733,7 +733,7 @@ describe('following another household', () => {
     const sub = await follow({ retentionDays: 30 });
     await storeEntries(env.DB, sub.id, [stored(1, 60 * 24 * 200), stored(2, 5)]);
     answerOutbound(() => new Response('down', { status: 500 }));
-    await a.get('/feed', await sessionCookie('member'));
+    await a.visit('/feed', await sessionCookie('member'));
     expect(await rows('SELECT remote_id FROM remote_activities')).toEqual([{ remote_id: 2 }]);
   });
 
@@ -749,7 +749,7 @@ describe('following another household', () => {
         ? json({ view: 7, latest: 3, more: false, entries: [entry(1, 'One'), entry(2, 'Two'), entry(3, 'Three')] })
         : json({ invalid: [], viewGone: false }),
     );
-    await a.get('/feed', await sessionCookie('member'));
+    await a.visit('/feed', await sessionCookie('member'));
     expect(await rows('SELECT count(*) AS n FROM remote_activities WHERE subscription_id = ?', sub.id)).toEqual([{ n: 1 }]);
     expect((await rows<{ last_error: string }>('SELECT last_error FROM feed_subscriptions'))[0]!.last_error).toContain('allowance');
   });
@@ -777,7 +777,7 @@ describe('following another household', () => {
     answerOutbound(() => new Response('down', { status: 500 }));
     const member = await sessionCookie('member');
 
-    const first = await (await a.get('/feed', member)).text();
+    const first = await (await a.visit('/feed', member)).text();
     const shown = first.match(/class="feed-card"/g)?.length ?? 0;
     expect(shown).toBeGreaterThan(0);
     expect(shown).toBeLessThan(40);
@@ -792,7 +792,7 @@ describe('following another household', () => {
     const sub = await follow();
     await storeEntries(env.DB, sub.id, [stored(1, 5)]);
     answerOutbound(() => json({ error: 'no such view' }, 404));
-    await a.get('/feed', await sessionCookie('member'));
+    await a.visit('/feed', await sessionCookie('member'));
     expect(await rows('SELECT * FROM remote_activities')).toHaveLength(0);
     expect((await rows<{ gone_at: string | null }>('SELECT gone_at FROM feed_subscriptions'))[0]!.gone_at).not.toBeNull();
     expect(await (await a.get(`/connections/${connectionId}/feed`, admin)).text()).toContain('No longer shared');
@@ -877,7 +877,7 @@ describe('following another household', () => {
 describe('without a federation key', () => {
   it('has no Feed page or link', async () => {
     const member = await sessionCookie('member');
-    expect((await disabled.get('/feed', member)).status).toBe(404);
+    expect((await disabled.visit('/feed', member)).status).toBe(404);
     expect(await (await disabled.get('/', member)).text()).not.toContain('href="/feed"');
     expect(await (await a.get('/', member)).text()).toContain('href="/feed"');
     expect((await disabled.postForm('/connections/views', { name: 'x' }, await sessionCookie('admin'))).status).toBe(404);

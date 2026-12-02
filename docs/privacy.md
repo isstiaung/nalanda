@@ -43,12 +43,23 @@ its routes 404; with it on, each page carries what its switch is for and nothing
   being read now — in progress, or finished and being read again (`rereading`) — as the
   latest page anyone reading it recorded; `toPublicItem(item, { progress })` omits the key
   otherwise. Share pages get `noindex`.
-- **An import never lets a private value into `details`** (`PRIVATE_COLUMNS` in `src/lib/csv.ts`, applied
-  by every mapper — libib, Goodreads, StoryGraph, LibraryThing — before the leftover columns are kept there):
+- **An import puts into `details` only what a format is known to have** (ARCH.md §16 #119). `details` is
+  published whole, so each mapper in `src/lib/csv.ts` — libib, Goodreads, StoryGraph, LibraryThing — keeps an
+  allowlist of that format's own catalogue columns (`LIBIB_FACTS`, `GOODREADS_FACTS`, `STORYGRAPH_FACTS`,
+  `LIBRARYTHING_FACTS`: an ensemble, a binding, a classification), and those alone land there, beside the ids
+  the mapper writes itself. **A column nobody recognises is private by default**: it becomes a household
+  custom field of its name — text, "Show on share pages" off — and its value goes to `items.custom`
+  (`withUnknownColumns()`, the field made in the import's own batch). It is public only if an admin later
+  switches that field on. Columns that can't become one — the household already has its ten fields, the
+  importer is a member, the name is too long or is one of Nalanda's own — are skipped and named in the
+  preview and the result, never kept in `details`. A new column for `details` is added to an allowlist on
+  purpose, after checking it is a fact about the work and not about the household's copy.
+- **Nor a private value, by any name** (`PRIVATE_COLUMNS`, applied by every mapper, now a second guard):
   a column by any name the private things travel under — `location`, `notes`, `private_notes`, `comment`,
   the reading dates and `reads`, `reviews`, `loans`, `borrowed`, `plays`, `wanted_by`, `purchase_links`,
   `editions`, `quotes`, the grades, money, `copies`, `added_by` — is mapped onto its own column where the
-  mapper can (`location` and `notes` everywhere) and dropped otherwise, never kept. So a Nalanda export that
+  mapper can (`location` and `notes` everywhere) and dropped otherwise, never kept — in `details` or as a
+  custom field. So a Nalanda export that
   lost a column in a spreadsheet and is read as a libib file, or a Goodreads export someone added a Location
   column to, publishes nothing it shouldn't; the preview names the format it read, so a mis-read file is
   noticed. A Nalanda export's own `details` cell is the only way into `details` for that format.
@@ -175,6 +186,8 @@ its routes 404; with it on, each page carries what its switch is for and nothing
   whatever list it is given) — never a field's id, never the raw column, never on listings, feeds, link
   previews or gift lists, whose bytes are unchanged by a field's existence. The export's `custom` cell is
   by name and `custom` is in `PRIVATE_COLUMNS`, so no other format's import puts one into `details`.
+  An import's unrecognised columns become fields too (§16 #119) — always with the switch **off**, and only
+  in an admin's import; a member's fills the fields already here.
 - **The interface language** (ARCH.md §16 #93) changes a share page only in its own few strings —
   the mark, the footer, the badges, "Not owned", "Read N times", the labels, the feed's titles —
   rendered in the **household's** language (`site_settings.language` where a translation is
@@ -185,11 +198,12 @@ its routes 404; with it on, each page carries what its switch is for and nothing
   escaped like any string — on share pages too, where it stands in for the shipped words of those
   same keys and nothing else; never inside an inline handler (the item page's delete confirmation
   moved to `data-confirm` for it).
-- **The household's display font** (ARCH.md §16 #96) changes a share page only by a `<style>` in its
-  head: an `@font-face` from `/fonts/<key>` and `--serif` with it in front — for the **household's**
+- **The household's display font** (ARCH.md §16 #96) changes a share page only by a stylesheet link in its
+  head (`/fonts/<key>.<format>.css`, a file since §16 #118 — public like the font, made from that address alone):
+  an `@font-face` from `/fonts/<key>` and `--serif` with it in front — for the **household's**
   locale, never a member's, so a share page says nothing about what anyone reads the app in. Only the
   font's key, after its UUID check, and its format's fixed name reach the page (`displayFaceOf()`,
-  `displayFaceCss()`); the file's name and size are shown on Members alone.
+  `displayFaceHref()`); the file's name and size are shown on Members alone.
 - **The read-only API** (ARCH.md §16 #88, `/api/v1/…`) is a member's own view, behind their token:
   it returns what that member's pages show — private notes, locations, prices included — to the
   holder of the token and nobody else. It is not a share: no route is public, a cookie never signs
@@ -359,6 +373,22 @@ its routes 404; with it on, each page carries what its switch is for and nothing
   name it replaces is the household's own (`federation_settings.household_name`), shown here only to its
   signed-in members.
 - None of these pages is public, and no share page links to one.
+
+## Signing in a device
+
+- **A "Sign in with your phone" request briefly holds a coarse location** (ARCH.md §16 #122). *What:* the asking
+  device's browser and system as a session names a device (`deviceName()`, never the User-Agent), and the city,
+  region and country Cloudflare's own lookup put on that one request (`placeOf(request.cf)`: "Pune, Maharashtra" and
+  `IN`) — no coordinates, postcode, network name, time zone or address. *How long:* on the `device_pairings` row and
+  nowhere else, so five minutes at most, less once the request is answered or claimed; never copied to the session
+  (which keeps the device name, as it always did), never logged, never in a backup. *Who sees it:* the signed-in
+  member who opens that request's approve link, and nobody else — not other members, not an admin, no share page,
+  no connection. The approving phone's own place is read for that page and kept nowhere.
+- Both are **untrusted text**: strings only, cut to a length, without control or direction-changing characters,
+  rendered escaped in the page's text — never in an attribute, an inline handler or a script. "Location unknown"
+  when Cloudflare says nothing; never a guess. (`wrangler dev` supplies a `cf` of its own — the developer's, looked
+  up once by miniflare — so a local approve page shows the developer's own city on both sides.) The page says a location is
+  approximate and can be wrong behind a VPN.
 
 ## Covers and the installed app
 

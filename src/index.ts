@@ -7,6 +7,7 @@ import { resolveLocale, translator } from './i18n';
 import federationRoutes from './federation/routes';
 import { hasSessionSecret, SESSION_COOKIE, sessionMatches, verifySessionToken } from './lib/auth';
 import { serveCover } from './lib/covers';
+import { PERMISSIONS_POLICY, policyFor } from './lib/csp';
 import { serveFont } from './lib/fonts';
 import accountRoutes from './routes/account';
 import apiRoutes from './routes/api';
@@ -45,6 +46,7 @@ import quoteRoutes from './routes/quotes';
 import tagRoutes from './routes/tags';
 import wantRoutes from './routes/wants';
 import yearReviewRoutes from './routes/yearreview';
+import { displayFaceSheet } from './views/layout';
 
 const app = new Hono<AppEnv>();
 
@@ -58,13 +60,28 @@ app.use('/covers/*', async (c, next) => {
   }
 });
 
-// nosniff, frame denial, HSTS — no CSP yet: the layout's head carries three inline scripts (the display font's
-// <style>, the column default before paint, the data-confirm listener) and the import forms a constant
-// submit handlers that only return false. Confirms themselves are data-confirm attributes, never inline handlers.
+// nosniff, frame denial, HSTS, the cross-origin policies.
 // Referrer policy must NOT be no-referrer: browsers apply referrer policy to the
 // Origin header too, sending `Origin: null` on same-origin form posts — which
 // would make our own CSRF check reject every login.
-app.use(secureHeaders({ referrerPolicy: 'strict-origin-when-cross-origin' }));
+// Nothing frames a page of this app, so the answer is DENY — the same thing the policy below says as
+// `frame-ancestors 'none'`, for a browser that reads only the older header.
+app.use(secureHeaders({ referrerPolicy: 'strict-origin-when-cross-origin', xFrameOptions: 'DENY' }));
+
+// The Content-Security-Policy (ARCH.md §16 #118), on every answer, set here and nowhere else: registered before every
+// route, so it runs after each on the way out — a page, an htmx partial, a share page from this isolate's cache, the
+// login redirect, a 404, a 500 from onError. A page gets the strict policy of src/lib/csp.ts — its own files only, no
+// inline script, style or handler, no eval — plus only what its route asked for by name (cspAllowWasm for the
+// scanner's pages, cspAllowImages for a provider's previews or a connected household's covers). Anything that isn't
+// a page — JSON, CSV, a feed, text, a redirect — gets `default-src 'none'`. A cover and a font keep the sandboxing
+// policy they are served with. Permissions-Policy rides along: the camera and the clipboard for this origin alone,
+// what the app never uses switched off.
+app.use(async (c, next) => {
+  await next();
+  const headers = c.res.headers;
+  if (!headers.has('content-security-policy')) headers.set('content-security-policy', policyFor(headers.get('content-type'), c.get('csp')));
+  headers.set('permissions-policy', PERMISSIONS_POLICY);
+});
 
 // CSRF: SameSite=Lax cookies + same-site check on every mutation (ARCH.md §8).
 // Sec-Fetch-Site is the primary signal (sent by all modern browsers, immune to
@@ -91,20 +108,28 @@ app.use(async (c, next) => {
   // all the same. And only a session's: `user` is set by the session middleware alone for these methods (the API's
   // tokens are GET-only), so nobody without a cookie can empty the cache — a bare POST /auth/logout or a failed login
   // used to, as often as it was sent, turning every share view into a fresh render against D1. No public POST needs
-  // the clear, because none changes what a share page shows: login, logout, /pair and /pair/scan write sessions and
+  // the clear, because none changes what a share page shows: login, logout, /pair, /pair/scan and /pair/scan/status (the new device's poll, a POST since §16 #120) write sessions and
   // throttle rows; /join and /recover set a password; /setup makes the first admin and empty shelves, before any
   // share can exist; the federation inbox, /federation/connect and /federation/feed/check write connections' own
   // tables (requests, comments, recommendations, a loan's return), none of which a share page reads. A public POST
   // that ever does write an item, a review, a want, a share or a setting must clear here too.
-  if (mutation && c.res.status < 400 && c.get('user')) clearSharePageCache();
+  // Nor do the POSTs a page sends for having been shown (§16 #120): they move the asker's own read marks, prune old
+  // notifications and start the pull of connections' news — the tables the inbox writes, as above — and they ran from
+  // GETs, which never cleared anything, until a GET stopped writing. One arrives with every visit to Feed or Loans;
+  // clearing for each would re-render every share page after every such visit.
+  if (mutation && c.res.status < 400 && c.get('user') && !SHOWN_POSTS.has(c.req.path)) clearSharePageCache();
 });
+
+/** The POSTs public/shown.js sends (§16 #120): none writes anything a share page shows. */
+const SHOWN_POSTS: ReadonlySet<string> = new Set(['/notifications/seen', '/feed/seen', '/feed/pull']);
 
 // ---- public: setup/login/logout, share links, cover images, the household's display fonts ----
 app.route('/', authRoutes);
 app.route('/share', shareRoutes);
 app.get('/covers/:key', (c) => serveCover(c.env.COVERS, c.req.param('key')));
 // a random key like a cover's, and public like one (§16 #96): the login page and share pages set their titles in it
-app.get('/fonts/:key', (c) => serveFont(c.env.COVERS, c.req.param('key')));
+// — beside each, at /fonts/<key>.<format>.css, the few rules that name it: a stylesheet, where it was a <style> in the page (§16 #118)
+app.get('/fonts/:key', (c) => displayFaceSheet(c.req.param('key')) ?? serveFont(c.env.COVERS, c.req.param('key')));
 
 // ---- public: connections between instances — signature-authenticated, 404 unless enabled ----
 // (docs/proposals/connections.md). Peers never hold a session, so this sits before the session middleware.

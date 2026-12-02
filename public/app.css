@@ -946,7 +946,7 @@ html.js .toolbar-filters:not(.open) { display: none; }
 /* Reading progress: indigo, because it is a working state — vermilion stays reserved
    for circulation and danger. The bar is a plain ruled trough, like a ledger column. */
 .progress-track { height: 6px; margin: 0.4rem 0 0.6rem; background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 1px; overflow: hidden; }
-.progress-fill { height: 100%; background: var(--accent); }
+.progress-fill { display: block; height: 100%; background: var(--accent); } /* an <svg>: its width is an attribute, never a style (§16 #118) */
 .progress-log { list-style: none; padding: 0; margin: 0.7rem 0 0; display: grid; gap: 0.25rem; font-size: 13px; }
 .progress-log li { display: flex; align-items: baseline; gap: 0.6rem; }
 .progress-log li .mono:first-child { min-width: 4.5rem; }
@@ -1080,6 +1080,16 @@ html.js .toolbar-filters:not(.open) { display: none; }
 .pair-digits-label + .pair-digits { margin-top: 0.25rem; }
 .pair-type { font-size: 1.5rem; max-width: 6rem; letter-spacing: 0.12em; }
 .pair-answers { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 0.5rem; }
+/* the approve page (§16 #122): the device asking, then this one, as two lists; what differs in words under them */
+.pair-asking h2 { margin: 1rem 0 0; }
+.pair-asking h2:first-child { font-size: 16px; margin-top: 0.5rem; }
+.pair-asking .props { margin: 0.4rem 0 0.75rem; }
+.pair-asking .props dd { font-size: 14px; overflow-wrap: anywhere; }
+.pair-asking h2:first-child + .props dd { font-weight: 600; }
+.pair-differs { border-left: 3px solid var(--stamp); padding: 0.35rem 0 0.35rem 0.7rem; margin: 0 0 0.6rem; font-size: 13.5px; }
+.pair-location-note { font-size: 12.5px; margin: 0 0 1rem; }
+.pair-mine { display: flex; align-items: flex-start; gap: 0.55rem; font-weight: 600; margin-bottom: 0.9rem; }
+.pair-mine input { flex: none; width: 1.15rem; height: 1.15rem; margin: 0.15rem 0 0; }
 .pair-waiting { margin-top: 0.75rem; }
 /* an admin's recovery code (§16 #100), the once it is shown: selected whole with one tap, wrapping between its fours */
 .recovery-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; margin: 0 0 0.25rem; }
@@ -1317,6 +1327,9 @@ form[aria-busy='true']:not(:has([aria-busy='true'])) :is(button[type='submit'], 
 
 /* Members' "Add a member" and "Household currency": clear of what's above, and a form's note clear of its button */
 .settings-section { margin-top: 1.5rem; }
+/* room above a section that follows another: 1.5rem between a page's parts, 2rem before a part that stands alone — classes, where these were style attributes (§16 #118) */
+.section-gap { margin-top: 1.5rem; }
+.section-break { margin-top: 2rem; }
 .settings-section > form + p { margin-top: 0.75rem; }
 /* Account's password and display-name panels: two frames, not one frame touching the next */
 .account-card + .account-card { margin-top: 1rem; }
@@ -1694,7 +1707,9 @@ details.tracklist summary .mono { font-weight: 400; font-size: 11px; }
 .goal-count { font-family: var(--mono); font-size: 18px; font-weight: 600; letter-spacing: -0.02em; }
 .goal-track { position: relative; display: flow-root; } /* flow-root: the bar's top margin stays inside, so the pace tick straddles the bar */
 .goal-track .progress-track { height: 8px; }
-.goal-pace { position: absolute; top: calc(0.4rem - 3px); width: 2px; height: 14px; margin-left: -1px; background: var(--ink-2); border-radius: 1px; pointer-events: none; }
+/* the tick is a <rect> placed by its x attribute, in a layer over the whole bar: a place per goal can't be a class, and no page has a style attribute (§16 #118) */
+.goal-pace-layer { position: absolute; left: 0; top: calc(0.4rem - 3px); width: 100%; height: 14px; overflow: visible; pointer-events: none; }
+.goal-pace { fill: var(--ink-2); transform: translateX(-1px); }
 .pill.reached { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
 .pill.behind { border-style: dashed; }
 .goal-note { margin: -0.3rem 0 0.5rem; font-size: 11.5px; color: var(--ink-3); }

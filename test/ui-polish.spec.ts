@@ -460,7 +460,9 @@ describe('a shelf’s Filters', () => {
   it('marks <html class="js"> before paint, so the panel folds only where app.js can open it', async () => {
     const html = await (await plain.get('/', await sessionCookie('member'))).text();
     const head = html.slice(0, html.indexOf('</head>'));
-    expect(head).toContain("document.documentElement.classList.add('js');");
+    // public/boot.js, loaded without `defer` — where the layout's inline script went (§16 #118)
+    expect(head).toContain('<script src="/boot.js"></script>');
+    expect(await (await env.ASSETS.fetch('http://assets/boot.js')).text()).toContain("document.documentElement.classList.add('js');");
     const js = await (await env.ASSETS.fetch('http://assets/app.js')).text();
     expect(js).toContain(".filters-toggle[aria-controls]");
     const css = await (await env.ASSETS.fetch('http://assets/app.css')).text();

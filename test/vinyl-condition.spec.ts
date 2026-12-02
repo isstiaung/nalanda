@@ -286,13 +286,14 @@ describe('grades in the CSV', () => {
     // a book takes no grade
     expect(mapNalandaRow(row('VG+', 'VG+', 'book'))!.item).toMatchObject({ mediaCondition: null, sleeveCondition: null });
 
-    // libib: unknown columns land in details, which share pages show — grades must not be among them
+    // libib: a column nobody knows becomes a private custom field (§16 #119), details being public — grades are neither
     const libib = mapLibibRow(
       { title: 'Blue', type: 'vinyl', 'Media Condition': 'Mint (M)', 'Sleeve Condition': 'Rubbish', 'Pressing Plant': 'Pallas' },
       { defaultType: 'vinyl', musicAsVinyl: true },
     )!;
     expect([libib.item.mediaCondition, libib.item.sleeveCondition]).toEqual(['M', null]);
-    expect(JSON.parse(libib.item.details!)).toEqual({ pressing_plant: 'Pallas' }); // negative control: unknown columns still land
+    expect(JSON.parse(libib.item.details!)).toEqual({});
+    expect(libib.unknown).toEqual([{ name: 'Pressing Plant', value: 'Pallas' }]); // negative control: an unknown column is still carried
   });
 
   it('writes empty cells for an ungraded record, which read back as ungraded', async () => {
