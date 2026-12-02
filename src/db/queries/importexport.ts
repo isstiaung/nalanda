@@ -1,0 +1,534 @@
+// Bulk import and the Goodreads match-and-merge — part of src/db/queries.ts, which re-exports what the app uses (ARCH.md §13).
+import { sql } from 'drizzle-orm';
+import { oneOpenReadEach, readsFromColumns, reconcileGoodreads, type GoodreadsReading, type PersonRead, type ReadRow } from '../../lib/reads';
+import { splitCreators } from '../../lib/creators';
+import { MAX_EDITIONS_PER_ITEM, type EditionDraft } from '../../lib/formats';
+import type { CellQuote, PersonQuote } from '../../lib/quotes';
+import type { LinkDraft } from '../../lib/links';
+import type { LoanDraft } from '../../lib/loans';
+import type { CellPlay, PersonPlay } from '../../lib/plays';
+import { stampReviews, type PersonReview, type ReviewDraft } from '../../lib/reviews';
+import type { SeriesDraft } from '../../lib/series';
+import * as s from '../schema';
+import type { CustomField, NewItem, Series } from '../schema';
+import { db } from './core';
+import { asWriter, tagLinkStatements, type Writer } from './items';
+import { seriesUpsert, withSeries } from './series';
+import { borrowInsertStatements, groupLoans, loanInsertStatements, loansRangeStatement } from './loans';
+import { type ProgressEntry, readInsertStatements, readsRangeSql, refreshReadState, withReadState } from './reads';
+import { quoteInsertStatements } from './quotes';
+import { refreshReviewState, reviewInsertStatements, reviewsFromColumns, reviewsRangeSql, reviewWriteStatements, withReviewState } from './reviews';
+import { linkInsertStatements, type PersonWant, wantInsertStatements } from './wants';
+import { playInsertStatements, playsRangeSql } from './plays';
+import { customFieldsOf, customFieldsStatement } from './custom';
+
+// ---------- want lists and purchase links (ARCH.md §16 #53) ----------
+
+export type ExportCells = {
+  customFields: CustomField[]; // the household's fields (§16 #95), read in the same batch: their names key each line's `custom` cell
+  tags: Map<number, string[]>;
+  progress: Map<number, ProgressEntry[]>;
+  reads: Map<number, Array<ReadRow & { reader: string | null }>>;
+  reviews: Map<number, Array<ReviewDraft & { by: string | null }>>;
+  loans: Map<number, LoanDraft[]>;
+  // with a loan limit: the item the loans stopped at, which may be missing some (loansForIdRange's cutAt, §16 #57)
+  loanCutAt: number | null;
+  borrows: Map<number, LoanDraft[]>; // borrowed from people (§16 #82), as the loans cell carries a loan
+  plays: Map<number, CellPlay[]>;
+  series: Map<number, Series>; // every series an item in the range belongs to, by id (§16 #52)
+  wants: Map<number, Array<{ by: string; at: string }>>; // each want's member by username (§16 #53)
+  links: Map<number, LinkDraft[]>;
+  editions: Map<number, EditionDraft[]>; // "also held as" (§16 #75)
+  quotes: Map<number, CellQuote[]>; // quotes and highlights by username (§16 #77)
+};
+
+/**
+ * Everything an export page writes beside its items, for every item whose id lies in [fromId, toId] — tags, the reading
+ * log, reads and reviews with their people, loans (§16 #57), plays (§16 #54), series (§16 #52), wants and purchase
+ * links (§16 #53) — in ONE D1 call, a batch of nine statements, where it took eight calls before want lists and would
+ * have taken nine with them. A page is then two calls with its items (three for an item with more loans than a page
+ * carries, which goes out alone), so the streamed export stays well inside the 50-call design budget (§16 #37). Each
+ * statement is the one its single-purpose twin runs — loans with the same `limit`, so a page ends where it did —
+ * rows from other shelves skipped in SQL for a scoped export, ordered as they order them; a test holds the two paths
+ * to the same answer. Series are those of the items in the range: the page is exactly the items of its scope in it.
+ */
+export async function exportCellsForIdRange(
+  d1: D1Database,
+  fromId: number,
+  toId: number,
+  libraryId?: number,
+  loanLimit?: number,
+): Promise<ExportCells> {
+  const scoped = (col: string) => (libraryId ? `AND ${col} IN (SELECT id FROM items WHERE library_id = ?3)` : '');
+  const bind = (sql: string) => (libraryId ? d1.prepare(sql).bind(fromId, toId, libraryId) : d1.prepare(sql).bind(fromId, toId));
+  const results = await d1.batch([
+    bind(
+      `SELECT it.item_id AS itemId, t.name FROM item_tags it JOIN tags t ON t.id = it.tag_id
+       WHERE it.item_id BETWEEN ?1 AND ?2 ${scoped('it.item_id')}`,
+    ),
+    bind(
+      `SELECT item_id AS itemId, id, page, at, added_by AS addedBy, read_id AS readId FROM reading_progress
+       WHERE item_id BETWEEN ?1 AND ?2 ${scoped('item_id')} ORDER BY at, id`,
+    ),
+    bind(readsRangeSql(scoped('r.item_id'))),
+    bind(reviewsRangeSql(scoped('v.item_id'))),
+    loansRangeStatement(d1, fromId, toId, libraryId, loanLimit),
+    bind(playsRangeSql(scoped('p.item_id'))),
+    bind(
+      `SELECT s.id, s.name, s.key, s.total, s.created_at AS createdAt FROM series s
+       WHERE s.id IN (SELECT series_id FROM items WHERE id BETWEEN ?1 AND ?2 ${libraryId ? 'AND library_id = ?3' : ''})`,
+    ),
+    bind(
+      `SELECT w.item_id AS itemId, u.username AS by, w.created_at AS at FROM wants w JOIN users u ON u.id = w.user_id
+       WHERE w.item_id BETWEEN ?1 AND ?2 ${scoped('w.item_id')} ORDER BY w.item_id, w.created_at, u.id`,
+    ),
+    bind(`SELECT item_id AS itemId, label, url FROM purchase_links WHERE item_id BETWEEN ?1 AND ?2 ${scoped('item_id')} ORDER BY item_id, id`),
+    bind(`SELECT item_id AS itemId, format, isbn, publisher, year FROM editions WHERE item_id BETWEEN ?1 AND ?2 ${scoped('item_id')} ORDER BY item_id, id`),
+    bind(
+      `SELECT q.item_id AS itemId, u.username AS by, q.text, q.page, q.note, q.shared, q.at, q.source FROM quotes q LEFT JOIN users u ON u.id = q.user_id
+       WHERE q.item_id BETWEEN ?1 AND ?2 ${scoped('q.item_id')} ORDER BY q.item_id, q.at, q.id`,
+    ),
+    bind(
+      `SELECT item_id AS itemId, lender AS borrower, borrowed_on AS loanedOn, due_on AS dueOn, returned_on AS returnedOn, contact, note
+       FROM borrows WHERE item_id BETWEEN ?1 AND ?2 ${scoped('item_id')} ORDER BY item_id, id`,
+    ),
+    customFieldsStatement(d1),
+  ]);
+  const rowsOf = <T,>(i: number) => (results[i]?.results ?? []) as Array<T & { itemId: number }>;
+  const group = <T, U>(rows: Array<T & { itemId: number }>, pick: (r: T & { itemId: number }) => U) => {
+    const out = new Map<number, U[]>();
+    for (const r of rows) out.set(r.itemId, [...(out.get(r.itemId) ?? []), pick(r)]);
+    return out;
+  };
+  const loans = groupLoans(rowsOf<LoanDraft>(4), loanLimit);
+  return {
+    tags: group(rowsOf<{ name: string }>(0), (r) => r.name),
+    progress: group(rowsOf<ProgressEntry>(1), (r) => ({ id: r.id, page: r.page, at: r.at, addedBy: r.addedBy, readId: r.readId })),
+    reads: group(rowsOf<ReadRow & { reader: string | null }>(2), (r) => ({ id: r.id, status: r.status, beganOn: r.beganOn, endedOn: r.endedOn, reader: r.reader })),
+    reviews: group(rowsOf<ReviewDraft & { by: string | null }>(3), ({ itemId: _i, ...review }) => review),
+    loans: loans.loans,
+    loanCutAt: loans.cutAt,
+    plays: group(rowsOf<{ playedOn: string; by: string | null }>(5), (r) => ({ playedOn: r.playedOn, by: r.by })),
+    series: new Map(((results[6]?.results ?? []) as Series[]).map((r) => [r.id, r])),
+    wants: group(rowsOf<{ by: string; at: string }>(7), (r) => ({ by: r.by, at: r.at })),
+    links: group(rowsOf<LinkDraft>(8), (r) => ({ label: r.label, url: r.url })),
+    editions: group(rowsOf<EditionDraft>(9), (r) => ({ format: r.format, isbn: r.isbn, publisher: r.publisher, year: r.year })),
+    quotes: group(rowsOf<{ by: string | null; text: string; page: string | null; note: string | null; shared: number; at: string; source: string | null }>(10), (r) => ({
+      by: r.by,
+      text: r.text,
+      page: r.page,
+      note: r.note,
+      shared: !!r.shared,
+      at: r.at,
+      source: r.source,
+    })),
+    borrows: group(rowsOf<LoanDraft>(11), (r) => ({ borrower: r.borrower, loanedOn: r.loanedOn, dueOn: r.dueOn, returnedOn: r.returnedOn, contact: r.contact, note: r.note })),
+    customFields: customFieldsOf(results[12]),
+  };
+}
+
+// ---------- bulk import ----------
+
+/**
+ * An import's writes, between the statements that set and clear the marker the activity triggers look for
+ * (migration 0021): an imported read is dated by its completed_on, or left out of the feed, rather than reaching
+ * connections as today's news. One batch, so the marker can't outlast the import or miss a row of it.
+ */
+function asImport(d1: D1Database, writes: D1PreparedStatement[]): D1PreparedStatement[] {
+  return [
+    d1.prepare('INSERT INTO import_in_progress (id) VALUES (1) ON CONFLICT DO NOTHING'),
+    ...writes,
+    d1.prepare('DELETE FROM import_in_progress'),
+  ];
+}
+
+/**
+ * A row as the importers hand it over. `reads` are its reads when the file says (a Nalanda export's `reads`
+ * column, a Goodreads row); otherwise they come from its status and dates, as a libib row's do. `reviews` likewise
+ * (a Nalanda export's `reviews` column); otherwise its rating and review are one review. Whatever doesn't name its
+ * person is the importer's — the row's added_by (§16 #43). `loans` are a Nalanda export's, every one restored onto
+ * the item the row makes (§16 #57).
+ */
+export type ImportRow = {
+  item: NewItem;
+  tags: string[];
+  reads?: PersonRead[];
+  reviews?: PersonReview[];
+  loans?: LoanDraft[];
+  // borrowed from someone not on Nalanda (§16 #82): a Nalanda export's `borrowed` cell, or the trash's
+  borrows?: LoanDraft[];
+  // a Nalanda export's `plays` (§16 #54); any other file brings none
+  plays?: PersonPlay[];
+  goodreads?: GoodreadsReading;
+  series?: SeriesDraft | null; // its series, and the series' total when the file gives one (§16 #52)
+  // a trash restore's (§16 #74): the series' own total stays over the snapshot's, which may be older than a correction
+  keepSeriesTotal?: boolean;
+  // a Nalanda export's want lists and purchase links (§16 #53), each want already resolved to a member here
+  wants?: PersonWant[];
+  links?: LinkDraft[];
+  // the pages recorded, each with the read it belonged to — only a restore from the trash brings these (§16 #74)
+  progress?: ProgressDraft[];
+  // "also held as" (§16 #75): a Nalanda export's, or the trash's
+  editions?: EditionDraft[];
+  // quotes and highlights (§16 #77), each already resolved to a member here, nobody (null) or the importer
+  quotes?: PersonQuote[];
+};
+
+/** Inserts an item's editions — its id, or 'newest' for one inserted earlier in the batch — at most MAX_EDITIONS_PER_ITEM. */
+export function editionInsertStatements(d1: D1Database, item: number | 'newest', editions: EditionDraft[]): D1PreparedStatement[] {
+  if (!editions.length) return [];
+  const itemRef = item === 'newest' ? '(SELECT max(id) FROM items)' : '?2';
+  const json = JSON.stringify(editions.slice(0, MAX_EDITIONS_PER_ITEM));
+  const stmt = d1.prepare(
+    `INSERT INTO editions (item_id, format, isbn, publisher, year)
+     SELECT ${itemRef}, json_extract(value, '$.format'), json_extract(value, '$.isbn'), json_extract(value, '$.publisher'), json_extract(value, '$.year')
+     FROM json_each(?1) ORDER BY key`,
+  );
+  return [item === 'newest' ? stmt.bind(json) : stmt.bind(json, item)];
+}
+
+/** An item's "also held as" lines, in the order they were entered. */
+export async function editionsOf(d1: D1Database, itemId: number): Promise<EditionDraft[]> {
+  return (
+    await d1.prepare('SELECT format, isbn, publisher, year FROM editions WHERE item_id = ?1 ORDER BY id').bind(itemId).all<EditionDraft>()
+  ).results;
+}
+
+/** A page recorded, as the trash keeps it: its read named by what it was, since ids are new on restore. */
+export type ProgressDraft = { page: number; at: string; addedBy: number | null; read: PersonRead | null };
+
+/**
+ * Pages recorded, for an item inserted earlier in the batch, each pointed at its read — found again by its reader,
+ * status and dates among the reads inserted just before (readInsertStatements), or at no read when it had none.
+ */
+function progressInsertStatements(d1: D1Database, progress: ProgressDraft[]): D1PreparedStatement[] {
+  if (!progress.length) return [];
+  const json = JSON.stringify(progress.slice(0, MAX_PROGRESS_ROWS));
+  return [
+    d1
+      .prepare(
+        `INSERT INTO reading_progress (item_id, page, at, added_by, read_id)
+         SELECT (SELECT max(id) FROM items), json_extract(value, '$.page'), json_extract(value, '$.at'), json_extract(value, '$.addedBy'),
+           (SELECT r.id FROM reads r WHERE r.item_id = (SELECT max(id) FROM items)
+              AND json_type(value, '$.read') = 'object'
+              AND r.reader_id IS json_extract(value, '$.read.readerId') AND r.status = json_extract(value, '$.read.status')
+              AND r.began_on IS json_extract(value, '$.read.beganOn') AND r.ended_on IS json_extract(value, '$.read.endedOn')
+            ORDER BY r.id LIMIT 1)
+         FROM json_each(?1) ORDER BY key`,
+      )
+      .bind(json),
+  ];
+}
+
+const MAX_PROGRESS_ROWS = 5_000;
+
+/**
+ * Batched insert used by /api/import. One network round trip per batch of rows: each item goes in with the
+ * reading state its reads decide and the rating and review its reviews decide, so the insert trigger dates it
+ * right, then its tags, its reads and reviews, then the refreshes that fill in what only they know, then its loans
+ * and its plays, which nothing on the item depends on (§16 #54). Loans go only onto the item their row makes, never
+ * onto one already here. One batch, the tags inside it (§16 #39): linked after it, as they once were, a failure
+ * there left the items committed without them — and a restore's trash row gone. The ids the rows were given, in
+ * their order, from the batch's own results.
+ */
+export async function importItems(d1: D1Database, rows: ImportRow[], extra: D1PreparedStatement[] = []): Promise<number[]> {
+  if (!rows.length) return [];
+  const writes: D1PreparedStatement[] = [];
+  const itemAt: number[] = []; // each row's item insert, as an index into the batch's results
+  for (const r of rows) {
+    const person = r.item.addedBy ?? null;
+    const reads = oneOpenReadEach(r.reads ?? readsFromColumns(r.item.status ?? 'not_started', r.item.beganOn, r.item.completedOn), person).reads;
+    const reviews = stampReviews(r.reviews ?? reviewsFromColumns(r.item));
+    // A row dated by its file (§16 #90) keeps the time of its insert in created_at, so its stamp to connections is
+    // still the second it was made here: ids are reused, and two books added over there on one day are the common case.
+    // A row that brings its own time — a trash restore, giving the book back the stamp it had — keeps that.
+    const values = withSeries(withReviewState(withReadState(r.item, reads), reviews), r.series);
+    const q = db(d1)
+      .insert(s.items)
+      .values(r.item.addedAt && r.item.createdAt == null ? { ...values, createdAt: sql`(datetime('now'))` } : values)
+      .returning({ id: s.items.id })
+      .toSQL();
+    writes.push(...seriesUpsert(d1, r.series, r.keepSeriesTotal ? 'series' : 'draft'));
+    itemAt.push(writes.length + 1); // +1: the marker leads the batch
+    writes.push(
+      d1.prepare(q.sql).bind(...q.params),
+      ...tagLinkStatements(d1, 'newest', r.tags),
+      ...readInsertStatements(d1, 'newest', reads, person),
+      refreshReadState(d1, 'newest'),
+      ...reviewInsertStatements(d1, 'newest', reviews, person),
+      refreshReviewState(d1, 'newest'),
+      ...loanInsertStatements(d1, r.loans ?? []),
+      ...borrowInsertStatements(d1, r.borrows ?? []),
+      ...playInsertStatements(d1, r.plays ?? [], person),
+      ...wantInsertStatements(d1, 'newest', r.wants ?? []),
+      ...linkInsertStatements(d1, 'newest', r.links ?? []),
+      ...progressInsertStatements(d1, r.progress ?? []),
+      ...editionInsertStatements(d1, 'newest', r.editions ?? []),
+      ...quoteInsertStatements(d1, 'newest', r.quotes ?? [], person),
+    );
+  }
+  const results = await d1.batch(asImport(d1, [...writes, ...extra]));
+  return rows.map((_, i) => (results[itemAt[i]!]?.results[0] as { id: number }).id);
+}
+
+// ---------- Goodreads match-and-merge import ----------
+
+/**
+ * A title's stem for matching: lower-cased, a parenthesised series suffix and a subtitle after ":" dropped — series
+ * suffixes and subtitles differ between sources — and every run of anything but letters and digits, in any script,
+ * one space. Empty when nothing is left, and an empty stem matches nothing (TitleIndex): the ASCII-only rule before
+ * reduced every Tamil, Cyrillic or CJK title to "", so two books by one author met on the surname alone (§16 #14).
+ */
+const normTitle = (t: string) =>
+  t
+    .toLowerCase()
+    .replace(/\(.*?\)/g, ' ')
+    .split(':')[0]!
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+
+/**
+ * The first author's name as lower-cased tokens, full stops as spaces ("N.K. Jemisin" ≈ "N. K. Jemisin"), a name
+ * written "Le Guin, Ursula K." turned round first (splitCreators) so it meets "Ursula K. Le Guin".
+ */
+const authorTokens = (creators: string | null): string[] =>
+  (splitCreators(creators)[0] ?? '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean);
+
+/** First author's surname: the last token of the name. */
+const surname = (creators: string | null) => authorTokens(creators).at(-1) ?? '';
+
+/**
+ * The whole first-author name, its tokens sorted, initials left out: the same person however the name is ordered,
+ * spaced or initialled — "Ursula Le Guin", "Ursula K. Le Guin" and "Le Guin, Ursula K." agree, "Brian Herbert" and
+ * "Frank Herbert" don't. A name that is only initials keeps them all, so it still has something to agree on.
+ */
+const authorKey = (creators: string | null) => {
+  const tokens = authorTokens(creators);
+  const named = tokens.filter((t) => t.length > 1);
+  return [...(named.length ? named : tokens)].sort().join(' ');
+};
+
+/** The stem and surname a row and a book meet on. Exported for tests; matching itself goes through TitleIndex. */
+export const titleKey = (title: string, creators: string | null) => `${normTitle(title)}|${surname(creators)}`;
+
+/**
+ * Books by title and author, for everything that matches a row to a book already here without an ISBN: the
+ * Goodreads, StoryGraph and LibraryThing imports (§16 #14, #87), the Kindle import (§16 #77) and Discover. A row meets
+ * a book when the stems and the first author's surname agree — "The Dispossessed: An Ambiguous Utopia" meets "The
+ * Dispossessed", a series suffix is ignored — and, when both name an author, the whole name agrees too (authorKey:
+ * initials aside, written either way round): Brian Herbert's "Dune: House Atreides" never meets Frank Herbert's
+ * "Dune". A title whose
+ * stem is empty meets nothing. Among several books on one key the one added last is found, as before.
+ */
+export class TitleIndex<T = number> {
+  private readonly byKey = new Map<string, Array<{ author: string; value: T }>>();
+
+  add(title: string, creators: string | null, value: T): void {
+    if (!normTitle(title)) return;
+    const key = titleKey(title, creators);
+    const list = this.byKey.get(key) ?? [];
+    list.unshift({ author: authorKey(creators), value });
+    this.byKey.set(key, list);
+  }
+
+  find(title: string, creators: string | null): T | undefined {
+    if (!normTitle(title)) return undefined;
+    const author = authorKey(creators);
+    return this.byKey.get(titleKey(title, creators))?.find((c) => c.author === author)?.value;
+  }
+}
+
+/** `dated`: the matched books whose date added the file would change — and did, when the caller asked for dates. */
+export type MergeImportResult = { inserted: number; merged: number; reads: number; dated: number };
+
+/** What a row says about reading, for one that came without a Goodreads reading (a test, or an older caller). */
+const readingOf = (item: NewItem): GoodreadsReading => ({
+  shelf: item.status ?? 'not_started',
+  dateRead: item.completedOn ?? null,
+  dateStarted: item.beganOn ?? null,
+  readCount: null,
+});
+
+/**
+ * What a row says about reading, as the readings a merge reconciles one after another: every finished read the row
+ * dates beyond the one its summary names — StoryGraph's earlier "Dates Read" ranges (§16 #87) — oldest first, then
+ * the summary itself. So a merge keeps every dated read an insert would, and a re-import still adds nothing: each
+ * finish is checked for before it is added (reconcileGoodreads). A Goodreads or LibraryThing row dates at most the one
+ * read its summary names, so it reconciles once, as before.
+ */
+const readingsOf = (r: ImportRow): GoodreadsReading[] => {
+  const main = r.goodreads ?? readingOf(r.item);
+  const earlier = (r.reads ?? [])
+    .filter((x) => x.status === 'completed' && x.endedOn !== null && x.endedOn !== main.dateRead)
+    .map((x): GoodreadsReading => ({ shelf: 'completed', dateRead: x.endedOn, dateStarted: x.beganOn, readCount: null }));
+  return [...earlier, main];
+};
+
+/**
+ * Rows matching an existing item (by ISBN-13, then ISBN-10, then normalized
+ * title + first-author surname) merge their reading data onto it — Goodreads wins
+ * for rating, review and notes (ARCH.md §16 #14) but never blanks a field it has no
+ * value for, and never touches copies or bibliographic metadata. Its reading state
+ * arrives as reads, which it adds and never removes (reconcileGoodreads, §16 #41):
+ * a to-read shelf over there doesn't undo a read recorded here. Unmatched rows insert
+ * as new items (typically copies = 0 reading-log entries). Re-runs are safe: rows
+ * inserted last time match by ISBN or title on the next run and merge instead of
+ * duplicating, and every reads rule checks for its own result first. `reads` counts
+ * the reads the run adds or dates.
+ *
+ * A Goodreads file is one person's (§16 #43): the importer's, every row's added_by. Its reads are reconciled with
+ * theirs alone, and its rating and review are theirs — someone else's reads and reviews of the same book are
+ * never touched. Private notes stay the item's own, as before.
+ *
+ * A row's `addedAt` is when the book joined the collection over there (§16 #90): a new book is dated by it, and a
+ * matched one only with `dates` — the import page's box — since it moves the book on every newest-first shelf. That
+ * write keeps the row's own time in `created_at` (the stamp connections hold is taken from it) and never moves
+ * `updated_at`: nothing a connection sees has changed. `dated` counts the matches whose date differs from the file's,
+ * whether or not they were written, so a dry run can say what the box would do.
+ */
+export async function mergeImportItems(d1: D1Database, rows: ImportRow[], dryRun = false, who?: Writer, dates = false): Promise<MergeImportResult> {
+  if (!rows.length) return { inserted: 0, merged: 0, reads: 0, dated: 0 };
+  const dbi = db(d1);
+  const person = rows[0]!.item.addedBy ?? null;
+
+  // Household scale: load every item's match keys once per batch — simpler and cheaper
+  // than chunked IN() lookups under D1's bound-parameter limit.
+  const existing = await dbi
+    .select({
+      id: s.items.id,
+      isbn13: s.items.isbn13,
+      isbn10Upc: s.items.isbn10Upc,
+      title: s.items.title,
+      creators: s.items.creators,
+      addedAt: s.items.addedAt,
+    })
+    .from(s.items);
+  const byIsbn13 = new Map<string, number>();
+  const byIsbn10 = new Map<string, number>();
+  const byTitle = new TitleIndex();
+  const addedHere = new Map<number, string>();
+  for (const e of existing) {
+    if (e.isbn13) byIsbn13.set(e.isbn13, e.id);
+    if (e.isbn10Upc) byIsbn10.set(e.isbn10Upc.toUpperCase(), e.id);
+    byTitle.add(e.title, e.creators, e.id);
+    addedHere.set(e.id, e.addedAt);
+  }
+
+  const inserts: ImportRow[] = [];
+  const merges: Array<{ id: number; set: Partial<NewItem>; tags: string[]; readings: GoodreadsReading[] }> = [];
+  const redate = new Map<number, string>(); // matched books the file dates differently; a later row for the same book wins
+  for (const r of rows) {
+    const id =
+      (r.item.isbn13 ? byIsbn13.get(r.item.isbn13) : undefined) ??
+      (r.item.isbn10Upc ? byIsbn10.get(r.item.isbn10Upc.toUpperCase()) : undefined) ??
+      byTitle.find(r.item.title, r.item.creators ?? null);
+    if (!id) {
+      inserts.push(r);
+      continue;
+    }
+    if (r.item.addedAt && addedHere.get(id) !== r.item.addedAt) redate.set(id, r.item.addedAt);
+    else if (r.item.addedAt) redate.delete(id);
+    const set: Partial<NewItem> = {};
+    if (r.item.rating != null) set.rating = r.item.rating;
+    if (r.item.review) set.review = r.item.review;
+    if (r.item.notes) set.notes = r.item.notes;
+    merges.push({ id, set, tags: r.tags, readings: readingsOf(r) });
+  }
+
+  // the importer's reads already here for the books that matched: one query, the ids as one JSON parameter
+  const readsHere = new Map<number, ReadRow[]>();
+  if (merges.length) {
+    const found = await d1
+      .prepare(
+        `SELECT item_id AS itemId, id, status, began_on AS beganOn, ended_on AS endedOn FROM reads
+         WHERE item_id IN (SELECT value FROM json_each(?1)) AND reader_id IS ?2 ORDER BY id`,
+      )
+      .bind(JSON.stringify([...new Set(merges.map((m) => m.id))]), person)
+      .all<ReadRow & { itemId: number }>();
+    for (const { itemId, ...read } of found.results) readsHere.set(itemId, [...(readsHere.get(itemId) ?? []), read]);
+  }
+  // Reconciled row by row against a working copy, so a second row for the same book (two editions matching one
+  // item) sees what the first added — and may date a read the first made, which is still only a planned insert.
+  // Statements are built once every row is in: new reads as inserts, changed ones as updates.
+  type Working = ReadRow & { fresh: boolean; changed: boolean };
+  const work = new Map<number, Working[]>();
+  let standIn = 0; // ids for reads this run will insert; negative, so they never meet a real one
+  for (const m of merges) {
+    const list = work.get(m.id) ?? (readsHere.get(m.id) ?? []).map((r) => ({ ...r, fresh: false, changed: false }));
+    for (const reading of m.readings) {
+      for (const op of reconcileGoodreads(list, reading)) {
+        if (op.op === 'insert') list.push({ ...op.read, id: --standIn, fresh: true, changed: true });
+        else Object.assign(list.find((r) => r.id === op.id)!, op.read, { changed: true });
+      }
+    }
+    work.set(m.id, list);
+  }
+  const writes: D1PreparedStatement[] = [];
+  let readChanges = 0;
+  for (const [itemId, list] of work) {
+    const fresh = list.filter((r) => r.fresh).map(({ status, beganOn, endedOn }) => ({ status, beganOn, endedOn }));
+    writes.push(...readInsertStatements(d1, itemId, fresh, person));
+    for (const r of list.filter((x) => !x.fresh && x.changed)) {
+      writes.push(
+        d1.prepare('UPDATE reads SET status = ?2, began_on = ?3, ended_on = ?4 WHERE id = ?1').bind(r.id, r.status, r.beganOn, r.endedOn),
+      );
+    }
+    readChanges += list.filter((r) => r.changed).length;
+  }
+  for (const r of inserts) readChanges += (r.reads ?? readsFromColumns(r.item.status ?? 'not_started', r.item.beganOn, r.item.completedOn)).length;
+
+  if (!dryRun) {
+    if (merges.length) {
+      const ids = [...new Set(merges.map((m) => m.id))];
+      // A re-import that changes nothing leaves updated_at alone — connections see it. Only books whose reads
+      // changed are touched by the refresh, a note is written only when it differs, and the importer's rating and
+      // review only when they differ — the item then moves only if the household's summary of them did.
+      const touched = ids.filter((id) => work.get(id)?.some((r) => r.changed));
+      const untouched = ids.filter((id) => !touched.includes(id));
+      // the household's notes are kept, and the file's added (§16 #87): empty takes them; ones already holding the text
+      // stay as they are — a re-import changes nothing, and an unchanged row isn't re-dated — else a blank line and the text
+      const notes = merges
+        .filter((m) => m.set.notes)
+        .map((m) =>
+          d1
+            .prepare(
+              `UPDATE items SET notes = CASE WHEN notes IS NULL OR notes = '' THEN ?2 ELSE notes || char(10) || char(10) || ?2 END,
+                 updated_at = datetime('now')
+               WHERE id = ?1 AND (notes IS NULL OR instr(notes, ?2) = 0)`,
+            )
+            .bind(m.id, m.set.notes),
+        );
+      const reviews = merges
+        .filter((m) => m.set.rating != null || m.set.review)
+        .flatMap((m) => reviewWriteStatements(d1, m.id, person, { rating: m.set.rating ?? null, review: m.set.review ?? null }, 'merge'));
+      const refreshes = [
+        ...(touched.length ? [refreshReadState(d1, touched, { touch: true })] : []),
+        ...(untouched.length ? [refreshReadState(d1, untouched)] : []),
+      ];
+      // the file's dates, when asked (§16 #90): one statement over the pairs as JSON. The SET sees the row as it was,
+      // so created_at takes the added_at being replaced — only the first time; a book re-dated again keeps it.
+      const redates = dates && redate.size
+        ? [
+            d1
+              .prepare(
+                `UPDATE items SET created_at = coalesce(created_at, added_at), added_at = j.at
+                 FROM (SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.at') AS at FROM json_each(?1)) AS j
+                 WHERE items.id = j.id AND items.added_at <> j.at`,
+              )
+              .bind(JSON.stringify([...redate].map(([id, at]) => ({ id, at })))),
+          ]
+        : [];
+      // the file's tags onto the books it matched, additive, in the same batch (§16 #39)
+      const tags = merges.flatMap((m) => tagLinkStatements(d1, m.id, m.tags));
+      // reads and their refresh first, so a rating merged in the same batch is dated by the finish it arrived with
+      await d1.batch(asImport(d1, asWriter(d1, who, [...writes, ...refreshes, ...reviews, ...notes, ...redates, refreshReviewState(d1, ids), ...tags])));
+    }
+    await importItems(d1, inserts);
+  }
+  return { inserted: inserts.length, merged: merges.length, reads: readChanges, dated: redate.size };
+}

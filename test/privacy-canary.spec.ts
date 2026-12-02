@@ -1,0 +1,242 @@
+// The privacy invariants as one test (docs/privacy.md): a household whose every private field holds a sentinel no
+// real page would print, then every byte served outside the app — share pages, their item pages and feeds, a gift
+// list, the connection endpoints — searched for each one. A new private column, or a new public surface, joins here.
+import { env } from 'cloudflare:test';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createConnectionView } from '../src/db/federation';
+import {
+  addPastRead,
+  addProgress,
+  addPurchaseLink,
+  addQuote,
+  borrowIfNotOwned,
+  createCustomField,
+  createItem,
+  createLibrary,
+  createLoan,
+  createShare,
+  listCustomFields,
+  logPlay,
+  saveView,
+  setDisplayName,
+  setGoal,
+  setWant,
+  startRead,
+  updateSiteSettings,
+} from '../src/db/queries';
+import type { Bindings } from '../src/env';
+import { clearSharedViewsCache } from '../src/federation/routes';
+import { newShareToken } from '../src/lib/share';
+import { clearSharePageCache } from '../src/routes/share';
+import { connectPeer, instanceA, makeKeys, makePeer, setUpA } from './federation-helpers';
+import { actor, as, html, member } from './member-helpers';
+
+/** What must never leave the app, on any surface, with every switch on. */
+const NEVER = {
+  notes: 'CANARY-NOTES',
+  location: 'CANARY-LOCATION',
+  price: /7[,.\s]?654[,.\s]?321|76[,.\s]?543/, // 76,543.21 in any grouping, or its minor units
+  copies: '987654',
+  borrower: 'CANARY-BORROWER',
+  borrowerContact: 'CANARY-CONTACT',
+  loanNote: 'CANARY-LOANNOTE',
+  loanDue: '2031-07-19',
+  lender: 'CANARY-LENDER',
+  lenderNote: 'CANARY-LENDNOTE',
+  usernameAdmin: 'canaryadminlogin',
+  usernameMember: 'canarymemberlogin',
+  otherReadBegan: '2011-02-03', // a read that isn't the household's summary: its dates are nobody's business
+  otherReadEnded: '2011-03-04',
+  playedOn: '2017-05-06',
+  privateQuote: 'CANARY-QUOTE-PRIVATE',
+  quoteNote: 'CANARY-QUOTENOTE',
+  privateField: 'CanaryPrivateField',
+  privateFieldValue: 'CANARY-CUSTOM-PRIVATE',
+  savedView: 'CANARY-SAVEDVIEW',
+  conditionKey: /media_?condition|sleeve_?condition/i,
+  moneyKey: /purchase_?(price|currency)/i,
+} as const;
+
+/** Never on a share page or its feeds — though a connection may hold them. */
+const NEVER_ON_SHARES = {
+  summaryReadBegan: '2019-03-17',
+  summaryReadEnded: '2019-04-23',
+  goalTarget: '4747',
+} as const;
+
+/** Never to a connection or on a shelf's share page — a gift list alone publishes a purchase link. */
+const LINK = 'CANARY-SHOPLINK';
+/** Never to a connection: a custom field reaches a share's item page only, and only by its own switch. */
+const SHARED_FIELD = { name: 'CanarySharedField', value: 'CANARY-CUSTOM-SHARED' };
+
+const misses = (body: string, never: Record<string, string | RegExp>) =>
+  Object.entries(never)
+    .filter(([, v]) => (typeof v === 'string' ? body.includes(v) : v.test(body)))
+    .map(([k]) => k);
+
+async function household() {
+  const asha = await member(NEVER.usernameAdmin, 'admin');
+  const ravi = await member(NEVER.usernameMember);
+  await setDisplayName(env.DB, asha.id, 'Asha of the Hill');
+  const shelf = await createLibrary(env.DB, 'Fiction');
+  expect(await createCustomField(env.DB, { name: NEVER.privateField, kind: 'text', onShares: false })).toBe('created');
+  expect(await createCustomField(env.DB, { name: SHARED_FIELD.name, kind: 'text', onShares: true })).toBe('created');
+  const fields = await listCustomFields(env.DB);
+  const custom = JSON.stringify({
+    [fields.find((f) => f.name === NEVER.privateField)!.id]: NEVER.privateFieldValue,
+    [fields.find((f) => f.name === SHARED_FIELD.name)!.id]: SHARED_FIELD.value,
+  });
+  const secret = { notes: NEVER.notes, location: NEVER.location, purchasePrice: 7654321, purchaseCurrency: 'INR', custom, addedBy: asha.id };
+
+  // a book: read by both, reviewed, quoted, lent out, being read again now
+  const book = await createItem(env.DB, {
+    ...secret, libraryId: shelf.id, mediaType: 'book', title: 'Canary Book', creators: 'A. Writer', length: 300, copies: 987654,
+    status: 'completed', beganOn: NEVER_ON_SHARES.summaryReadBegan, completedOn: NEVER_ON_SHARES.summaryReadEnded, rating: 8, review: 'A public review.',
+  });
+  await addPastRead(env.DB, book.id, { status: 'completed', beganOn: NEVER.otherReadBegan, endedOn: NEVER.otherReadEnded }, ravi.id);
+  await startRead(env.DB, book.id, new Date().toISOString().slice(0, 10), ravi.id);
+  await addProgress(env.DB, book.id, 40, ravi.id);
+  await addQuote(env.DB, book.id, asha.id, { text: NEVER.privateQuote, page: '12', note: NEVER.quoteNote, shared: false });
+  await addQuote(env.DB, book.id, asha.id, { text: 'A quote the household shares.', page: '13', note: NEVER.quoteNote, shared: true });
+  await createLoan(env.DB, { itemId: book.id, borrower: NEVER.borrower, contact: NEVER.borrowerContact, dueOn: NEVER.loanDue, note: NEVER.loanNote });
+
+  // a record: graded, played
+  const record = await createItem(env.DB, {
+    ...secret, libraryId: shelf.id, mediaType: 'vinyl', title: 'Canary Record', creators: 'A. Band', mediaCondition: 'G+', sleeveCondition: 'No Cover',
+  });
+  await logPlay(env.DB, record.id, NEVER.playedOn, ravi.id);
+  await logPlay(env.DB, record.id, NEVER.playedOn, asha.id);
+
+  // a game: played
+  const game = await createItem(env.DB, { ...secret, libraryId: shelf.id, mediaType: 'boardgame', title: 'Canary Game' });
+  await logPlay(env.DB, game.id, NEVER.playedOn, asha.id);
+
+  // a book not owned: wanted by the admin, with a shop link, and borrowed from someone
+  const wanted = await createItem(env.DB, { ...secret, libraryId: shelf.id, mediaType: 'book', title: 'Canary Wanted', copies: 0 });
+  await setWant(env.DB, wanted.id, asha.id, true);
+  await addPurchaseLink(env.DB, wanted.id, { label: 'A shop', url: `https://shop.example/${LINK}` });
+  const borrowed = await createItem(env.DB, { ...secret, libraryId: shelf.id, mediaType: 'book', title: 'Canary Borrowed', copies: 0 });
+  expect(
+    await borrowIfNotOwned(env.DB, { itemId: borrowed.id, lender: NEVER.lender, borrowedOn: '2026-01-02', contact: NEVER.borrowerContact, dueOn: NEVER.loanDue, note: NEVER.lenderNote }),
+  ).toBe(true);
+
+  await saveView(env.DB, { libraryId: shelf.id, name: NEVER.savedView, params: `q=${NEVER.location}`, createdBy: asha.id });
+  await setGoal(env.DB, asha.id, new Date().getUTCFullYear(), Number(NEVER_ON_SHARES.goalTarget), actor(asha));
+  // every switch on: the most a household can publish
+  await updateSiteSettings(env.DB, { progressOnShares: true, progressToConnections: true, namesOnShares: true, namesToConnections: true, goalsToConnections: true });
+
+  const shelfShare = await createShare(env.DB, { token: newShareToken(), name: 'Our fiction', libraryId: shelf.id });
+  const giftShare = await createShare(env.DB, { token: newShareToken(), name: 'Wants', libraryId: null, wantUserId: asha.id });
+  return { asha, ravi, shelf, items: { book, record, game, wanted, borrowed }, shelfShare, giftShare };
+}
+
+/** Every page under a share: the page itself, then whatever it links to under the same token, until nothing is new. */
+async function crawl(token: string): Promise<Map<string, string>> {
+  const pages = new Map<string, string>();
+  const queue = [`/share/${token}`];
+  while (queue.length && pages.size < 80) {
+    const path = queue.shift()!;
+    if (pages.has(path)) continue;
+    const res = await as(null, path);
+    const body = await res.text();
+    pages.set(path, `${[...res.headers].map(([k, v]) => `${k}: ${v}`).join('\n')}\n\n${body}`);
+    for (const m of body.matchAll(/(?:href|src)="([^"]+)"/g)) {
+      const href = m[1]!.replaceAll('&amp;', '&').replace(/^https?:\/\/[^/]+/, '');
+      if (href.startsWith(`/share/${token}`) && !pages.has(href)) queue.push(href);
+    }
+  }
+  return pages;
+}
+
+beforeEach(() => {
+  clearSharePageCache();
+  clearSharedViewsCache();
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe('the canaries', () => {
+  it('are really in the household: its own pages show them (so a clean page outside means something)', async () => {
+    const h = await household();
+    const own = (await Promise.all(Object.values(h.items).map((i) => html(h.asha, `/items/${i.id}`)))).join('\n') + (await html(h.asha, '/loans'));
+    for (const seen of [NEVER.notes, NEVER.location, NEVER.borrower, NEVER.lender, NEVER.privateQuote, NEVER.privateFieldValue, SHARED_FIELD.value, LINK]) {
+      expect(own, seen).toContain(seen);
+    }
+    expect(own).toMatch(NEVER.price);
+  });
+
+  it('never reach a shelf’s share page, its item pages or its feeds', async () => {
+    const h = await household();
+    const pages = await crawl(h.shelfShare.token);
+    const paths = [...pages.keys()];
+    // it went everywhere: the listing, each item's page, both feeds
+    for (const i of Object.values(h.items)) expect(paths).toContain(`/share/${h.shelfShare.token}/items/${i.id}`);
+    expect(paths.filter((p) => /feed\.(atom|rss)$/.test(p))).toHaveLength(2);
+    const all = [...pages.values()].join('\n');
+    for (const title of ['Canary Book', 'Canary Record', 'Canary Game', 'Canary Wanted', 'Canary Borrowed', 'A public review.']) expect(all).toContain(title);
+    // what a share page may show did show, so the whitelist was exercised rather than empty
+    expect(all).toContain(SHARED_FIELD.value);
+    expect(all).toContain('A quote the household shares.');
+
+    for (const [path, body] of pages) {
+      expect(misses(body, { ...NEVER, ...NEVER_ON_SHARES, link: LINK }), path).toEqual([]);
+      expect(body, path).not.toMatch(/href="\/(items|libraries|loans|account|search|login)\b/); // no way into the app
+    }
+  });
+
+  it('never reach a gift list — which shows the shop link and nothing else of the item’s', async () => {
+    const h = await household();
+    const pages = await crawl(h.giftShare.token);
+    const all = [...pages.values()].join('\n');
+    expect(all).toContain('Canary Wanted');
+    expect(all).toContain(LINK); // the one place a purchase link is public
+    expect(all).not.toContain('Canary Book'); // owned: not a want
+    for (const [path, body] of pages) {
+      expect(misses(body, { ...NEVER, ...NEVER_ON_SHARES, sharedField: SHARED_FIELD.value, sharedFieldName: SHARED_FIELD.name }), path).toEqual([]);
+    }
+  });
+
+  it('never reach a connection: its views, shelf, items, feed or outbox', async () => {
+    const h = await household();
+    const keys = await makeKeys();
+    const a = instanceA({ ...env, FEDERATION_PRIVATE_KEY: keys.secret } as Bindings);
+    await setUpA();
+    const peer = await makePeer('Riverbank library');
+    await connectPeer(peer);
+    const view = await createConnectionView(env.DB, { name: 'All', libraryId: null, mediaType: null, status: null, owned: null });
+    // something happening after the view exists, so the feed has more than its opening entries
+    await addProgress(env.DB, h.items.book.id, 55, h.ravi.id);
+
+    const served = new Map<string, string>();
+    const paths = [
+      '/federation/views',
+      `/federation/shelf?view=${view.id}`,
+      `/federation/shelf?view=${view.id}&page=1`,
+      `/federation/feed?view=${view.id}&since=0`,
+      '/federation/outbox?since=0',
+      ...Object.values(h.items).map((i) => `/federation/item?view=${view.id}&id=${i.id}`),
+    ];
+    for (const path of paths) {
+      const res = await a.signedGet(path, peer);
+      expect(res.status, path).toBe(200);
+      served.set(path, await res.text());
+    }
+    const all = [...served.values()].join('\n');
+    for (const title of ['Canary Book', 'Canary Record', 'Canary Game', 'Canary Wanted', 'A public review.']) expect(all).toContain(title);
+    expect(all).toContain('Asha of the Hill'); // names are on: the display name went, so the username had its chance
+
+    for (const [path, body] of served) {
+      expect(misses(body, { ...NEVER, link: LINK, sharedField: SHARED_FIELD.value, sharedFieldName: SHARED_FIELD.name }), path).toEqual([]);
+      expect(body, path).not.toMatch(/"(notes|location|copies|custom|addedBy|borrower|dueOn|username)"\s*:/);
+    }
+  });
+
+  it('never reach anyone signed out, anywhere else', async () => {
+    const h = await household();
+    for (const path of ['/', '/login', `/items/${h.items.book.id}`, `/libraries/${h.shelf.id}`, '/export.csv', '/loans', '/feed', '/now', '/api/items']) {
+      const res = await as(null, path);
+      const body = await res.text();
+      expect(body, path).not.toContain('Canary');
+      expect(misses(`${res.headers.get('location') ?? ''}\n${body}`, { ...NEVER, ...NEVER_ON_SHARES, link: LINK }), path).toEqual([]);
+    }
+  });
+});

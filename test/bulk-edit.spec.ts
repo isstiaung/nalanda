@@ -44,6 +44,9 @@ async function post(who: Member, fields: Fields, opts: { db?: D1Database; origin
   return res;
 }
 
+/** A day inside the window a connection view's opening entries reach back (VOLUME_WINDOW_DAYS) — never a fixed date, which ages out of it. */
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+
 const picked = (items: Array<{ id: number }>): Fields => items.map((i) => ['id', String(i.id)]);
 const bulk = (who: Member, action: string, items: Array<{ id: number }>, extra: Fields = [], opts = {}) =>
   post(who, [['action', action], ['back', '/libraries/1'], ...extra, ...picked(items)], opts);
@@ -264,7 +267,7 @@ describe('moving to a shelf', () => {
 
   it('records no news for connections, and a follower’s next pull brings nothing old', async () => {
     const { ravi, shelf, other } = await household();
-    const finished = { status: 'completed' as const, completedOn: '2026-09-01', rating: 8, review: 'Loved it' };
+    const finished = { status: 'completed' as const, completedOn: daysAgo(30), rating: 8, review: 'Loved it' };
     const a = await item(shelf.id, { title: 'A', addedBy: ravi.id, ...finished });
     const b = await item(shelf.id, { title: 'B', addedBy: ravi.id, ...finished });
     const into = await createConnectionView(env.DB, { name: 'Attic', libraryId: other.id, mediaType: null, status: null, owned: null });

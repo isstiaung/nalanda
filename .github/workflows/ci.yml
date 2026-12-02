@@ -15,6 +15,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Mondays, 03:17 UTC, on main: a test can fail with no commit at all — a fixed date ageing out of a window did on
+  # 2026-11-30 and nobody saw until the next pull request. Also by hand, from the Actions tab.
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -60,7 +65,10 @@ jobs:
   a11y:
     name: a11y (${{ matrix.variant }})
     if: github.repository == 'isstiaung/nalanda'
-    runs-on: ubuntu-latest
+    # pinned, not ubuntu-latest: as -latest moved to 26.04 (2026-12), `playwright install-deps` asked apt for font
+    # packages 26.04 doesn't have, and a variant landing on such a runner failed before the audit began. Move up
+    # once Playwright supports 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       # every variant reports, even when one fails

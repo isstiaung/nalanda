@@ -69,6 +69,8 @@ deployment's shape from this file.
 ## Privacy invariants
 Each is a hard rule. [docs/privacy.md](docs/privacy.md) has every one in full, by surface, with
 the code that enforces it and why — read its section before changing anything a surface shows.
+`test/privacy-canary.spec.ts` crawls every outside surface for a sentinel in every private field: a new private
+column adds its sentinel there, a new outside surface its crawl.
 - **Share pages** (`/share/:token`, `noindex`) render only the `toPublicItem()` whitelist
   (`src/lib/share.ts`); never add a field there without checking ARCH.md §9.
 - Never on share pages: private `notes`, `location` (never published, never a key of
@@ -184,7 +186,9 @@ npm run reset-admin -- <admin> --url=https://…  # a locked-out admin's one-tim
 File by file: [docs/layout.md](docs/layout.md). The rules it carries:
 - `src/index.ts`: route order matters — public (share, covers, fonts, auth) first, then `requireAuth`,
   then protected routes; Origin-check CSRF on mutations.
-- `src/db/` is the ONLY code touching D1 (`schema.ts`, `queries.ts`, `federation.ts`);
+- `src/db/` is the ONLY code touching D1 (`schema.ts`, `queries.ts`, `federation.ts`). `queries.ts` re-exports
+  `src/db/queries/`, one module per domain (ARCH.md §16 #106): a new query goes in its module and, if the app calls
+  it, in `queries.ts`'s list; nothing outside `src/db/` imports a module; a constant read at load time lives in `core.ts`;
   `src/metadata/` the only code calling external APIs; `src/lib/covers.ts` and `src/lib/fonts.ts`
   (a household's display fonts, §16 #96) the only R2 code.
 - `src/routes/share.tsx` is the public share pages, `shares.tsx` admin share management — don't

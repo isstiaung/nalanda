@@ -88,7 +88,7 @@ constraints bullets.
   returned. The key is never rotated for this: the identity stamps hang from it.
 - Members change their own reads, pages and review; admins anyone's, and only admins move
   one to another member. Check it in the route (403 with a reason) *and* in the statement
-  that writes (the `Actor` guards in `src/db/queries.ts`). No permission matrix beyond this.
+  that writes (the `Actor` guards in `src/db/queries/core.ts`). No permission matrix beyond this.
 
 ## Migrations
 
