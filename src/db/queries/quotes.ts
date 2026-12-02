@@ -101,7 +101,7 @@ export type KindleImportResult = {
  *
  * A run writes a suggestion only where the book's `accept` ticks it, recomputed here against the reads as they are
  * (§16 #125): a read started on the first clipping's day (startReadStatements, first reads only), a page reached
- * (progressStatements, dated by its clipping, forwards only) — the importer's own reads alone, never anyone else's,
+ * (progressStatements, dated by its clipping, forwards only — past the read's pages and at or after its latest) — the importer's own reads alone, never anyone else's,
  * never a finish — in the book's batch with its quotes and refreshReadState, inside the import marker. The progress
  * triggers don't look at the marker (migrations 0015, 0036), so the same batch takes back the feed entries the page's
  * insert made: a page from a file is never connections' news, today's or back-dated.
@@ -128,15 +128,16 @@ export async function importKindle(
     const reads = await d1
       .prepare(
         `SELECT r.item_id AS itemId, r.status, r.began_on AS beganOn,
-                (SELECT max(p.page) FROM reading_progress p WHERE p.read_id = r.id) AS maxPage
+                (SELECT max(p.page) FROM reading_progress p WHERE p.read_id = r.id) AS maxPage,
+                (SELECT max(p.at) FROM reading_progress p WHERE p.read_id = r.id) AS maxAt
          FROM reads r WHERE r.reader_id IS ?1 AND r.item_id IN (SELECT value FROM json_each(?2))`,
       )
       .bind(into.userId, JSON.stringify(matchedIds))
-      .all<{ itemId: number; status: string; beganOn: string | null; maxPage: number | null }>();
+      .all<{ itemId: number; status: string; beganOn: string | null; maxPage: number | null; maxAt: string | null }>();
     for (const r of reads.results) {
       const m = mine.get(r.itemId) ?? { reads: 0, open: null };
       m.reads++;
-      if (r.status === ('in_progress' satisfies ReadStatus)) m.open = { beganOn: r.beganOn?.trim() || null, maxPage: r.maxPage ?? 0 };
+      if (r.status === ('in_progress' satisfies ReadStatus)) m.open = { beganOn: r.beganOn?.trim() || null, maxPage: r.maxPage ?? 0, maxAt: r.maxAt };
       mine.set(r.itemId, m);
     }
   }

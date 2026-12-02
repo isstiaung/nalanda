@@ -25,7 +25,9 @@ character behind (a 500 was traced to exactly that).
   stops such a title early; it is a help for the honest, and the server's count is the rule. (`longerThan()` costs
   nothing for an ordinary value and nothing for a megabyte: at most `max` units is at most `max` characters, and more
   than twice `max` units is more.) A textarea's line break is one character: the item form and the review form store
-  it as `\n`, where a browser posts `\r\n`, so the count a person sees is the count that is checked.
+  it as `\n`, where a browser posts `\r\n`, so the count a person sees is the count that is checked. A tag is
+  counted as it is stored, trimmed and lowercased (`tagsProblem()`): lowercasing can lengthen one (`İ` becomes `i`
+  and a combining dot), and a tag counted as typed could be stored longer than the form would take back.
 - **A form refuses, whole, with the field named.** The message says which field, how long it is and the most it
   takes — *Title too long: 20,000 characters, and the most it takes is 500. Shorten it and save again.* — as a
   `role="alert"` the field points at (`aria-invalid`, `aria-describedby`), with every field holding what was typed.
@@ -69,6 +71,12 @@ character behind (a 500 was traced to exactly that).
     not held up by it: the guards look only at the columns a write sets.
   - **Re-importing it** (an export of such an item) leaves that row out, by the rule above. The Upgrading note says
     how to find them first.
+  - **Tags count too.** An import's row with more than the 50 tags an item takes is left out and counted ("more
+    than 50 tags"), as an over-long one is; a merge onto a book already here (Goodreads, StoryGraph, LibraryThing,
+    Calibre — and a Calibre row folded into a book its batch adds) takes the file's new tags in the file's order
+    only while the book holds fewer than 50 (`tagsWithRoom()`), and the preview and the result count the books it
+    filled (`tagsFull`). The rest of the row still merges. An import never makes a book its own form refuses;
+    the form's rule is unchanged.
 - **The writing functions guard too**, behind every route's check, so a new caller can't forget:
   `createItem`, `createItemWithTags`, `updateItem`, `updateItemWithTags`, `addScannedItems`, `importItems`,
   `mergeImportItems`, `setItemTags`, `bulkAddTags`, `bulkMove`, `updateReview`, `updateSeries`, `createShare`,
@@ -90,7 +98,7 @@ character behind (a 500 was traced to exactly that).
 | Item: published, ISBN-13, ISBN-10 / UPC | 100 characters | refused; row left out | `ITEM_TEXT_LIMITS` — new |
 | Item: the details JSON box, a file's `details` cell | 600,000 characters | refused; row left out | `MAX_DETAILS_JSON` — new (above the ~280,000 the most a provider fills comes to, so a record's details always round-trip and its edit form is never refused for them) |
 | A file's reading date, as text | 100 characters | row left out | `importRowProblem()` — new |
-| Tag | 100 characters; 50 on one item's form; 20 in one bulk action | refused; row left out | `MAX_TAG`, `MAX_TAGS_PER_ITEM` (the form and bulk edit had 100; imports and a tag's share link are new) |
+| Tag | 100 characters; 50 on one item (its form, an import's row, a merge); 20 in one bulk action | refused; row left out; a merge takes what fits, counted | `MAX_TAG`, `MAX_TAGS_PER_ITEM` (the form and bulk edit had 100; imports and a tag's share link are new; the 50 was the form's alone — an import's row of 51 or a merge onto a full book made an item its own form then refused) |
 | Series name | 200 characters | refused on a form, row left out (new); cut for a provider's | `MAX_SERIES_NAME`, `src/lib/series.ts` |
 | Share link's name | 500 characters | refused | `MAX_SHARE_NAME` — new |
 | Shelf name | 100 | refused | `MAX_SHELF_NAME`, `src/routes/libraries.tsx` |

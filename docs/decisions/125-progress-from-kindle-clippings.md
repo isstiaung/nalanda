@@ -20,8 +20,13 @@ when. **The owner approved** using that for reading progress; the rules below we
 - **The read** is offered only to a member with **no** read of the book at all, on the day of their first clipping
   (`startReadStatements(…, { firstOnly: true })`). **The page** only to a member with no read (recording it opens one
   on the page's day, as recording a page always has, #34) or with an open read it moves **forwards**: past every page
-  that read has, on or after the day it began — checked in the statement too (`progressStatements(…, { at })`,
-  the one function every page goes through: `addProgress()`, a KOReader sync (#116) and this import).
+  that read has, dated at or after the latest of them, on or after the day it began — checked in the statement too
+  (`progressStatements(…, { at })`, the one function every page goes through: `addProgress()`, a KOReader sync
+  (#116) and this import).
+  The time matters as well as the page: a read's current page is its latest by time (`items.progress_page`), so a
+  clipping older than the read's last entry would land behind it in the log and never show. Both times are compared
+  as written, `YYYY-MM-DD HH:MM:SS` — the clipping's is the Kindle's clock, a page's the server's UTC, so on the
+  day of the latest entry the order is only as good as those clocks agree.
   A member whose reads are all finished or stopped is offered nothing: reading it again is their "Read again" (#41).
   **Nothing is ever marked finished**, whatever the last clipping's page.
 - **The member's own reads.** Every statement names the importer as the reader (`reader_id IS ?`), so another
@@ -37,11 +42,11 @@ when. **The owner approved** using that for reading progress; the rules below we
   and the result. A suggestion names its book by its place in the batch the page posted — the route maps the place
   among the books it kept back to that, so a book left out never moves a suggestion onto its neighbour.
 - **Budget.** One more D1 call per request than before: the importer's reads of the matched books, read once with
-  their open read's furthest page. Still one batch per book.
+  their open read's furthest page and when its latest was recorded. Still one batch per book.
 
 **What it rules out:** a Location scaled to a page; a finish from a file; a read or page for anyone but the
-importer; moving a reading backwards or before it began; a feed entry for an imported page; writing without the
-preview's tick; suggestions for books the file creates.
+importer; moving a reading backwards or before it began; a page dated before the read's latest entry; a feed entry
+for an imported page; writing without the preview's tick; suggestions for books the file creates.
 
 Touches #34, #39, #40, #41, #69 (the device's day), #77, #116 and #123. `test/kindle-progress.spec.ts` holds it, with
 [runbooks/import-from-kindle.md](../../runbooks/import-from-kindle.md).

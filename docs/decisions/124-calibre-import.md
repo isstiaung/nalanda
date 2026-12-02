@@ -61,11 +61,16 @@ to hand — see **Unverified**, which is the part to check.
   then title and first author (`TitleIndex`, #14) — but among **books** only. A match gets: the file's formats
   added to its own; the file's ISBNs when it has none at all, or, when it has a different one, the file's as an
   **"also held as" edition** (#75), so a scan of either finds it; the series when it is in none; the file's
-  tags; the importer's rating when they have no review of it (`reviewWriteStatements(…, 'add')`). Never its
+  tags, while it holds fewer than 50 (#123: the rest left out and counted, `tagsFull`); the importer's rating when they have no review of it (`reviewWriteStatements(…, 'add')`). Never its
   title, creators, description, publisher, shelf, date added or **copies** — a matched book catalogued Not
   owned stays so, and the preview counts those ("set it on the book's page"): flipping it would have to settle
   wants and borrows as the Holding toggle does (#13, #82). So a second import changes nothing, not even
   `updated_at`, and the preview says how many books are new, how many matched and what they would gain.
+  **A book the file adds is matched the same way by the rows after it**, in the same batch: each planned insert
+  is indexed by those keys as it is planned, and a later row for it is folded in by the rules above
+  (`foldCalibreRow()`) — forms joined, tags added, a missing ISBN, series or rating filled, never one replaced —
+  and counted as matched. So the same new book twice in one file (an EPUB and an MP3 kept as two Calibre entries)
+  is one book with the same counts whether the two rows fall in one batch or two.
   Calibre does not go through `mergeImportItems()`: that merge is about *reading* (reads reconciled, the file
   winning for rating, review and notes), and Calibre brings none — it brings a holding.
 - **The ASIN is kept, privately, as a custom field.** An `amazon:`, `amazon_<country>:`, `asin:` or `mobi-asin:`
@@ -96,7 +101,8 @@ to hand — see **Unverified**, which is the part to check.
   "undefined" date's year;
 - **custom columns'** prefix in the CSV (`#name` assumed) and in `calibredb list` (`*name` assumed);
 - `calibredb list --for-machine`'s field names and shapes (`authors` a string, `formats` and `tags` lists,
-  `identifiers` an object), and the `-f all` flag;
+  `identifiers` an object), and the `-f all` flag — an `authors` or `author_sort` list, if one comes, is joined with
+  Calibre's own " & " (a ", " would read two people as one "Last, First");
 - the columns known and dropped on a guess: `last_modified`, `series_sort`, `path`, `ondevice`, `marked`,
   `template`, `au_map`, `book_producer`, `has_cover`. One that is spelled otherwise becomes a custom field —
   private, but it would use one of the ten.

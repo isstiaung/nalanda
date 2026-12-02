@@ -22,7 +22,7 @@ import { linkInsertStatements, type PersonWant, wantInsertStatements } from './w
 import { cellPlay, playInsertStatements, playsRangeSql, type PlayRangeRow } from './plays';
 import { customFieldsOf, customFieldsStatement } from './custom';
 import { CUSTOM_FIELD_LIMIT, planUnknownColumns, type UnknownReport } from '../../lib/custom';
-import { assertImportRow, ITEM_TEXT_LIMITS } from '../../lib/limits';
+import { assertImportRow, ITEM_TEXT_LIMITS, MAX_TAGS_PER_ITEM } from '../../lib/limits';
 import { MAX_SERIES_NAME } from '../../lib/series';
 
 // ---------- want lists and purchase links (ARCH.md §16 #53) ----------
@@ -426,7 +426,7 @@ export class TitleIndex<T = number> {
  * `unknown`: what became of the unrecognised columns of the rows that were **added** (§16 #119), when the caller
  * passed the household's fields — a row merged onto a book already here brings its reading and nothing else, as ever.
  */
-export type MergeImportResult = { inserted: number; merged: number; reads: number; dated: number; unknown?: UnknownReport; notesFull?: number };
+export type MergeImportResult = { inserted: number; merged: number; reads: number; dated: number; unknown?: UnknownReport; notesFull?: number; tagsFull?: number };
 
 /** What a row says about reading, for one that came without a Goodreads reading (a test, or an older caller). */
 const readingOf = (item: NewItem): GoodreadsReading => ({
@@ -537,9 +537,11 @@ export async function mergeImportItems(
   // counted, never cut and never the reason a row's reading isn't merged. A note already there is no addition.
   const readsHere = new Map<number, ReadRow[]>();
   let notesFull = 0;
+  const tagsFull = new Set<number>();
   if (merges.length) {
     const noted = merges.map((m, i) => ({ i, id: m.id, notes: m.set.notes })).filter((m) => m.notes);
-    const [found, full] = await d1.batch([
+    const tagged = [...new Set(merges.filter((m) => m.tags.length).map((m) => m.id))];
+    const [found, full, tagsNow] = await d1.batch([
       d1
         .prepare(
           `SELECT item_id AS itemId, id, status, began_on AS beganOn, ended_on AS endedOn FROM reads
@@ -553,11 +555,29 @@ export async function mergeImportItems(
              AND length(items.notes) + 2 + length(json_extract(j.value, '$.notes')) > ?2`,
         )
         .bind(JSON.stringify(noted), ITEM_TEXT_LIMITS.notes),
+      // and, in the same call, the tags of the books the file would tag: a merge adds them only up to what the item
+      // form takes (tagsWithRoom), so it never leaves a book its form can't save
+      d1
+        .prepare('SELECT it.item_id AS itemId, t.name FROM item_tags it JOIN tags t ON t.id = it.tag_id WHERE it.item_id IN (SELECT value FROM json_each(?1))')
+        .bind(JSON.stringify(tagged)),
     ]);
     for (const { itemId, ...read } of (found?.results ?? []) as Array<ReadRow & { itemId: number }>) readsHere.set(itemId, [...(readsHere.get(itemId) ?? []), read]);
     for (const { i } of (full?.results ?? []) as Array<{ i: number }>) {
       delete merges[i]!.set.notes;
       notesFull++;
+    }
+    const tagsHere = new Map<number, Set<string>>();
+    for (const { itemId, name } of (tagsNow?.results ?? []) as Array<{ itemId: number; name: string }>) {
+      (tagsHere.get(itemId) ?? tagsHere.set(itemId, new Set()).get(itemId)!).add(name);
+    }
+    // row by row, so two rows for one book share its room
+    for (const m of merges) {
+      if (!m.tags.length) continue;
+      const have = tagsHere.get(m.id) ?? tagsHere.set(m.id, new Set()).get(m.id)!;
+      const { fresh, full: noRoom } = tagsWithRoom(have, m.tags);
+      if (noRoom) tagsFull.add(m.id);
+      for (const t of fresh) have.add(t);
+      m.tags = fresh;
     }
   }
   // Reconciled row by row against a working copy, so a second row for the same book (two editions matching one
@@ -642,10 +662,68 @@ export async function mergeImportItems(
   // the new books' unrecognised columns (§16 #119): fields made, if any, at the head of the inserts' own batch
   const planned = custom ? withUnknownColumns(d1, inserts, custom.fields, custom.mayCreate) : null;
   if (!dryRun) await importItems(d1, planned?.rows ?? inserts, [], planned?.lead ?? []);
-  return { inserted: inserts.length, merged: merges.length, reads: readChanges, dated: redate.size, ...(notesFull ? { notesFull } : {}), ...(planned ? { unknown: planned.report } : {}) };
+  return { inserted: inserts.length, merged: merges.length, reads: readChanges, dated: redate.size, ...(notesFull ? { notesFull } : {}), ...(tagsFull.size ? { tagsFull: tagsFull.size } : {}), ...(planned ? { unknown: planned.report } : {}) };
+}
+
+/**
+ * The file's tags a merged book takes: those it lacks, in the file's order, while it holds fewer than the
+ * MAX_TAGS_PER_ITEM the item form takes — a merge never leaves a book its own form can't save (§16 #123). `full` when
+ * some were left out for it.
+ */
+function tagsWithRoom(have: ReadonlySet<string>, theirs: string[]): { fresh: string[]; full: boolean } {
+  const fresh = normalizeTags(theirs).filter((t) => !have.has(t));
+  const room = Math.max(0, MAX_TAGS_PER_ITEM - have.size);
+  return { fresh: fresh.slice(0, room), full: fresh.length > room };
 }
 
 // ---------- Calibre match-and-add import (ARCH.md §16 #124) ----------
+
+/**
+ * A later row of the same batch for a book the batch adds, folded into that book's planned insert by the rules a book
+ * already here gains by (mergeCalibreItems): its forms joined; its ISBN when the book has none, else another edition's
+ * as "also held as"; its series when the book is in none; its tags, up to what an item holds; its rating when the book has none. Nothing the
+ * first row gave is replaced, and nothing else of the later row is taken. Says what was gained, as counts.
+ */
+function foldCalibreRow(into: ImportRow, row: ImportRow, person: number | null): { gains: CalibreAdded; tagsFull: boolean } {
+  const gains: CalibreAdded = { formats: 0, isbns: 0, editions: 0, series: 0, tags: 0, ratings: 0 };
+  const { item } = row;
+  const theirs = (item.formats ?? '').split(',').filter(Boolean);
+  const formats = normalizeFormats('book', [...(into.item.formats ?? '').split(','), ...theirs]);
+  if (formats !== (into.item.formats ?? '')) {
+    into.item.formats = formats;
+    gains.formats++;
+  }
+  const isbn13 = item.isbn13 ?? null;
+  const isbn10 = item.isbn10Upc?.toUpperCase() ?? null;
+  const mine = [into.item.isbn13 || null, into.item.isbn10Upc?.toUpperCase() || null];
+  if ((isbn13 || isbn10) && !mine[0] && !mine[1]) {
+    into.item.isbn13 = isbn13;
+    into.item.isbn10Upc = isbn10;
+    gains.isbns++;
+  } else if (![isbn13, isbn10].some((code) => code && mine.some((m) => m && sameIsbn(code, m)))) {
+    const other = isbn13 ?? isbn10;
+    const have = into.editions ?? [];
+    if (other && !have.some((e) => (e.isbn ?? '').toUpperCase() === other) && have.length < MAX_EDITIONS_PER_ITEM) {
+      into.editions = [...have, { format: theirs[0] ?? null, isbn: other, publisher: null, year: null }];
+      gains.editions++;
+    }
+  }
+  if (row.series && !into.series) {
+    into.series = row.series;
+    gains.series++;
+  }
+  const tags = normalizeTags(into.tags);
+  const { fresh, full } = tagsWithRoom(new Set(tags), row.tags);
+  if (fresh.length) {
+    into.tags = [...tags, ...fresh];
+    gains.tags++;
+  }
+  if (item.rating != null && person !== null && into.item.rating == null) {
+    into.item.rating = item.rating;
+    gains.ratings++;
+  }
+  return { gains, tagsFull: full };
+}
 
 /** What a Calibre import gave the books it matched, as counts of books: nothing here is ever taken away or replaced. */
 export type CalibreAdded = { formats: number; isbns: number; editions: number; series: number; tags: number; ratings: number };
@@ -658,6 +736,8 @@ export type CalibreImportResult = {
   unchanged: number;
   // matched books catalogued as Not owned here while the import said "owned": left as they are, and said
   notOwnedKept: number;
+  // matched books the file's tags would take past MAX_TAGS_PER_ITEM: they took what fitted, and it is said
+  tagsFull: number;
   unknown?: UnknownReport;
 };
 
@@ -692,7 +772,7 @@ export async function mergeCalibreItems(
   // the last guard behind acceptCalibreRow (§16 #123): a row over a limit is never written, matched or new — the
   // matched books' writes (their ISBNs, an edition, a series, tags) take only values a checked row carries
   for (const r of rows) assertImportRow(r, MAX_SERIES_NAME);
-  if (!rows.length) return { inserted: 0, merged: 0, added, unchanged: 0, notOwnedKept: 0 };
+  if (!rows.length) return { inserted: 0, merged: 0, added, unchanged: 0, notOwnedKept: 0, tagsFull: 0 };
   const person = rows[0]!.item.addedBy ?? null;
   const existing = await db(d1)
     .select({
@@ -722,14 +802,42 @@ export async function mergeCalibreItems(
 
   const inserts: ImportRow[] = [];
   const matches: Array<{ here: Here; row: ImportRow }> = [];
+  const gained = new Set<number>();
+  const matched = new Set<number>();
+  const tagsFull = new Set<number>();
+  let folded = 0;
+  // A book this batch adds is matched by the rows after it as one already here would be — by the same keys, at a
+  // negative id — and gains from them by the same rules, folded into its planned insert: the same new book twice in
+  // one batch (an EPUB and an MP3 kept as two Calibre entries) is one book, as it is when the two fall in two batches.
+  const adding = new Map<number, ImportRow>();
+  const index = (id: number, item: NewItem) => {
+    if (item.isbn13 && !byIsbn13.has(item.isbn13)) byIsbn13.set(item.isbn13, id);
+    if (item.isbn10Upc && !byIsbn10.has(item.isbn10Upc.toUpperCase())) byIsbn10.set(item.isbn10Upc.toUpperCase(), id);
+  };
   for (const r of rows) {
     const id =
       (r.item.isbn13 ? byIsbn13.get(r.item.isbn13) : undefined) ??
       (r.item.isbn10Upc ? byIsbn10.get(r.item.isbn10Upc.toUpperCase()) : undefined) ??
       byTitle.find(r.item.title, r.item.creators ?? null);
     const here = id === undefined ? undefined : byId.get(id);
+    const into = id === undefined ? undefined : adding.get(id);
     if (here) matches.push({ here, row: r });
-    else inserts.push(r);
+    else if (into && id !== undefined) {
+      folded++;
+      matched.add(id);
+      const { gains, tagsFull: full } = foldCalibreRow(into, r, person);
+      if (full) tagsFull.add(id);
+      for (const k of Object.keys(gains) as Array<keyof CalibreAdded>) added[k] += gains[k];
+      if (Object.values(gains).some(Boolean)) gained.add(id);
+      index(id, into.item);
+    } else {
+      const copy: ImportRow = { ...r, item: { ...r.item }, tags: [...r.tags] }; // folded into, never the caller's
+      inserts.push(copy);
+      const planned = -inserts.length;
+      adding.set(planned, copy);
+      index(planned, copy.item);
+      byTitle.add(copy.item.title, copy.item.creators ?? null, planned);
+    }
   }
 
   // what the matched books already have that the file might add again: their editions' identifiers, their tags and
@@ -753,7 +861,6 @@ export async function mergeCalibreItems(
   // Planned row by row against what each book has by then, so two rows for one book (an EPUB and an AZW3 kept as two
   // Calibre entries) add up rather than write twice.
   const writes: D1PreparedStatement[] = [];
-  const gained = new Set<number>();
   const kept = new Set<number>();
   const rated: number[] = [];
   for (const { here, row } of matches) {
@@ -827,7 +934,8 @@ export async function mergeCalibreItems(
       gained.add(here.id);
     }
     const tags = setOf(tagsHere, here.id);
-    const fresh = normalizeTags(row.tags).filter((t) => !tags.has(t));
+    const { fresh, full } = tagsWithRoom(tags, row.tags);
+    if (full) tagsFull.add(here.id);
     if (fresh.length) {
       writes.push(...tagLinkStatements(d1, here.id, fresh));
       for (const t of fresh) tags.add(t);
@@ -847,7 +955,7 @@ export async function mergeCalibreItems(
   // a series made for a book that joined another in the meantime is nobody's: let it go in the same batch
   if (added.series) writes.push(pruneSeries(d1));
 
-  const matched = new Set(matches.map((m) => m.here.id));
+  for (const m of matches) matched.add(m.here.id);
   const planned = custom ? withUnknownColumns(d1, inserts, custom.fields, custom.mayCreate) : null;
   if (!dryRun) {
     const tail = writes.length ? asWriter(d1, who, writes) : [];
@@ -857,10 +965,11 @@ export async function mergeCalibreItems(
   }
   return {
     inserted: inserts.length,
-    merged: matches.length,
+    merged: matches.length + folded,
     added,
     unchanged: [...matched].filter((id) => !gained.has(id)).length,
     notOwnedKept: kept.size,
+    tagsFull: tagsFull.size,
     ...(planned ? { unknown: planned.report } : {}),
   };
 }

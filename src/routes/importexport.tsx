@@ -384,6 +384,8 @@ importexport.post('/api/import', async (c) => {
       fresh: match?.inserted ?? shelved?.inserted ?? 0,
       // matched books whose notes have no room left for the file's (§16 #123): the rest of the row still merges
       notesFull: match?.notesFull ?? 0,
+      // matched books with no room for all of the file's tags (an item holds MAX_TAGS_PER_ITEM): they take what fits
+      tagsFull: match?.tagsFull ?? shelved?.tagsFull ?? 0,
       // a Calibre file (§16 #124): what its matched books would gain, how they are held, and how its ratings were read
       ...(shelved
         ? {
@@ -442,12 +444,12 @@ importexport.post('/api/import', async (c) => {
 
   // `format` too: after a failed batch the page says what a re-run would do, which depends on it (public/import.js)
   if (isGoodreads) {
-    const { inserted, merged, reads, dated, unknown, notesFull } = await mergeImportItems(c.env.DB, withOwners, false, writerOf(c), dates, { fields: customFields, mayCreate });
-    return c.json({ inserted, merged, reads, skipped, tooLong: leftOut, notesFull: notesFull ?? 0, dated: dates ? dated : 0, format, unknown });
+    const { inserted, merged, reads, dated, unknown, notesFull, tagsFull } = await mergeImportItems(c.env.DB, withOwners, false, writerOf(c), dates, { fields: customFields, mayCreate });
+    return c.json({ inserted, merged, reads, skipped, tooLong: leftOut, notesFull: notesFull ?? 0, tagsFull: tagsFull ?? 0, dated: dates ? dated : 0, format, unknown });
   }
   if (format === 'calibre') {
     const done = await mergeCalibreItems(c.env.DB, withOwners, false, writerOf(c), { fields: customFields, mayCreate });
-    return c.json({ inserted: done.inserted, merged: done.merged, skipped, tooLong: leftOut, format, unknown: done.unknown, left, calibre: { added: done.added, unchanged: done.unchanged, notOwnedKept: done.notOwnedKept } });
+    return c.json({ inserted: done.inserted, merged: done.merged, skipped, tooLong: leftOut, tagsFull: done.tagsFull, format, unknown: done.unknown, left, calibre: { added: done.added, unchanged: done.unchanged, notOwnedKept: done.notOwnedKept } });
   }
   // the fields the batch's unrecognised columns need are made at the head of the items' own batch (§16 #39, #119)
   const planned = withUnknownColumns(c.env.DB, withOwners, customFields, mayCreate);

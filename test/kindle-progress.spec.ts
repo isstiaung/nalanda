@@ -59,7 +59,7 @@ describe('what a book’s clippings suggest', () => {
 
   it('location-only clippings offer no page — only the read, to someone with none', () => {
     expect(clippingSuggestion([hl('loc. 612-614', at(10)), hl('loc. 1200', at(3))], none, TODAY)).toEqual({ start: daysAgo(10), page: null });
-    expect(clippingSuggestion([hl('loc. 612-614', at(10))], { reads: 1, open: { beganOn: daysAgo(40), maxPage: 0 } }, TODAY)).toBeNull();
+    expect(clippingSuggestion([hl('loc. 612-614', at(10))], { reads: 1, open: { beganOn: daysAgo(40), maxPage: 0, maxAt: null } }, TODAY)).toBeNull();
   });
 
   it('undated clippings (the app’s notebook) and those dated after today count for nothing', () => {
@@ -69,10 +69,17 @@ describe('what a book’s clippings suggest', () => {
 
   it('never moves a reading backwards, nor before it began, and leaves a finished book alone', () => {
     const file = [hl('p. 120', at(10))];
-    expect(clippingSuggestion(file, { reads: 1, open: { beganOn: daysAgo(30), maxPage: 80 } }, TODAY)).toEqual({ start: null, page: { page: 120, at: at(10), on: daysAgo(10) } });
-    expect(clippingSuggestion(file, { reads: 1, open: { beganOn: daysAgo(30), maxPage: 120 } }, TODAY)).toBeNull();
-    expect(clippingSuggestion(file, { reads: 2, open: { beganOn: daysAgo(5), maxPage: 0 } }, TODAY)).toBeNull(); // a re-read begun since
+    expect(clippingSuggestion(file, { reads: 1, open: { beganOn: daysAgo(30), maxPage: 80, maxAt: at(25) } }, TODAY)).toEqual({ start: null, page: { page: 120, at: at(10), on: daysAgo(10) } });
+    expect(clippingSuggestion(file, { reads: 1, open: { beganOn: daysAgo(30), maxPage: 120, maxAt: at(25) } }, TODAY)).toBeNull();
+    expect(clippingSuggestion(file, { reads: 2, open: { beganOn: daysAgo(5), maxPage: 0, maxAt: null } }, TODAY)).toBeNull(); // a re-read begun since
     expect(clippingSuggestion(file, { reads: 1, open: null }, TODAY)).toBeNull(); // finished or stopped
+  });
+
+  it('never lands behind a page recorded later: the clipping must be at or after the read’s latest entry', () => {
+    const file = [hl('p. 212', at(10))];
+    expect(clippingSuggestion(file, { reads: 1, open: { beganOn: daysAgo(30), maxPage: 50, maxAt: at(2) } }, TODAY)).toBeNull();
+    expect(clippingSuggestion(file, { reads: 1, open: { beganOn: daysAgo(30), maxPage: 50, maxAt: at(10) } }, TODAY)).toEqual({ start: null, page: { page: 212, at: at(10), on: daysAgo(10) } });
+    expect(clippingSuggestion(file, { reads: 1, open: { beganOn: daysAgo(30), maxPage: 50, maxAt: at(12) } }, TODAY)).toEqual({ start: null, page: { page: 212, at: at(10), on: daysAgo(10) } });
   });
 
   it('reads Kindle’s own file through the browser’s parser', () => {
@@ -154,11 +161,37 @@ describe('the Kindle import’s reading suggestions', () => {
     const { asha, here, post } = await setup();
     await startRead(env.DB, here.id, daysAgo(20), asha.id);
     await addProgress(env.DB, here.id, 60, asha.id, daysAgo(15));
+    await env.DB.prepare('UPDATE reading_progress SET at = ?1 WHERE item_id = ?2').bind(at(15, '08:00:00'), here.id).run();
     const preview = await post(asha, undefined, true);
     expect(preview.suggestions).toEqual([{ i: 0, title: 'Piranesi', start: null, page: { page: 145, at: at(4), on: daysAgo(4) } }]);
     expect(await post(asha, { start: true, page: true })).toMatchObject({ started: 0, pages: 1 });
     expect((await progressOf(here.id)).map((p) => [p.page, p.at.slice(0, 10)])).toEqual([[60, expect.any(String)], [145, daysAgo(4)]]);
     expect(await readsOf(here.id)).toEqual([expect.objectContaining({ beganOn: daysAgo(20), status: 'in_progress' })]);
+  });
+
+  it('a clipping older than the read’s latest page is not offered, nor written: the page would land behind it', async () => {
+    const { asha, here, post } = await setup();
+    await startRead(env.DB, here.id, daysAgo(20), asha.id);
+    await addProgress(env.DB, here.id, 50, asha.id, daysAgo(2));
+    await env.DB.prepare('UPDATE reading_progress SET at = ?1 WHERE item_id = ?2').bind(at(2, '08:00:00'), here.id).run();
+    // the file's p. 145 is dated 4 days ago: past the page, but before it was recorded
+    expect((await post(asha, undefined, true)).suggestions).toEqual([]);
+    expect(await post(asha, { start: true, page: true })).toMatchObject({ started: 0, pages: 0 });
+    expect((await progressOf(here.id)).map((p) => p.page)).toEqual([50]);
+    expect((await rows('SELECT progress_page FROM items WHERE id = ?1', here.id))[0]).toEqual({ progress_page: 50 });
+  });
+
+  it('the statement holds the line too: a book posted twice is checked against the reads as read once, before either', async () => {
+    const { asha, shelf, here } = await setup();
+    await startRead(env.DB, here.id, daysAgo(20), asha.id);
+    const books = [
+      { title: 'Piranesi', author: 'Susanna Clarke', highlights: [hl('p. 145', at(4))], accept: { start: false, page: true } },
+      { title: 'Piranesi', author: 'Susanna Clarke', highlights: [hl('p. 200', at(6))], accept: { start: false, page: true } },
+    ];
+    // the second's p. 200 is further, but older than the p. 145 the first just recorded: progressStatements() refuses it
+    expect(await postKindle(asha, { libraryId: shelf.id, books })).toMatchObject({ pages: 1 });
+    expect((await progressOf(here.id)).map((p) => p.page)).toEqual([145]);
+    expect((await rows('SELECT progress_page FROM items WHERE id = ?1', here.id))[0]).toEqual({ progress_page: 145 });
   });
 
   it('a finished book is left alone', async () => {

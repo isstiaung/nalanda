@@ -498,8 +498,9 @@ export const ADDED_PROGRESS = 3;
  * a KOReader sync (which adds to the same batch which entry it made, §16 #116) and the Kindle import (which adds the
  * read's start and its quotes, §16 #125). The page is statement ADDED_PROGRESS; a caller ends its batch with
  * refreshReadState(). `back` is the Kindle import's: the page dated `back.at` — when the clipping was made — and
- * recorded only past every page the read has and on or after the day it began, so a page from a file never moves
- * anyone backwards.
+ * recorded only past every page the read has, at or after the latest of them, and on or after the day it began, so a
+ * page from a file never moves anyone backwards nor lands behind a page recorded later (items.progress_page is the
+ * latest by `at`). Both times are 'YYYY-MM-DD HH:MM:SS' — reading_progress.at's datetime('now') and the clipping's.
  */
 export function progressStatements(
   d1: D1Database,
@@ -511,6 +512,7 @@ export function progressStatements(
 ): D1PreparedStatement[] {
   const dated = back
     ? `AND ?3 > coalesce((SELECT max(p.page) FROM reading_progress p WHERE p.read_id = reads.id), 0)
+           AND ?4 >= coalesce((SELECT max(p.at) FROM reading_progress p WHERE p.read_id = reads.id), '')
            AND (reads.began_on IS NULL OR trim(reads.began_on) = '' OR reads.began_on <= substr(?4, 1, 10))`
     : '';
   return [

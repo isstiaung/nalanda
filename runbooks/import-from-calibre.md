@@ -95,11 +95,12 @@ only where it is missing:
 - the file's ISBN, if the book had none — or, if it has a different one (the paperback's), the
   file's as an **"also held as"** edition, so scanning either barcode finds the book;
 - its series, if it was in none;
-- the file's tags, added to its own;
+- the file's tags, added to its own — up to the 50 a book holds (the preview says which books are full);
 - your rating, if you had given none.
 
 Never its title, authors, description, publisher, shelf, date added, copies, or a rating or series
-already there.
+already there. A book the file itself adds is matched the same way by its later rows — two Calibre
+entries for one book (an EPUB and an MP3) make one book, counted once as new and once as matched.
 
 ## New books arrive without covers
 

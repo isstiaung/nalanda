@@ -275,6 +275,16 @@ describe('calibredb’s JSON (public/calibre.js)', () => {
     expect(accepted(list[1]!).item).toMatchObject({ title: 'Good Omens', creators: 'Terry Pratchett, Neil Gaiman', rating: null });
   });
 
+  // UNVERIFIED against a real export: whether calibredb ever writes `authors` as a list. If it does, a list is people,
+  // and Calibre's own separator between people is " & " — joined with ", " the two would read as one "Last, First".
+  it('reads authors given as a list as the people Calibre would have joined with " & "', () => {
+    const [row] = calibreJsonRows(JSON.stringify([{ title: 'Good Omens', authors: ['Terry Pratchett', 'Neil Gaiman'], author_sort: ['Pratchett, Terry', 'Gaiman, Neil'], tags: ['Fantasy', 'Humour'] }]))!;
+    expect(row).toMatchObject({ authors: 'Terry Pratchett & Neil Gaiman', author_sort: 'Pratchett, Terry & Gaiman, Neil', tags: 'Fantasy, Humour' });
+    expect(accepted(row!).item.creators).toBe('Terry Pratchett, Neil Gaiman');
+    const [sorted] = calibreJsonRows(JSON.stringify([{ title: 'Good Omens', author_sort: ['Pratchett, Terry', 'Gaiman, Neil'] }]))!;
+    expect(accepted(calibre(sorted!)).item.creators).toBe('Terry Pratchett, Neil Gaiman');
+  });
+
   it('is nothing for a CSV, for JSON that isn’t a list of books, and for text that isn’t JSON', () => {
     expect(calibreJsonRows(catalog)).toBeNull();
     expect(calibreJsonRows('{"title":"x"}')).toBeNull();
@@ -469,6 +479,69 @@ describe('through the Import page', () => {
     expect(await item('The Dispossessed')).toMatchObject({ formats: 'ebook,audiobook', rating: 4, review: 'Mine.', series: 'Ekumen', series_number: 5 });
     expect(await rows('SELECT name FROM series')).toEqual([{ name: 'Ekumen' }]); // no series made for nothing
     expect(await tagsOf(here.id)).toEqual(['audio', 'classics', 'science fiction']);
+  });
+
+  it('a new book twice in one batch is added once and adds up, as it does across two batches — whatever the boundary', async () => {
+    const asha = await member('asha', 'admin');
+    const dune = (extra: Record<string, string>) => calibre({ title: 'Dune', authors: 'Frank Herbert', ...extra });
+    const epub = dune({ formats: '/books/Dune.epub', tags: 'Classics', isbn: '9780441013593', rating: '8', series: 'Dune', series_index: '1', publisher: 'Ace' });
+    const mp3 = dune({ formats: '/books/Dune.mp3', tags: 'Audio, Classics', identifiers: 'isbn:9781427201430', rating: '4', series: 'Other', publisher: 'Macmillan Audio' });
+    // the third, by the first's ISBN alone under another title: the same book, planned or already here
+    const third = calibre({ title: 'Dune (Unabridged)', authors: 'Somebody Else', identifiers: 'isbn:9780441013593', formats: '/books/Dune.m4b', tags: 'Listened' });
+    const look = async () => {
+      const books = await rows<Record<string, unknown>>("SELECT i.id, i.title, i.formats, i.isbn13, i.publisher, i.series_number, (SELECT name FROM series WHERE id = i.series_id) AS series FROM items i WHERE i.media_type = 'book' ORDER BY id");
+      return {
+        books: books.map(({ id: _id, ...b }) => b),
+        tags: books.length ? await tagsOf(books[0]!['id']) : [],
+        editions: await rows('SELECT format, isbn FROM editions ORDER BY id'),
+        reviews: await rows('SELECT user_id, rating FROM reviews ORDER BY id'),
+      };
+    };
+    const counts = (a: Answer) => ({ inserted: a['inserted'] ?? a['fresh'], merged: a['merged'], ...a.calibre!.added, unchanged: a.calibre!.unchanged });
+    const sum = (a: Record<string, unknown>, b: Record<string, unknown>) => Object.fromEntries(Object.keys(a).map((k) => [k, Number(a[k]) + Number(b[k])]));
+
+    const shelf = await createLibrary(env.DB, 'One batch');
+    const preview = await call(asha, { libraryId: shelf.id, rows: [epub, mp3, third], dryRun: true });
+    const once = await call(asha, { libraryId: shelf.id, rows: [epub, mp3, third] });
+    expect(counts(preview)).toEqual(counts(once));
+    expect(counts(once)).toEqual({ inserted: 1, merged: 2, formats: 1, isbns: 0, editions: 1, series: 0, tags: 2, ratings: 0, unchanged: 0 });
+    const oneBatch = await look();
+    expect(oneBatch).toEqual({
+      // the first row's fields stand; the later ones only add what it lacked
+      books: [{ title: 'Dune', formats: 'ebook,audiobook', isbn13: '9780441013593', publisher: 'Ace', series: 'Dune', series_number: 1 }],
+      tags: ['audio', 'classics', 'listened'],
+      editions: [{ format: 'audiobook', isbn: '9781427201430' }],
+      reviews: [{ user_id: asha.id, rating: 8 }],
+    });
+
+    // the same rows over two batches: the same book, and the same counts summed
+    await env.DB.prepare('DELETE FROM items').run();
+    await env.DB.prepare('DELETE FROM series').run();
+    const first = await call(asha, { libraryId: shelf.id, rows: [epub] });
+    const second = await call(asha, { libraryId: shelf.id, rows: [mp3, third] });
+    expect(await look()).toEqual(oneBatch);
+    expect(sum(counts(first), counts(second))).toEqual(counts(once));
+  });
+
+  it('takes tags only up to the fifty an item holds — on a book here, and on one the batch adds — and says how many books were full', async () => {
+    const asha = await member('asha', 'admin');
+    const shelf = await createLibrary(env.DB, 'Fiction');
+    const many = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => `${prefix}${i}`);
+    const here = await createItem(env.DB, { libraryId: shelf.id, mediaType: 'book', title: 'Kindred', creators: 'Octavia E. Butler', copies: 1, details: '{}' });
+    await setItemTags(env.DB, here.id, many(49, 'own'));
+    const file = [
+      calibre({ title: 'Kindred', authors: 'Octavia E. Butler', tags: 'x, y' }),
+      calibre({ title: 'Dune', authors: 'Frank Herbert', formats: 'Dune.epub', tags: many(50, 'd').join(', ') }),
+      calibre({ title: 'Dune', authors: 'Frank Herbert', formats: 'Dune.mp3', tags: 'audio' }),
+    ];
+    const preview = await call(asha, { libraryId: shelf.id, rows: file, dryRun: true });
+    expect(preview).toMatchObject({ fresh: 1, merged: 2, tagsFull: 2 });
+    const done = await call(asha, { libraryId: shelf.id, rows: file });
+    expect(done).toMatchObject({ inserted: 1, merged: 2, tagsFull: 2 });
+    expect(await tagsOf(here.id)).toEqual([...many(49, 'own'), 'x'].sort());
+    const dune = await item('Dune');
+    expect(dune).toMatchObject({ formats: 'ebook,audiobook' });
+    expect(await tagsOf(dune['id'])).toEqual(many(50, 'd').sort());
   });
 
   it('an ISBN-10 here and the file’s ISBN-13 for the same edition are one number: no "also held as" edition for it', async () => {

@@ -20,7 +20,8 @@ private until you mark each one to show on share pages.
    - **Start a read on <day>** — the day of your first clipping of it, only if you have no read of
      it at all;
    - **You reached at least page N on <day>** — the furthest page a clipping names, dated by the
-     clipping, only if you have no read of it or your open read is behind that page.
+     clipping, only if you have no read of it or your open read is behind that page — and the clipping
+     is no older than the last page you recorded (else it would sit behind it in your log).
 
    Untick what you don't want. Only clippings that carry a **page** count: a Kindle *Location* is
    not a page and is never converted into one, and the app's notebook export has no dates, so it
