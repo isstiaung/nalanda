@@ -81,10 +81,20 @@ const pageCache = new Map<string, { body: string; headers: [string, string][]; e
  */
 const pageCounts = new Map<string, { pages: number; expires: number }>();
 
+/**
+ * The years each link's Year in review has (§16 #115), by token, as its last render in this isolate found them —
+ * learnt for nothing, since every count of a year reads the list too. A year outside it is then answered with the 404
+ * any unknown path gets, before D1 is asked to count anything: a 404 is never cached, and `/year/<any year>` used to run
+ * the whole year's batch over the link's items each time, so anyone holding one link could spend the household's D1
+ * reads at will. Bounded, aged and emptied as the page counts are: a list is as fresh as the pages beside it.
+ */
+const yearLists = new Map<string, { years: number[]; expires: number }>();
+
 /** Called after a signed-in mutation (src/index.ts) — the "force cache update" hook. */
 export function clearSharePageCache(): void {
   pageCache.clear();
   pageCounts.clear();
+  yearLists.clear();
 }
 
 /** A page number as this app's own links write it: digits, no leading zero. Anything else is the first page. */
@@ -158,6 +168,22 @@ function rememberPages(c: Context<AppEnv>, pages: number): void {
     if (oldest !== undefined) pageCounts.delete(oldest);
   }
   pageCounts.set(key, { pages, expires: Date.now() + PAGE_TTL_MS });
+}
+
+/** A link's years, as a count of them just read them; kept as rememberPages() keeps a count. */
+function rememberYears(token: string, years: number[]): void {
+  yearLists.delete(token); // re-inserted last, so the oldest entry is the link longest uncounted
+  if (yearLists.size >= PAGE_CACHE_MAX) {
+    const oldest = yearLists.keys().next().value;
+    if (oldest !== undefined) yearLists.delete(oldest);
+  }
+  yearLists.set(token, { years, expires: Date.now() + PAGE_TTL_MS });
+}
+
+/** A link's years as this isolate last read them, or null when it hasn't (or not within the hour). */
+function knownYears(token: string): number[] | null {
+  const known = yearLists.get(token);
+  return known && known.expires > Date.now() ? known.years : null;
 }
 
 /**
@@ -882,8 +908,16 @@ async function yearPage(c: Context<AppEnv>, token: string, raw?: string) {
   const { t, n } = i18n;
   let year = raw === undefined ? null : parseYear(raw);
   if (raw !== undefined && year === null) return c.notFound();
+  // a year this link is known not to have: the same 404, before D1 counts anything (see yearLists)
+  const known = knownYears(token);
+  if (year !== null && known && !known.includes(year)) return c.notFound();
   if (year === null) {
-    year = (await shareYears(c.env.DB, view.libraryId, filters))[0] ?? null;
+    let years = known;
+    if (!years) {
+      years = await shareYears(c.env.DB, view.libraryId, filters);
+      rememberYears(token, years);
+    }
+    year = years[0] ?? null;
     // nothing dated inside the link at all: the page the listing links to still exists, and says so
     if (year === null) {
       const title = `${t('share.year')} · ${view.name}`;
@@ -903,6 +937,7 @@ async function yearPage(c: Context<AppEnv>, token: string, raw?: string) {
   }
   const goals = settings.goalsOnShares && settings.namesOnShares && (view.mediaType === null || view.mediaType === 'book');
   const review = await shareYear(c.env.DB, view.libraryId, filters, year, { goals });
+  rememberYears(token, review.years);
   if (!review.years.includes(year)) return c.notFound();
   // the card a pasted link draws (§16 #71): the year and how many books — what the page's first figure says
   const headline = review.stats.books ? n('share.year_preview', review.stats.books, { year }) : t('share.year_preview_plays', { year });
