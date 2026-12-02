@@ -19,7 +19,7 @@ jobs:
     if: github.repository == 'isstiaung/nalanda'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0 # the notes come from main's changelog/, which holds a file for every release
           persist-credentials: false # gh takes its token from GH_TOKEN; nothing else needs it
