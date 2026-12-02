@@ -76,7 +76,9 @@ character behind (a 500 was traced to exactly that).
     Calibre — and a Calibre row folded into a book its batch adds) takes the file's new tags in the file's order
     only while the book holds fewer than 50 (`tagsWithRoom()`), and the preview and the result count the books it
     filled (`tagsFull`). The rest of the row still merges. An import never makes a book its own form refuses;
-    the form's rule is unchanged.
+    the form's rule is unchanged. Bulk edit's "Add a tag" holds to it too: an item the new tags would take past 50
+    gets none of them — never some of a list — and is counted "skipped", which the shelf's notice says.
+    (`bulkAddTags()`; the 50 applies to the item, the 20 in one action is unchanged.)
 - **The writing functions guard too**, behind every route's check, so a new caller can't forget:
   `createItem`, `createItemWithTags`, `updateItem`, `updateItemWithTags`, `addScannedItems`, `importItems`,
   `mergeImportItems`, `setItemTags`, `bulkAddTags`, `bulkMove`, `updateReview`, `updateSeries`, `createShare`,
@@ -98,7 +100,7 @@ character behind (a 500 was traced to exactly that).
 | Item: published, ISBN-13, ISBN-10 / UPC | 100 characters | refused; row left out | `ITEM_TEXT_LIMITS` — new |
 | Item: the details JSON box, a file's `details` cell | 600,000 characters | refused; row left out | `MAX_DETAILS_JSON` — new (above the ~280,000 the most a provider fills comes to, so a record's details always round-trip and its edit form is never refused for them) |
 | A file's reading date, as text | 100 characters | row left out | `importRowProblem()` — new |
-| Tag | 100 characters; 50 on one item (its form, an import's row, a merge); 20 in one bulk action | refused; row left out; a merge takes what fits, counted | `MAX_TAG`, `MAX_TAGS_PER_ITEM` (the form and bulk edit had 100; imports and a tag's share link are new; the 50 was the form's alone — an import's row of 51 or a merge onto a full book made an item its own form then refused) |
+| Tag | 100 characters; 50 on one item (its form, an import's row, a merge); 20 in one bulk action | refused; row left out; a merge takes what fits, counted; bulk "Add a tag" skips an item it would fill past 50 | `MAX_TAG`, `MAX_TAGS_PER_ITEM` (the form and bulk edit had 100; imports and a tag's share link are new; the 50 was the form's alone — an import's row of 51 or a merge onto a full book made an item its own form then refused) |
 | Series name | 200 characters | refused on a form, row left out (new); cut for a provider's | `MAX_SERIES_NAME`, `src/lib/series.ts` |
 | Share link's name | 500 characters | refused | `MAX_SHARE_NAME` — new |
 | Shelf name | 100 | refused | `MAX_SHELF_NAME`, `src/routes/libraries.tsx` |
