@@ -1947,6 +1947,9 @@ a.want-note { text-decoration: underline; text-underline-offset: 2px; }
 .views .inline-form { margin-left: auto; flex-wrap: nowrap; }
 .views .inline-form input { flex: 0 1 14rem; min-width: 0; }
 .shelf-views { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.3rem; }
+/* the shelf's own link above its views: a 24px target too (WCAG 2.5.8), or a views pill wrapped under a short name
+   sits too close to it — which a narrow column (a long Read next title beside the table) brings about */
+.shelf-link { display: inline-flex; align-items: center; min-height: 24px; }
 
 /* borrowed from someone not on Nalanda (ARCH.md §16 #82): circulation, so the stamp colour, like Lent */
 .pill.borrowed { border-color: var(--stamp); color: var(--stamp); }
