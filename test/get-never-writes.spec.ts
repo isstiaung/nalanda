@@ -320,7 +320,8 @@ describe('a GET, a HEAD or an OPTIONS', () => {
     expect([...allowed.keys()]).toEqual(['a device session slides']);
     const slid = await env.DB.prepare("SELECT count(*) AS n FROM sessions WHERE last_seen_at > datetime('now', '-1 hour')").first<{ n: number }>();
     expect(slid!.n).toBe(2);
-  });
+    // every registered route, three times over (signed out, member, admin): ~6 s on a CI runner, past vitest's 5 s
+  }, 60_000);
 
   it('writes nothing on an instance nobody has set up yet, where /setup is the page that answers', async () => {
     const found: string[] = [];
