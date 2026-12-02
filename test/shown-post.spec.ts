@@ -119,6 +119,30 @@ describe('the Notifications page', () => {
     expect((await unreadOf(me)).notifications).toBe(1);
   });
 
+  it('in a quiet household, still carries the form while anything is past its six months — and the POST prunes it, marking nothing', async () => {
+    const me = await person();
+    await env.DB.prepare("INSERT INTO notifications (kind, household_name, subject, href, at) VALUES ('comment', 'Old', 'Long ago', '/items/1', datetime('now', '-200 days'))").run();
+    await comment('Piranesi');
+    expect((await post('/notifications/seen', me, { upTo: '999999999' })).status).toBe(200); // all read, the old one pruned
+    expect(await count('SELECT count(*) AS n FROM notifications')).toBe(1);
+    // nothing unread, nothing old: no form, as before
+    expect(shownForms(await (await a.get('/notifications', me.cookie)).text())).toEqual([]);
+    // one already read when it turns six months old — the household has been quiet since
+    await env.DB.prepare("UPDATE notifications SET at = datetime('now', '-181 days')").run();
+    const mark = await count('SELECT notifications_seen_id AS n FROM users WHERE id = ' + me.id);
+    for (let i = 0; i < 2; i++) {
+      const page = await (await a.get('/notifications', me.cookie)).text();
+      expect(page).not.toContain('class="unread"');
+      expect(shownForms(page)).toEqual([{ action: '/notifications/seen', fields: { upTo: String(mark) } }]);
+      expect(page).toMatch(/<noscript>.*<button type="submit" class="btn">Clear out old notifications<\/button><\/noscript>/s);
+    }
+    expect(await count('SELECT count(*) AS n FROM notifications')).toBe(1); // a GET prunes nothing
+    expect((await post('/notifications/seen', me, { upTo: String(mark) })).status).toBe(200);
+    expect(await count('SELECT count(*) AS n FROM notifications')).toBe(0);
+    expect(await count('SELECT notifications_seen_id AS n FROM users WHERE id = ' + me.id)).toBe(mark);
+    expect(shownForms(await (await a.get('/notifications', me.cookie)).text())).toEqual([]);
+  });
+
   it('without JavaScript the button’s POST comes back to the page; a POST from another site, a GET and a bad mark change nothing', async () => {
     const me = await person();
     await comment('Piranesi');

@@ -80,13 +80,14 @@ notificationsRoutes.get('/notifications', async (c) => {
   // Every notification is about a connection, so there are none without them.
   if (!(await loadIdentity(c.env.FEDERATION_PRIVATE_KEY))) return c.notFound();
   const user = c.get('user');
-  const [readUpTo, list] = await Promise.all([
+  const [{ readUpTo, stale }, list] = await Promise.all([
     notificationsWatermark(c.env.DB, user.id),
     listNotifications(c.env.DB, user.id, SHOWN),
   ]);
   // This GET writes nothing (§16 #120). When something here is unread the page carries a form naming the newest one
   // it shows — not "now": one that lands while this page renders stays unread — and public/shown.js posts it once
-  // the page has been looked at; the six-month prune rides on that POST.
+  // the page has been looked at; the six-month prune rides on that POST. With nothing unread but something past its
+  // six months, the same form carries the mark as it stands — the POST moves nothing then, and prunes.
   const newest = list[0] && list[0].id > readUpTo ? list[0].id : null;
 
   return page(
@@ -122,6 +123,13 @@ notificationsRoutes.get('/notifications', async (c) => {
           fields={{ upTo: newest }}
           button="Mark all as read"
           note="Without JavaScript this page doesn’t mark what you have seen by itself."
+        />
+      ) : stale ? (
+        <ShownPost
+          action="/notifications/seen"
+          fields={{ upTo: readUpTo }}
+          button="Clear out old notifications"
+          note="Without JavaScript this page doesn’t clear out notifications older than six months by itself."
         />
       ) : null}
     </>,
