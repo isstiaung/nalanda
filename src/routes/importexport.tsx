@@ -155,7 +155,10 @@ importexport.get('/import', async (c) => {
           Drop <span class="mono">My Clippings.txt</span> from a Kindle, or the notebook a Kindle app emails you (HTML). Each
           highlight becomes a quote of yours on the book it is from — matched by title and author, or added as a “Not
           owned” reading-log entry when it isn’t here — dated when Kindle recorded it, private until you share it. A note
-          Kindle attached to a highlight becomes the quote’s note. Importing the same file again adds nothing twice.
+          Kindle attached to a highlight becomes the quote’s note. Importing the same file again adds nothing twice. For a
+          book already here, the preview also suggests your reading from the clippings that carry a page — the furthest
+          page you reached, and a read started on your first clipping’s day if you had none — ticked for you to keep or
+          untick; a Location is not a page, and nothing is ever marked finished.
         </p>
         <form id="kindle-form" class="panel form-card">
           <label>
@@ -170,6 +173,12 @@ importexport.get('/import', async (c) => {
               ))}
             </select>
           </label>
+          {/* the preview fills it (public/import.js): a ticked suggestion per matched book, §16 #125 */}
+          <fieldset id="kindle-progress" class="kindle-progress" hidden>
+            <legend>{t('import.kindle_progress')}</legend>
+            <p class="muted">{t('import.kindle_progress_hint')}</p>
+            <div id="kindle-progress-list"></div>
+          </fieldset>
           <div class="inline-form">
             <button type="button" id="kindle-preview" class="btn">
               {t('import.preview')}
@@ -449,7 +458,7 @@ importexport.post('/api/import/kindle', async (c) => {
   const libraryId = Number(body.libraryId);
   if (!Number.isInteger(libraryId)) return c.json({ error: 'libraryId required.' }, 400);
   if (!(await getLibrary(c.env.DB, libraryId))) return c.json({ error: 'No such shelf.' }, 400);
-  const result = await importKindle(c.env.DB, books, { libraryId, userId: c.get('user').id }, body.dryRun === true);
+  const result = await importKindle(c.env.DB, books, { libraryId, userId: c.get('user').id, today: todayOf(c) }, body.dryRun === true);
   return c.json({ ...result, skipped: sent.length - books.length });
 });
 

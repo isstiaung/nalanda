@@ -1,6 +1,8 @@
 // Quotes and highlights (ARCH.md §16 #77): what a quote is, how the form and the Kindle import tidy one, and the
 // export's `quotes` cell. Pure functions; the queries are in src/db/queries.ts, the pages in routes/quotes.tsx and the
 // item page, the Kindle file's parsing in public/kindle.js (the browser's, as the CSV import's is).
+import { isIsoDate } from './reads';
+import { MAX_PROGRESS_PAGE } from './progress';
 
 export const MAX_QUOTE_TEXT = 5_000;
 export const MAX_QUOTE_NOTE = 2_000;
@@ -94,7 +96,13 @@ export function parseQuotesCell(cell: string | null | undefined): CellQuote[] {
 }
 
 /** What the Kindle import posts for one book: its highlights, each as Kindle wrote it (parsed in the browser). */
-export type KindleBook = { title: string; author: string | null; highlights: KindleHighlight[] };
+export type KindleBook = {
+  title: string;
+  author: string | null;
+  highlights: KindleHighlight[];
+  // what the member ticked of this book's reading suggestions in the preview (§16 #125); absent, nothing is written
+  accept?: { start: boolean; page: boolean };
+};
 export type KindleHighlight = { text: string; page: string | null; note: string | null; at: string | null };
 
 export const MAX_KINDLE_BOOKS_PER_REQUEST = 25;
@@ -120,5 +128,52 @@ export function cleanKindleBook(raw: unknown): KindleBook | null {
       at: typeof x.at === 'string' && SQL_DATETIME.test(x.at) ? x.at : null,
     });
   }
-  return highlights.length ? { title, author, highlights } : null;
+  const accept = b.accept && typeof b.accept === 'object' ? (b.accept as Record<string, unknown>) : null;
+  return highlights.length
+    ? { title, author, highlights, ...(accept ? { accept: { start: accept.start === true, page: accept.page === true } } : {}) }
+    : null;
+}
+
+// ---------- reading progress from a Kindle file (ARCH.md §16 #125) ----------
+
+/** A clipping's page — "p. 212", or the far end of "p. 211-212" — or null: a Location is not a page, nor is "p. xii". */
+export function clippingPage(place: string | null): number | null {
+  const m = /^p\.\s?(\d{1,6})(?:\s?-\s?(\d{1,6}))?$/.exec(place ?? '');
+  if (!m) return null;
+  const page = Math.max(Number(m[1]), Number(m[2] ?? 0));
+  return page >= 1 && page <= MAX_PROGRESS_PAGE ? page : null;
+}
+
+/** Where the member's own reading of a book stands: whether they have any read of it, and their open one if any. */
+export type MyReading = { reads: number; open: { beganOn: string | null; maxPage: number } | null };
+
+/** What a Kindle file suggests about one book's reading: a read to start, a page reached. Each is a suggestion, never a finish. */
+export type ClippingSuggestion = { start: string | null; page: { page: number; at: string; on: string } | null };
+
+/**
+ * A book's suggestions from its clippings (§16 #125), given where the member's own reading of it stands. Only dated
+ * clippings count, and none dated after `today` (the device's day). The page is the furthest a clipping carrying a
+ * page names, dated by the first clipping that reached it — a Location is never turned into a page, since Kindle's
+ * locations don't map onto any edition's pages. A read is offered only to a member with no read of the book at all, on
+ * the day of their first clipping; a page only to one with no read (it then opens one, as recording a page does,
+ * §16 #34) or an open read it would move forwards — past every page that read has, on or after the day it began. A
+ * member whose reads are all finished or stopped is offered nothing: reading again is their "Read again". Null when
+ * there's nothing to suggest.
+ */
+export function clippingSuggestion(highlights: KindleHighlight[], mine: MyReading, today: string): ClippingSuggestion | null {
+  const dated = highlights.filter((h): h is KindleHighlight & { at: string } => h.at !== null && isIsoDate(h.at.slice(0, 10)) && h.at.slice(0, 10) <= today);
+  if (!dated.length) return null;
+  const first = dated.reduce((a, b) => (b.at < a.at ? b : a)).at.slice(0, 10);
+  let best: { page: number; at: string } | null = null;
+  for (const h of dated) {
+    const page = clippingPage(h.page);
+    if (page !== null && (!best || page > best.page || (page === best.page && h.at < best.at))) best = { page, at: h.at };
+  }
+  const start = mine.reads === 0 ? first : null;
+  const open = mine.open;
+  const forwards =
+    best !== null &&
+    (mine.reads === 0 || (open !== null && best.page > open.maxPage && (!open.beganOn || open.beganOn <= best.at.slice(0, 10))));
+  const page = forwards && best ? { page: best.page, at: best.at, on: best.at.slice(0, 10) } : null;
+  return start || page ? { start, page } : null;
 }

@@ -1897,6 +1897,14 @@ a.want-note { text-decoration: underline; text-underline-offset: 2px; }
 .formats-group, .import-choice { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.5rem 0.75rem 0.65rem; margin: 0 0 0.75rem; }
 .formats-group legend, .import-choice legend { font-size: 12.5px; padding: 0 0.3rem; }
 .formats-group .inline-check, .import-choice .inline-check { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 24px; margin: 0; font-size: 13px; }
+/* the Kindle import's reading suggestions (ARCH.md §16 #125): a boxed group, one book after another, its ticks below its title */
+.kindle-progress { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.5rem 0.75rem 0.65rem; margin: 0 0 0.75rem; min-width: 0; }
+.kindle-progress legend { font-size: 12.5px; padding: 0 0.3rem; }
+.kindle-progress > p { font-size: 12.5px; margin: 0 0 0.5rem; }
+.kindle-book + .kindle-book { border-top: 1px solid var(--line); margin-top: 0.5rem; padding-top: 0.5rem; }
+.kindle-book-title { font-weight: 600; margin: 0 0 0.3rem; overflow-wrap: anywhere; }
+.kindle-book .inline-check { display: flex; align-items: center; gap: 0.4rem; min-height: 24px; margin: 0 0 0.35rem; font-size: 13px; }
+.kindle-book .inline-check .mono { white-space: nowrap; } /* a day or a page never broken at its hyphen */
 /* the household's custom fields (ARCH.md §16 #95): a boxed group on the item form, its labels as the form's others */
 .custom-fields { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.5rem 0.75rem 0.1rem; margin: 0 0 0.9rem; }
 .custom-fields legend { font-size: 12.5px; padding: 0 0.3rem; }

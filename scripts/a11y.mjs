@@ -1101,6 +1101,21 @@ async function interactions(context, ids, variant) {
       await focusKept(page, where('Import → a Calibre preview'));
     });
 
+    // The Kindle form's reading suggestions (§16 #125): a preview — a dry run, nothing written — of a My Clippings.txt
+    // for a seeded book nobody has started, its ticked boxes shown in the form and one unticked from the keyboard.
+    await step('Import → Kindle reading suggestions', async () => {
+      await open(page, '/import');
+      const day = (n) => new Date(Date.now() - n * 86_400_000).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+      const clip = (where, n, text) => `Cloud Atlas (Mitchell, David)\r\n- Your Highlight on ${where} | Added on ${day(n)} 21:14:03\r\n\r\n${text}\r\n==========\r\n`;
+      const file = clip('page 12 | Location 180-182', 9, 'Our lives are not our own.') + clip('page 140 | Location 2100-2102', 3, 'Souls cross ages like clouds cross skies.');
+      await page.locator('#kindle-file').setInputFiles({ name: 'My Clippings.txt', mimeType: 'text/plain', buffer: Buffer.from(file) });
+      await page.locator('#kindle-preview').press('Enter');
+      await page.locator('#kindle-progress input[type="checkbox"]').first().waitFor({ timeout: 10_000 });
+      await page.locator('#kindle-progress input[data-kind="start"]').first().press('Space');
+      await axe(page, where('Import → Kindle reading suggestions'), variant.name);
+      await focusKept(page, where('Import → Kindle reading suggestions'));
+    });
+
     // A failed htmx request (§16 #65): Another answered 500 by the browser itself, so nothing on the server changes.
     // htmx swaps nothing; app.js says so in the layout's message region, which is audited showing, in both themes and
     // at both widths — and the button pressed keeps focus.

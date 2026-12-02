@@ -160,6 +160,13 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Added
 
+- **Your reading, from your Kindle highlights.** Previewing a `My Clippings.txt` now also suggests, for each book
+  already in Nalanda, the furthest page your clippings reached — "You reached at least page 212 on …" — and, if you
+  had no read of it, a read started on the day of your first clipping. Each is a ticked box you can untick; only
+  what is ticked is recorded, in your own reads, never moving your progress backwards and never marking a book
+  finished. Only clippings that carry a page count — a Kindle Location is not a page — and imported pages don't
+  appear on connections' feeds ([runbook](../runbooks/import-from-kindle.md), ARCH.md §16 #125).
+
 - **Import your Calibre library.** The Import page now reads a Calibre catalogue — the CSV from *Convert books →
   Create a catalog of the books in your calibre library*, or the JSON `calibredb list --for-machine` writes — and
   adds its books as **e-books** (audiobooks when the files are audio). A book already in Nalanda is matched, by ISBN

@@ -80,7 +80,10 @@ column the location. Imported items start coverless: run the backfill afterwards
 
 A separate form on the same page takes `My Clippings.txt` or a notebook export and makes each
 highlight a quote ([reading.md](reading.md#quotes-and-highlights),
-[runbooks/import-from-kindle.md](../../runbooks/import-from-kindle.md)).
+[runbooks/import-from-kindle.md](../../runbooks/import-from-kindle.md)). Its preview also suggests, for a book
+already here, a read started on the first clipping's day and the furthest page a clipping names — ticked boxes,
+written only when ticked, in the importer's own reads, forwards only, never a finish, never on a feed
+([#125](../decisions/125-progress-from-kindle-clippings.md)).
 
 ## The Nalanda export
 

@@ -418,7 +418,65 @@ for (const id of ['import-form', 'kindle-form']) {
   let books = null;
   const say = (msg) => { status.textContent = msg; };
   const append = (msg) => { status.textContent += `\n${msg}`; };
-  fileInput.addEventListener('change', () => { books = null; });
+  // the preview's reading suggestions (ARCH.md §16 #125): a ticked box each, read again when Import is pressed
+  const progressBox = document.getElementById('kindle-progress');
+  const progressList = document.getElementById('kindle-progress-list');
+  function clearSuggestions() {
+    if (progressList) progressList.replaceChildren();
+    if (progressBox) progressBox.hidden = true;
+  }
+  fileInput.addEventListener('change', () => { books = null; clearSuggestions(); });
+
+  /** One ticked box: its text is built from nodes, never as HTML — a title is the file's. */
+  function tick(book, kind, parts) {
+    const label = document.createElement('label');
+    label.className = 'inline-check';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = true;
+    box.dataset.book = String(book);
+    box.dataset.kind = kind;
+    // the words in one span beside the box, so the label's flex row has two children and the sentence wraps as one
+    const words = document.createElement('span');
+    for (const part of parts) {
+      if (typeof part === 'string') words.append(part);
+      else {
+        const span = document.createElement('span');
+        span.className = 'mono';
+        span.textContent = part.mono;
+        words.append(span);
+      }
+    }
+    label.append(box, words);
+    return label;
+  }
+
+  function showSuggestions(list) {
+    clearSuggestions();
+    if (!progressBox || !progressList || !list.length) return;
+    for (const s of list) {
+      const group = document.createElement('div');
+      group.className = 'kindle-book';
+      const title = document.createElement('p');
+      title.className = 'kindle-book-title';
+      title.textContent = s.title;
+      group.append(title);
+      if (s.start) group.append(tick(s.i, 'start', ['Start a read on ', { mono: s.start }]));
+      if (s.page) group.append(tick(s.i, 'page', ['You reached at least page ', { mono: String(s.page.page) }, ' on ', { mono: s.page.on }]));
+      progressList.append(group);
+    }
+    progressBox.hidden = false;
+  }
+
+  /** The books as posted: each with what its ticked boxes accept; none ticked, or no preview, accepts nothing. */
+  function withAccepted(list) {
+    return list.map((b, i) => {
+      const box = (kind) => progressList?.querySelector(`input[data-book="${i}"][data-kind="${kind}"]`);
+      const start = box('start')?.checked === true;
+      const page = box('page')?.checked === true;
+      return start || page ? { ...b, accept: { start, page } } : b;
+    });
+  }
 
   async function load() {
     const file = fileInput.files?.[0];
@@ -442,6 +500,7 @@ for (const id of ['import-form', 'kindle-form']) {
     let matched = 0;
     let created = 0;
     const missing = [];
+    const suggestions = [];
     for (let i = 0; i < books.length; i += BOOKS) {
       const res = await fetch('/api/import/kindle', options(true, books.slice(i, i + BOOKS)));
       if (!res.ok) { append(`Preview failed (${res.status}).`); return; }
@@ -449,11 +508,16 @@ for (const id of ['import-form', 'kindle-form']) {
       matched += data.matched;
       created += data.created;
       for (const t of data.titles) if (!t.found) missing.push(t.title);
+      // each suggestion's book by its place in the whole file, not in its batch
+      for (const s of data.suggestions ?? []) suggestions.push({ ...s, i: s.i + i });
     }
+    showSuggestions(suggestions);
     append(`${matched} ${matched === 1 ? 'book is' : 'books are'} already here; ${created} would be added as “Not owned” reading-log entries on the shelf chosen.`);
     for (const t of missing.slice(0, 20)) append(`  · new: ${t}`);
     if (missing.length > 20) append(`  · and ${missing.length - 20} more`);
     append('Every highlight becomes your quote, private until you share it.');
+    if (suggestions.length) append(`Your reading: ${suggestions.length} ${suggestions.length === 1 ? 'book has a suggestion' : 'books have suggestions'} above — untick what you don’t want before importing.`);
+    else if (matched) append('No reading to suggest for the books already here: their clippings carry no date or no page (a Location is not a page), or your reading of them is further along or finished.');
   });
 
   runBtn.addEventListener('click', async () => {
@@ -464,17 +528,23 @@ for (const id of ['import-form', 'kindle-form']) {
     let quotes = 0;
     let duplicates = 0;
     let created = 0;
+    let started = 0;
+    let pages = 0;
+    const posted = withAccepted(books);
     say(`Importing ${count(books)} highlights from ${books.length} ${books.length === 1 ? 'book' : 'books'}…`);
     for (let i = 0; i < books.length; i += BOOKS) {
-      const res = await fetch('/api/import/kindle', options(false, books.slice(i, i + BOOKS)));
+      const res = await fetch('/api/import/kindle', options(false, posted.slice(i, i + BOOKS)));
       if (!res.ok) { append(`Batch at book ${i + 1} failed (${res.status}) — stopped; re-run, nothing is added twice.`); previewBtn.disabled = false; runBtn.disabled = false; return; }
       const data = await res.json();
       quotes += data.quotes;
       duplicates += data.duplicates;
       created += data.created;
+      started += data.started ?? 0;
+      pages += data.pages ?? 0;
       say(`Importing… ${Math.min(i + BOOKS, books.length)}/${books.length} books (${quotes} quotes added)`);
     }
-    say(`Done: ${quotes} ${quotes === 1 ? 'quote' : 'quotes'} added${duplicates ? `, ${duplicates} already here` : ''}${created ? `, ${created} ${created === 1 ? 'book' : 'books'} added as Not owned` : ''}. See them under Reading → Quotes.`);
+    say(`Done: ${quotes} ${quotes === 1 ? 'quote' : 'quotes'} added${duplicates ? `, ${duplicates} already here` : ''}${created ? `, ${created} ${created === 1 ? 'book' : 'books'} added as Not owned` : ''}. See them under Reading → Quotes.${started ? ` ${started} ${started === 1 ? 'read' : 'reads'} started.` : ''}${pages ? ` ${pages} ${pages === 1 ? 'page' : 'pages'} recorded.` : ''}`);
+    clearSuggestions(); // done: a second press brings no suggestion twice
     previewBtn.disabled = false;
     runBtn.disabled = false;
   });

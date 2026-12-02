@@ -850,6 +850,8 @@ export const hi: Pack = {
     'import.kindle_file': 'Kindle फ़ाइल',
     'import.kindle_shelf': 'नई किताबें इस शेल्फ़ पर जाएँ',
     'import.kindle_run': 'हाइलाइट आयात करें',
+    'import.kindle_progress': 'इन हाइलाइट से आपका पढ़ना',
+    'import.kindle_progress_hint': 'यहाँ पहले से मौजूद किताबों के लिए: आपकी पहली क्लिपिंग के दिन से एक पढ़ाई, और किसी क्लिपिंग में लिखा सबसे आगे का पृष्ठ — Location पृष्ठ नहीं है। जो न चाहिए उसका निशान हटा दें; कुछ भी पूरा पढ़ा हुआ नहीं माना जाता।',
     'import.backfill': 'कवर भरना',
     'import.run_backfill': 'भरना शुरू करें',
     'import.backfill_done': 'हर आइटम के पास पहले से कवर और विवरण है। और आयात करें और फिर आएँ।',

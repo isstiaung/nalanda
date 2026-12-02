@@ -135,7 +135,7 @@ export async function exportCellsForIdRange(
  * (migration 0021): an imported read is dated by its completed_on, or left out of the feed, rather than reaching
  * connections as today's news. One batch, so the marker can't outlast the import or miss a row of it.
  */
-function asImport(d1: D1Database, writes: D1PreparedStatement[]): D1PreparedStatement[] {
+export function asImport(d1: D1Database, writes: D1PreparedStatement[]): D1PreparedStatement[] {
   return [
     d1.prepare('INSERT INTO import_in_progress (id) VALUES (1) ON CONFLICT DO NOTHING'),
     ...writes,

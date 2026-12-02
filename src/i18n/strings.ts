@@ -864,6 +864,8 @@ export const en = {
   'import.kindle_file': 'Kindle file',
   'import.kindle_shelf': 'New books go on shelf',
   'import.kindle_run': 'Import highlights',
+  'import.kindle_progress': 'Your reading, from these highlights',
+  'import.kindle_progress_hint': 'For books already here: a read from your first clipping’s day, and the furthest page a clipping names — a Location is not a page. Untick any you don’t want; nothing is marked finished.',
   'import.backfill': 'Cover backfill',
   'import.run_backfill': 'Run backfill',
   'import.backfill_done': 'Every item already has cover art and a description. Import more and come back.',

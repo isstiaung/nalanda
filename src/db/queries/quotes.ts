@@ -1,11 +1,12 @@
 // Quotes and highlights — part of src/db/queries.ts, which re-exports what the app uses (ARCH.md §13).
 import { eq } from 'drizzle-orm';
-import { MAX_QUOTES_PER_ITEM, type KindleBook, type PersonQuote, type QuoteDraft } from '../../lib/quotes';
+import { clippingSuggestion, MAX_QUOTES_PER_ITEM, type ClippingSuggestion, type KindleBook, type MyReading, type PersonQuote, type QuoteDraft } from '../../lib/quotes';
 import * as s from '../schema';
-import type { MediaType } from '../schema';
+import type { MediaType, ReadStatus } from '../schema';
 import { type Actor, db } from './core';
 import { createItemWithTags } from './items';
-import { TitleIndex } from './importexport';
+import { asImport, TitleIndex } from './importexport';
+import { progressStatements, refreshReadState, startReadStatements } from './reads';
 
 // ---------- quotes and highlights (ARCH.md §16 #77) ----------
 
@@ -73,40 +74,110 @@ export async function quotesOf(d1: D1Database, userId: number, pageNum: number):
   return { quotes: rows.slice(0, QUOTES_PER_PAGE).map((q) => ({ ...q, shared: !!q.shared })), more: rows.length > QUOTES_PER_PAGE };
 }
 
+/** A matched book's reading suggestions as the preview shows them: `i` is the book's place in the batch posted. */
+export type KindleSuggestion = { i: number; title: string } & ClippingSuggestion;
+
+export type KindleImportResult = {
+  matched: number;
+  created: number;
+  quotes: number;
+  duplicates: number;
+  titles: Array<{ title: string; found: boolean }>;
+  // reading suggestions for the books matched (§16 #125): offered by a dry run, and what a run wrote
+  suggestions: KindleSuggestion[];
+  started: number;
+  pages: number;
+};
+
 /**
  * The Kindle import (§16 #77): each posted book's highlights become the importer's quotes on the book here that
  * matches it by title and first author (the Goodreads matcher's rule), or on a Not owned reading-log entry made for
- * it — a book you highlighted is one you read. One call to read the catalog's books, then one batch per book.
- * Re-imported highlights bring nothing twice (quoteInsertStatements). `dryRun` only matches.
+ * it — a book you highlighted is one you read. One call to read the catalog's books, one for the importer's own reads
+ * of the books matched, then one batch per book. Re-imported highlights bring nothing twice (quoteInsertStatements).
+ * `dryRun` only matches, and says what the file suggests about each matched book's reading (clippingSuggestion).
+ *
+ * A run writes a suggestion only where the book's `accept` ticks it, recomputed here against the reads as they are
+ * (§16 #125): a read started on the first clipping's day (startReadStatements, first reads only), a page reached
+ * (progressStatements, dated by its clipping, forwards only) — the importer's own reads alone, never anyone else's,
+ * never a finish — in the book's batch with its quotes and refreshReadState, inside the import marker. The progress
+ * triggers don't look at the marker (migrations 0015, 0036), so the same batch takes back the feed entries the page's
+ * insert made: a page from a file is never connections' news, today's or back-dated.
  */
 export async function importKindle(
   d1: D1Database,
   books: KindleBook[],
-  into: { libraryId: number; userId: number },
+  into: { libraryId: number; userId: number; today: string },
   dryRun = false,
-): Promise<{ matched: number; created: number; quotes: number; duplicates: number; titles: Array<{ title: string; found: boolean }> }> {
+): Promise<KindleImportResult> {
   const existing = await db(d1)
     .select({ id: s.items.id, title: s.items.title, creators: s.items.creators })
     .from(s.items)
     .where(eq(s.items.mediaType, 'book'));
   const byTitle = new TitleIndex();
   for (const e of existing) byTitle.add(e.title, e.creators, e.id);
-  const out = { matched: 0, created: 0, quotes: 0, duplicates: 0, titles: [] as Array<{ title: string; found: boolean }> };
-  for (const book of books) {
-    const id = byTitle.find(book.title, book.author);
+  const out: KindleImportResult = { matched: 0, created: 0, quotes: 0, duplicates: 0, titles: [], suggestions: [], started: 0, pages: 0 };
+  const ids = books.map((b) => byTitle.find(b.title, b.author));
+
+  // where the importer's own reading of each matched book stands: one call for all of them
+  const mine = new Map<number, MyReading>();
+  const matchedIds = [...new Set(ids.filter((id): id is number => id !== undefined))];
+  if (matchedIds.length) {
+    const reads = await d1
+      .prepare(
+        `SELECT r.item_id AS itemId, r.status, r.began_on AS beganOn,
+                (SELECT max(p.page) FROM reading_progress p WHERE p.read_id = r.id) AS maxPage
+         FROM reads r WHERE r.reader_id IS ?1 AND r.item_id IN (SELECT value FROM json_each(?2))`,
+      )
+      .bind(into.userId, JSON.stringify(matchedIds))
+      .all<{ itemId: number; status: string; beganOn: string | null; maxPage: number | null }>();
+    for (const r of reads.results) {
+      const m = mine.get(r.itemId) ?? { reads: 0, open: null };
+      m.reads++;
+      if (r.status === ('in_progress' satisfies ReadStatus)) m.open = { beganOn: r.beganOn?.trim() || null, maxPage: r.maxPage ?? 0 };
+      mine.set(r.itemId, m);
+    }
+  }
+
+  for (const [i, book] of books.entries()) {
+    const id = ids[i];
     out.titles.push({ title: book.title, found: id !== undefined });
     if (id !== undefined) out.matched++;
     else out.created++;
+    const suggestion = id === undefined ? null : clippingSuggestion(book.highlights, mine.get(id) ?? { reads: 0, open: null }, into.today);
     if (dryRun) {
       out.quotes += book.highlights.length;
+      if (suggestion) out.suggestions.push({ i, title: book.title, ...suggestion });
       continue;
     }
     const quotes: PersonQuote[] = book.highlights.map((h) => ({ text: h.text, page: h.page, note: h.note, shared: false, at: h.at, source: 'kindle', userId: into.userId }));
     if (id !== undefined) {
-      const [res] = await d1.batch(quoteInsertStatements(d1, id, quotes, into.userId));
-      const added = res?.meta?.changes ?? 0;
+      const start = suggestion?.start && book.accept?.start ? suggestion.start : null;
+      const page = suggestion?.page && book.accept?.page ? suggestion.page : null;
+      const reading: D1PreparedStatement[] = [
+        ...(start ? startReadStatements(d1, id, start, into.userId, { firstOnly: true }) : []),
+        ...(page ? progressStatements(d1, id, page.page, into.userId, page.on, { at: page.at }) : []),
+      ];
+      const ofThePage = `SELECT id FROM reading_progress WHERE item_id = ?1 AND added_by IS ?2 AND at = ?3 AND page = ?4`;
+      const results = await d1.batch(
+        asImport(d1, [
+          ...quoteInsertStatements(d1, id, quotes, into.userId),
+          ...reading,
+          ...(page
+            ? [
+                d1.prepare(`DELETE FROM activity_log WHERE progress_id IN (${ofThePage})`).bind(id, into.userId, page.at, page.page),
+                d1.prepare(`DELETE FROM member_activity WHERE progress_id IN (${ofThePage})`).bind(id, into.userId, page.at, page.page),
+              ]
+            : []),
+          ...(reading.length ? [refreshReadState(d1, [id])] : []),
+        ]),
+      );
+      // the marker's statement first, then the quotes' one, the read's two, then the page's four
+      const added = results[1]?.meta?.changes ?? 0;
       out.quotes += added;
       out.duplicates += quotes.length - added;
+      if (start && (results[2]?.meta?.changes ?? 0) > 0) out.started++;
+      const pageAt = 2 + (start ? 2 : 0) + 3;
+      if (page && (results[pageAt]?.meta?.changes ?? 0) > 0) out.pages++;
     } else {
       const newId = await createItemWithTags(
         d1,
