@@ -17,7 +17,10 @@ holds the line from now on.
   count of removed entries it said), and `public/shown.js` — a plain file, loaded like the others — sends that
   form as **one** same-origin POST once the page is first visible (a tab opened in the background waits until
   it is looked at). `POST /notifications/seen` marks up to that id, prunes notifications past six months and
-  answers the unread counts, all in one D1 batch; `POST /feed/seen` marks up to that entry, clears the removed
+  answers the unread counts, all in one D1 batch. With nothing unread the Notifications page carries the form
+  only while some notification is past its six months (read in the watermark's own statement), with the mark as it
+  stands, so the POST moves nothing and prunes — a quiet household keeps nothing longer than the page says;
+  `POST /feed/seen` marks up to that entry, clears the removed
   count only if it still says what the page said, answers the counts — one batch — and then starts the pull.
   Both clamp the mark to the newest row there is, so a posted number can never hide what arrives later, and a
   notification or entry that lands after the render stays unread. The script sets the sidebar's and the phone
