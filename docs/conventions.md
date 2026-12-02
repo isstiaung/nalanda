@@ -130,6 +130,7 @@ constraints bullets.
   whole and counts it in `tooLong`. Never `slice` a string that is stored — a cut can leave half a character. The
   one text that is shortened is text nobody here typed: a provider's goes through `fitCandidate()` and
   `cleanDescription()`, another household's through `fitItemText()` — at a sentence or a word, with an ellipsis. A
+  description from a member's own file (Calibre's `comments`) is the member's: `tidyDescription()`, kept whole. A
   guard checks only the columns a write sets, so an item stored over a limit before limits existed can still be
   moved, tagged, lent, deleted and restored (`importItems(…, { stored: true })` is the trash's alone); its edit form
   refuses until the field is shortened. Request bodies have ceilings of their own in `src/lib/body.ts`: a new public

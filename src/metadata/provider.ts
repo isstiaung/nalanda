@@ -117,9 +117,21 @@ const unlinked = (upToLastClose: string): string => upToLastClose.replace(/\[([^
 
 /**
  * Provider blurbs arrive as markdown (Open Library) or HTML (Google Books), and item pages render
- * plain text — raw asterisks and <p> tags would show literally. Returns null for a stub.
+ * plain text — raw asterisks and <p> tags would show literally. Returns null for a stub. Fitted to what a description
+ * takes (§16 #123): a provider's text is shortened at a sentence, never refused — nobody here typed it, and an add
+ * must not fail on it.
  */
 export function cleanDescription(raw: string | null | undefined): string | null {
+  const text = tidyDescription(raw);
+  return text === null ? null : fitText(text, ITEM_TEXT_LIMITS.description);
+}
+
+/**
+ * cleanDescription's tidying alone — HTML and markdown out, a stub null — with the text kept whole, however long. For
+ * a description a member's own file carries (a Calibre catalogue's `comments`, §16 #124): an import measures it as it
+ * would be stored and leaves an over-long row out, never shortening what the household kept (§16 #123).
+ */
+export function tidyDescription(raw: string | null | undefined): string | null {
   if (!raw) return null;
   // A provider's text is anyone's to write (Open Library is edited by the public), and it has no length of its own:
   // every pattern here stops at the next opener as well as at its closer — `<[^<>]+>`, never `<[^>]+>` — so none reads
@@ -153,9 +165,7 @@ export function cleanDescription(raw: string | null | undefined): string | null 
     .replace(/`([^`]*)`/g, '$1')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-  // and it fits what a description takes (§16 #123): a provider's text is shortened at a sentence, never refused —
-  // nobody here typed it, and an add must not fail on it
-  return text.length >= MIN_DESCRIPTION ? fitText(text, ITEM_TEXT_LIMITS.description) : null;
+  return text.length >= MIN_DESCRIPTION ? text : null;
 }
 
 /**

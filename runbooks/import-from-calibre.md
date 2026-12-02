@@ -48,7 +48,9 @@ calibredb list --for-machine -f all > ~/calibre-books.json
    says now — an import never changes whether you own it; the preview counts those, and you set
    it on the book's page.
 4. **Preview (dry run)** — for the first 200 rows: how many are **new**, how many **match** books
-   already here and what those would gain, rows **left out** and why (no title), how the ratings
+   already here and what those would gain, rows **left out** and why (no title, or a value longer
+   than its field takes — a title, authors or publisher over 500 characters, a description or notes
+   over 10,000; such a row is left out whole, never cut, so shorten it in Calibre), how the ratings
    were read (out of ten, or stars out of five), and the private fields it would make. Nothing is
    written.
 5. **Import** — 200 rows a batch.
@@ -72,7 +74,7 @@ of the same file changes nothing.
 | `series`, `series_index` | Series and number |
 | `rating` | **Your** rating, 1–10. Out of ten when any rating in the file is above 5, otherwise read as stars out of five; the preview says which |
 | `languages` (first one; `eng`, `fra`, … or a name) | Language; one Nalanda has no code for is left to the household's default |
-| `comments` | Description, HTML removed (a very short one, under 40 characters, is dropped) |
+| `comments` | Description, HTML removed (a very short one, under 40 characters, is dropped; one over 10,000 characters leaves its row out — it is your file's text, so it is never shortened) |
 | `formats` | **Held as**: e-book; audiobook when every file is audio (mp3, m4b, m4a, aax…); both when it has both. Only the kind of file is read |
 | `cover`, the paths in `formats` | **never stored** — they are paths on your disk |
 | `id`, `uuid`, `size`, `library_name`, `title_sort`, `last_modified` | dropped |

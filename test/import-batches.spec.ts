@@ -163,6 +163,42 @@ describe('rows with a value longer than its field takes (§16 #123)', () => {
   });
 });
 
+describe('a Calibre catalogue’s rows left out (§16 #123, #124)', () => {
+  async function preview(csv: string, cookie: string) {
+    page.file.text = async () => csv;
+    page.picked!();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const ctx = createExecutionContext();
+      const res = await app.fetch(new Request(new URL(String(input), 'http://nalanda.test'), { ...init, headers: { ...(init.headers as object), cookie, origin: 'http://nalanda.test' } }), env, ctx);
+      await waitOnExecutionContext(ctx);
+      return res;
+    }) as typeof fetch;
+    try {
+      await page.preview!();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    return page.status.textContent;
+  }
+
+  it('says each reason — no title by Calibre’s own words, too long by the field — in the preview and the result', async () => {
+    const admin = await createUser(env.DB, { username: 'admin', passwordHash: 'pbkdf2$1$x$y', role: 'admin', mustChangePassword: false });
+    const cookie = `${SESSION_COOKIE}=${await createSessionToken(env.SESSION_SECRET, admin, Math.floor(Date.now() / 1000))}`;
+    page.library.value = String((await createLibrary(env.DB, 'E-books')).id);
+    const csv = ['title,authors,author_sort,uuid,identifiers,#genre', 'Fine,Asha,Asha,u1,,sf', `${'x'.repeat(501)},Ravi,Ravi,u2,,sf`, ',,,u3,,'].join('\n');
+
+    const said = await preview(csv, cookie);
+    expect(said).toContain('All 3 rows: 1 maps cleanly, 1 would be skipped (no title).');
+    expect(said).toContain('1 row would be left out: a title longer than 500 characters.');
+
+    await importFile(csv, cookie);
+    expect(page.status.textContent).toMatch(/^Done: 1 item added, 1 row skipped \(no title\)\./);
+    expect(page.status.textContent).toContain('1 row left out: a title longer than 500 characters.');
+    expect((await env.DB.prepare('SELECT title FROM items').all<{ title: string }>()).results).toEqual([{ title: 'Fine' }]);
+  });
+});
+
 describe('a Goodreads re-import with "also set the date added" ticked (§16 #90)', () => {
   it('dates a new book from the file always, a book already here only when asked, and says how many', async () => {
     const admin = await createUser(env.DB, { username: 'admin', passwordHash: 'pbkdf2$1$x$y', role: 'admin', mustChangePassword: false });

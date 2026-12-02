@@ -28,9 +28,10 @@ import { formatCustomCell, parseCustomCell } from './custom';
 import { formatLoansCell, parseLoansCell, type LoanDraft } from './loans';
 import { formatPlaysCell, normalizePlayers, parsePlaysCell, type CellPlay, type PersonPlay, type PlayerDraft } from './plays';
 import { formatReviewsCell, parseReviewsCell, summarizeReviews, type CellReview, type PersonReview } from './reviews';
-import { cleanSeriesName, formatSeriesNumber, parseSeriesNumber, parseSeriesTotal, parseTitleSeries, wholeSeriesName, type SeriesDraft } from './series';
+import { formatSeriesNumber, MAX_SERIES_NAME, parseSeriesNumber, parseSeriesTotal, parseTitleSeries, wholeSeriesName, type SeriesDraft } from './series';
 import { languageCode } from './search';
-import { cleanDescription } from '../metadata/provider';
+import { tidyDescription } from '../metadata/provider';
+import { importRowProblem, type TooLong } from './limits';
 
 export const EXPORT_COLUMNS = [
   'library',
@@ -1520,16 +1521,22 @@ export const ASIN_FIELD = 'ASIN';
 
 /**
  * One Calibre row: accepted as an item, or left out with the reason — the one place this importer decides it, so a
- * rule that leaves a row out (a field past its length, say) is added here and nowhere else. Nothing is cut to fit.
+ * rule that leaves a row out is added here and nowhere else. Nothing is cut to fit: a row with a value longer than its
+ * field takes — a title, the authors or the publisher over 500 characters, the description (`comments`, tidied) or
+ * notes over 10,000, a tag, the series' name — is left out whole, `tooLong` naming the field, as importRowProblem()
+ * decides it for every other importer (§16 #123).
  *
  * A book, held as an e-book (or audiobook: calibreFormats), owned or not as the import page's choice says. Authors
  * from `authors`, else `author_sort`; ISBNs from `isbn`, then the identifiers; `comments` through the providers'
- * cleaner (cleanDescription — HTML out); `pubdate`'s day; the first of `languages` as ISO 639-1, an unknown one left
+ * tidying (tidyDescription — HTML out, kept whole); `pubdate`'s day; the first of `languages` as ISO 639-1, an unknown one left
  * to the household's default; `timestamp` as the date added (§16 #90); `series` with `series_index`; `rating` as the
  * importer's, 1–10. Calibre keeps no reading: the row brings no read. Its ASIN, custom columns and any column nobody
  * recognises are `unknown` — private custom fields (§16 #119). Never a path: `formats` is read for kinds, `cover` not at all.
  */
-export function acceptCalibreRow(row: Record<string, string>, opts: CalibreOptions): { row: MappedRow } | { left: RowLeftOut } {
+export function acceptCalibreRow(
+  row: Record<string, string>,
+  opts: CalibreOptions,
+): { row: MappedRow } | { left: RowLeftOut } | { tooLong: TooLong } {
   const { r, headers } = keyedRow(row, calibreKey);
   const title = r['title'];
   if (!title) return { left: 'no_title' };
@@ -1537,7 +1544,7 @@ export function acceptCalibreRow(row: Record<string, string>, opts: CalibreOptio
   const ids = calibreIdentifiers(r['identifiers']);
   const isbn13 = isbn13Of(r['isbn'] ?? '') ?? ids.isbn13;
   const isbn10 = isbn10Of(r['isbn'] ?? '') ?? ids.isbn10;
-  const seriesName = cleanSeriesName(r['series']);
+  const seriesName = wholeSeriesName(r['series']); // whole: a name too long leaves the row out, below (§16 #123)
   const language = languageFromProvider((r['languages'] || r['language'] || '').split(/[,;&|]/)[0]?.trim());
   const rest = leftover(r, headers, KNOWN_CALIBRE, NO_FACTS);
   const unknown: UnknownCell[] = [
@@ -1545,36 +1552,38 @@ export function acceptCalibreRow(row: Record<string, string>, opts: CalibreOptio
     // a custom column's field is named without Calibre's mark: "#genre" is the field "genre"
     ...rest.unknown.map((u) => ({ name: u.name.trim().replace(CALIBRE_CUSTOM, ''), value: u.value })),
   ];
-  return {
-    row: {
-      series: seriesName ? { name: seriesName, number: parseSeriesNumber(r['series_index']) ?? null } : null,
-      item: {
-        mediaType: 'book',
-        title,
-        creators: calibreAuthors(r['authors'] || r['author'] || r['author_sort']),
-        isbn13,
-        isbn10Upc: isbn10,
-        publisher: r['publisher'] || null,
-        published: calibreDay(r['pubdate']),
-        description: cleanDescription(r['comments']),
-        length: null,
-        status: 'not_started',
-        rating: calibreRating(r['rating'], opts.ratingOutOfTen),
-        review: null,
-        // columns someone added to the file, as every mapper takes them (never details)
-        notes: r['notes'] || null,
-        location: oneLine(r['location']),
-        copies: opts.owned ? 1 : 0,
-        beganOn: null,
-        completedOn: null,
-        ...addedAtOf(calibreDay(r['timestamp']) ?? undefined),
-        formats: calibreFormats(r['formats']),
-        ...(language ? { language } : {}),
-        details: '{}',
-      },
-      tags: (r['tags'] ?? '').split(',').map((t) => t.trim()).filter(Boolean),
-      ...(unknown.length ? { unknown } : {}),
-      ...(rest.reserved.length ? { reserved: rest.reserved } : {}),
+  const mapped: MappedRow = {
+    series: seriesName ? { name: seriesName, number: parseSeriesNumber(r['series_index']) ?? null } : null,
+    item: {
+      mediaType: 'book',
+      title,
+      creators: calibreAuthors(r['authors'] || r['author'] || r['author_sort']),
+      isbn13,
+      isbn10Upc: isbn10,
+      publisher: r['publisher'] || null,
+      published: calibreDay(r['pubdate']),
+      // the member's file, so kept whole and measured — never fitted as a provider's would be (§16 #123, #124)
+      description: tidyDescription(r['comments']),
+      length: null,
+      status: 'not_started',
+      rating: calibreRating(r['rating'], opts.ratingOutOfTen),
+      review: null,
+      // columns someone added to the file, as every mapper takes them (never details)
+      notes: r['notes'] || null,
+      location: oneLine(r['location']),
+      copies: opts.owned ? 1 : 0,
+      beganOn: null,
+      completedOn: null,
+      ...addedAtOf(calibreDay(r['timestamp']) ?? undefined),
+      formats: calibreFormats(r['formats']),
+      ...(language ? { language } : {}),
+      details: '{}',
     },
+    tags: (r['tags'] ?? '').split(',').map((t) => t.trim()).filter(Boolean),
+    ...(unknown.length ? { unknown } : {}),
+    ...(rest.reserved.length ? { reserved: rest.reserved } : {}),
   };
+  // over a field's limit: the row is left out whole and counted by what was too long, never cut (§16 #123)
+  const tooLong = importRowProblem(mapped, MAX_SERIES_NAME);
+  return tooLong ? { tooLong } : { row: mapped };
 }

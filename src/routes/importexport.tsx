@@ -315,7 +315,12 @@ importexport.post('/api/import', async (c) => {
     if (format === 'calibre') {
       const accepted = acceptCalibreRow(row, calibre);
       if ('row' in accepted) mapped.push(accepted.row);
-      else {
+      else if ('tooLong' in accepted) {
+        // a value longer than its field takes: counted with every other importer's, by what was too long (§16 #123)
+        const reason = tooLongReason(accepted.tooLong);
+        tooLong.set(reason, (tooLong.get(reason) ?? 0) + 1);
+        skipped++;
+      } else {
         left[accepted.left] = (left[accepted.left] ?? 0) + 1;
         skipped++;
       }
@@ -442,7 +447,7 @@ importexport.post('/api/import', async (c) => {
   }
   if (format === 'calibre') {
     const done = await mergeCalibreItems(c.env.DB, withOwners, false, writerOf(c), { fields: customFields, mayCreate });
-    return c.json({ inserted: done.inserted, merged: done.merged, skipped, format, unknown: done.unknown, left, calibre: { added: done.added, unchanged: done.unchanged, notOwnedKept: done.notOwnedKept } });
+    return c.json({ inserted: done.inserted, merged: done.merged, skipped, tooLong: leftOut, format, unknown: done.unknown, left, calibre: { added: done.added, unchanged: done.unchanged, notOwnedKept: done.notOwnedKept } });
   }
   // the fields the batch's unrecognised columns need are made at the head of the items' own batch (§16 #39, #119)
   const planned = withUnknownColumns(c.env.DB, withOwners, customFields, mayCreate);

@@ -4,7 +4,8 @@
 // export was to hand (docs/decisions/124 lists the columns to check against one).
 import { createExecutionContext, env, waitOnExecutionContext } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { createItem, createLibrary, createShare, listCustomFields, setItemTags } from '../src/db/queries';
+import { createItem, createLibrary, createShare, listCustomFields, mergeCalibreItems, setItemTags } from '../src/db/queries';
+import { FieldTooLongError } from '../src/lib/limits';
 import {
   acceptCalibreRow,
   calibreFormats,
@@ -65,7 +66,7 @@ const HEADERS = Object.keys(FILE[0]!);
 const OWNED = { owned: true, ratingOutOfTen: true };
 const accepted = (row: Record<string, string>, opts = OWNED): MappedRow => {
   const out = acceptCalibreRow(row, opts);
-  if (!('row' in out)) throw new Error(`left out: ${out.left}`);
+  if (!('row' in out)) throw new Error(`left out: ${'left' in out ? out.left : out.tooLong.label}`);
   return out.row;
 };
 const byTitle = (title: string) => FILE.find((r) => r['title'] === title)!;
@@ -199,6 +200,42 @@ describe('a Calibre row', () => {
     const item = { ...m.item, id: 1, libraryId: 1 } as unknown as Item;
     expect(JSON.stringify(toPublicItem(item))).not.toMatch(/SENTINEL|Kindle/);
     expect(JSON.stringify(toConnectionItem(item))).not.toMatch(/SENTINEL|Kindle/);
+  });
+});
+
+describe('a Calibre row over a field’s limit (§16 #123)', () => {
+  const problem = (values: Record<string, string>) => {
+    const out = acceptCalibreRow(calibre({ title: 'A', authors: 'B', ...values }), OWNED);
+    return 'tooLong' in out ? { field: out.tooLong.field, max: out.tooLong.max } : 'row' in out ? 'accepted' : out.left;
+  };
+
+  it('is left out whole, the field named — a title, the authors or the publisher past 500 characters, notes past 10,000 — never cut', () => {
+    expect(problem({ title: 'x'.repeat(500) })).toBe('accepted');
+    expect(problem({ title: '📚'.repeat(500) })).toBe('accepted'); // characters, not UTF-16 units
+    expect(problem({ title: 'x'.repeat(501) })).toEqual({ field: 'title', max: 500 });
+    expect(problem({ authors: 'y'.repeat(501) })).toEqual({ field: 'creators', max: 500 });
+    expect(problem({ publisher: 'p'.repeat(501) })).toEqual({ field: 'publisher', max: 500 });
+    expect(problem({ notes: 'n'.repeat(10_000) })).toBe('accepted');
+    expect(problem({ notes: 'n'.repeat(10_001) })).toEqual({ field: 'notes', max: 10_000 });
+    expect(problem({ series: 's'.repeat(201) })).toEqual({ field: 'series', max: 200 });
+    expect(problem({ tags: `fine, ${'t'.repeat(101)}` })).toEqual({ field: 'tags', max: 100 });
+  });
+
+  it('the description is the member’s file, not a provider’s: measured as it would be stored, kept whole, and its row left out past 10,000', () => {
+    // markup around exactly 10,000 characters of text: the cell is longer, what is stored is not — and it is kept whole
+    const whole = accepted(calibre({ title: 'A', comments: `<div><p>${'d'.repeat(10_000)}</p></div>` }));
+    expect(whole.item.description).toBe('d'.repeat(10_000));
+    // one more and the row is left out — never ended at a sentence with an ellipsis, as a provider's blurb would be
+    expect(problem({ comments: `<div><p>${'Sentence. '.repeat(1_000)}d</p></div>` })).toEqual({ field: 'description', max: 10_000 });
+  });
+
+  it('and the writer refuses one a caller didn’t check', async () => {
+    const shelf = await createLibrary(env.DB, 'E-books');
+    const row = accepted(calibre({ title: 'A', authors: 'B' }));
+    // as the route hands it on (no reads or reviews of its own: Calibre keeps none)
+    const long = { ...row, item: { ...row.item, libraryId: shelf.id, title: 'x'.repeat(501) } } as unknown as Parameters<typeof mergeCalibreItems>[1][number];
+    await expect(mergeCalibreItems(env.DB, [long])).rejects.toBeInstanceOf(FieldTooLongError);
+    expect(await rows('SELECT id FROM items')).toEqual([]);
   });
 });
 
@@ -475,6 +512,31 @@ describe('through the Import page', () => {
     expect(await rows('SELECT id FROM reading_progress')).toEqual([]);
     expect(await rows('SELECT * FROM import_in_progress')).toEqual([]); // the marker never outlasts the batch
     expect(await rows('SELECT * FROM acting')).toEqual([]);
+  });
+
+  it('leaves a row over a field’s limit out whole and counts it as every importer does — a book here it matches gains nothing (§16 #123)', async () => {
+    const asha = await member('asha', 'admin');
+    const shelf = await createLibrary(env.DB, 'E-books');
+    const kindred = await createItem(env.DB, { libraryId: shelf.id, mediaType: 'book', title: 'Kindred', creators: 'Octavia E. Butler', isbn13: '9780807083697', formats: 'paperback', copies: 1, details: '{}' });
+    const file = [
+      ...FILE,
+      calibre({ title: 'x'.repeat(501), authors: 'Somebody' }),
+      calibre({ title: 'Long blurb', authors: 'Somebody', comments: `<p>${'d'.repeat(10_001)}</p>` }),
+      // the book here, by its ISBN — with a publisher too long, so nothing of the row reaches it
+      calibre({ title: 'Kindred', authors: 'Octavia E. Butler', isbn: '9780807083697', publisher: 'p'.repeat(501), formats: 'epub', tags: 'from calibre' }),
+    ];
+    const tooLong = [
+      { reason: 'a title longer than 500 characters', rows: 1 },
+      { reason: 'a description longer than 10,000 characters', rows: 1 },
+      { reason: 'a publisher longer than 500 characters', rows: 1 },
+    ];
+    const preview = await call(asha, { libraryId: shelf.id, rows: file, dryRun: true });
+    expect(preview).toMatchObject({ format: 'calibre', mapped: 4, skipped: 4, left: { no_title: 1 }, tooLong, fresh: 4, merged: 0 });
+    const done = await call(asha, { libraryId: shelf.id, rows: file });
+    expect(done).toMatchObject({ inserted: 4, merged: 0, skipped: 4, left: { no_title: 1 }, tooLong });
+    expect(await rows('SELECT title FROM items WHERE title = ?1 OR length(title) > 500', 'Long blurb')).toEqual([]);
+    expect(await item('Kindred')).toMatchObject({ id: kindred.id, formats: 'paperback', publisher: null });
+    expect(await tagsOf(kindred.id)).toEqual([]);
   });
 
   it('costs no more D1 calls than a Goodreads batch of the same shape, however many books match', async () => {

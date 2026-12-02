@@ -65,7 +65,9 @@ file's tags, the importer's rating where they had given none. Nothing typed is c
 import changes nothing. The rest are added, **owned** unless the page's choice says "Catalogue them as
 not owned"; a matched book keeps whatever it says now. No file path, Calibre id or library name is
 stored; a Kindle ASIN and Calibre's `#custom` columns become private custom fields; Calibre keeps no
-reading, so none is made. The column names were taken from Calibre's documentation, not a real export.
+reading, so none is made. A row over a field's limit is left out whole, as any importer's is (its
+`comments` too: the member's text, measured with its HTML gone, never shortened). The column names were
+taken from Calibre's documentation, not a real export.
 [runbooks/import-from-calibre.md](../../runbooks/import-from-calibre.md).
 
 **Date added, from the file** ([#90](../decisions/090-import-date-added.md)): a new book is dated by

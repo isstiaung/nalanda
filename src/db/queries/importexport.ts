@@ -689,6 +689,9 @@ export async function mergeCalibreItems(
   custom?: { fields: CustomField[]; mayCreate: boolean },
 ): Promise<CalibreImportResult> {
   const added: CalibreAdded = { formats: 0, isbns: 0, editions: 0, series: 0, tags: 0, ratings: 0 };
+  // the last guard behind acceptCalibreRow (§16 #123): a row over a limit is never written, matched or new — the
+  // matched books' writes (their ISBNs, an edition, a series, tags) take only values a checked row carries
+  for (const r of rows) assertImportRow(r, MAX_SERIES_NAME);
   if (!rows.length) return { inserted: 0, merged: 0, added, unchanged: 0, notOwnedKept: 0 };
   const person = rows[0]!.item.addedBy ?? null;
   const existing = await db(d1)

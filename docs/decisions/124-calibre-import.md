@@ -17,16 +17,32 @@ to hand — see **Unverified**, which is the part to check.
   `title_sort`, `series_index`, `identifiers`, `uuid`, `library_name`, `pubdate` — after our own export and the
   three reading sites, before libib, the fallback. Header case, spacing and order don't matter.
 - **One place decides a row** (`acceptCalibreRow()`): accepted as an item, or left out with a reason the
-  preview and the result both name (today only "no title"). A rule that leaves a row out — a field past its
-  length — is added there; nothing is cut to fit.
+  preview and the result both name — "no title", or a value past its field's length. Nothing is cut to fit.
+- **Field limits (#123) hold as for every importer.** A row whose title, authors or publisher is over 500
+  characters, whose description or notes are over 10,000, or with a tag over 100 or a series' name over 200
+  (`wholeSeriesName()`, never the cutting `cleanSeriesName()`), is **left out whole** and counted by the field —
+  `acceptCalibreRow()` asks `importRowProblem()` of the row it mapped, and the route counts it in the same
+  `tooLong` report (`[{ reason, rows }]`) the other formats' rows go to, in the preview and the result; `left`
+  keeps Calibre's own reasons. A book here such a row would match gains nothing from it. `mergeCalibreItems()`
+  guards behind it with `assertImportRow()`, as `mergeImportItems()` does, so a caller that didn't check can write
+  nothing over a limit — new or matched: its writes to a matched book (ISBNs, an edition, a series, tags) take only
+  values a checked row carries. The ASIN's custom value is ten characters by its shape, inside a custom text
+  field's 500, and takes the unknown-column path (#119), which leaves out any value over that.
+- **`comments` is the member's data, not a provider's: kept whole, and its row left out when too long.** Calibre
+  often fills `comments` from a metadata source, but the cell is in the member's own file and may be what they
+  wrote or edited, and the owner's rule for #123 is that an import skips an over-long row and never truncates.
+  So the description goes through `tidyDescription()` — `cleanDescription()`'s HTML and markdown tidying without
+  its fit — and is measured as it would be stored (markup gone), not as the cell's raw length: a blurb of 10,000
+  characters wrapped in HTML still comes in, whole. `cleanDescription()`, which shortens at a sentence with an
+  ellipsis, stays for providers' text only; the two are one tidying, so they never disagree on what is stored.
 - **The mapping.** A book. `authors` (joined with " & "; a "Last, First" piece turned round; `author_sort` only
   when `authors` is empty) → creators. `isbn`, then `identifiers`' `isbn:` → ISBN-13 or ISBN-10. `publisher`.
   `pubdate`'s day → published (Calibre's "undefined" date, the year 101, is none). `timestamp`'s day → the date
   added (#90). `tags` → tags. `series` + `series_index` → the series (#52; an index without a series is nothing
   — Calibre writes 1.0 on every book). The first of `languages` → ISO 639-1 through `languageFromProvider()`
   (`eng` → en, `fra`/`fre` → fr); one it does not know is left to the household's default. `comments` → the
-  description through the providers' `cleanDescription()` — no second HTML cleaner; like a provider's blurb,
-  one under 40 characters is dropped. Calibre keeps no reading, so no read is made and status is Not started.
+  description through the providers' tidying, `tidyDescription()` — no second HTML cleaner, and no fit (above);
+  like a provider's blurb, one under 40 characters is dropped. Calibre keeps no reading, so no read is made and status is Not started.
 - **Held as** (#75): `ebook`. `formats` is read only for the kind of each file — what follows the last full
   stop — and when **every** file is audio (mp3, m4b, m4a, aax…) the book is `audiobook` instead; with both
   kinds, both. A row naming no file is still an e-book: it is in a Calibre library.
@@ -91,6 +107,6 @@ edition or `details`; an import that marks a book here owned, re-dates it or rew
 a rating's scale row by row; a Calibre page count (Calibre has none — a plugin's `#pages` is a custom column
 like any other; mapping it to `length` would be a small later change); server-side parsing of either file.
 
-Touches #14 (matching), #39 and #40 (the batch and its marker), #43 (whose a rating is), #52, #75, #76, #90,
+Touches #14 (matching), #39 and #40 (the batch and its marker), #123 (field limits), #43 (whose a rating is), #52, #75, #76, #90,
 #95 and #119 (where the ASIN and custom columns go). `test/calibre-import.spec.ts` holds it, with
 [runbooks/import-from-calibre.md](../../runbooks/import-from-calibre.md).
