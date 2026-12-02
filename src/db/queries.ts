@@ -82,6 +82,28 @@ export {
   forgetLoginAttempt,
 } from './queries/accounts';
 export {
+  type SyncCaller,
+  type SyncAuth,
+  type SyncedProgress,
+  KOSYNC_THROTTLE_SQL,
+  kosyncCheck,
+  kosyncCheckCounting,
+  kosyncProgress,
+  kosyncReport,
+  type KosyncDevice,
+  type KosyncDocument,
+  createKosyncDevice,
+  revokeKosyncDevice,
+  type Koreader,
+  koreaderStatements,
+  koreaderFrom,
+  kosyncDocument,
+  linkKosyncDocument,
+  unlinkKosyncDocument,
+  dismissKosyncDocument,
+  restoreKosyncDocuments,
+} from './queries/kosync';
+export {
   listLibraries,
   type ShelfTotals,
   type Holding,

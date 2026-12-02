@@ -720,6 +720,11 @@ export async function deleteUser(d1: D1Database, id: number, by?: number): Promi
       // go with it by cascade, and are cleared here too, so the batch says everything that leaves with them.
       d1.prepare('DELETE FROM shares WHERE want_user_id = ?1').bind(id),
       d1.prepare('DELETE FROM wants WHERE user_id = ?1').bind(id),
+      // their KOReader devices and what those reported (§16 #116): a device's password must sign nothing in for whoever
+      // is given this id next, and a list of the files on someone's e-reader is nobody's to keep. Both would go by
+      // cascade; said here, so the batch says everything that leaves with them.
+      d1.prepare('DELETE FROM kosync_documents WHERE user_id = ?1').bind(id),
+      d1.prepare('DELETE FROM kosync_devices WHERE user_id = ?1').bind(id),
       d1.prepare('DELETE FROM users WHERE id = ?1').bind(id),
     ]);
   } catch (err) {
@@ -823,6 +828,7 @@ export async function listApiTokens(d1: D1Database, userId: number): Promise<Arr
 export async function userWithTokens(
   d1: D1Database,
   userId: number,
+  more: D1PreparedStatement[] = [], // another panel's statements, in the same call: what they read comes back as `more`
 ): Promise<{
   displayName: string | null;
   locale: string | null;
@@ -830,8 +836,9 @@ export async function userWithTokens(
   devices: DeviceRow[];
   recoveryMade: string | null;
   recoveryTag: string;
+  more: D1Result[];
 }> {
-  const [u, t, sd, rc] = await d1.batch([
+  const [u, t, sd, rc, ...rest] = await d1.batch([
     d1.prepare('SELECT display_name AS displayName, locale FROM users WHERE id = ?1').bind(userId),
     d1.prepare('SELECT id, name, created_at AS createdAt FROM api_tokens WHERE user_id = ?1 ORDER BY id').bind(userId),
     // the devices signed in (§16 #98), in the same call: only those still in the account's key and generation and
@@ -849,6 +856,7 @@ export async function userWithTokens(
         'SELECT r.created_at AS createdAt, substr(r.code_hash, 1, 16) AS tag FROM recovery_codes r JOIN users u ON u.id = r.user_id AND u.session_key = r.session_key WHERE r.user_id = ?1',
       )
       .bind(userId),
+    ...more,
   ]);
   const row = (u?.results ?? [])[0] as { displayName: string | null; locale: string | null } | undefined;
   return {
@@ -858,6 +866,7 @@ export async function userWithTokens(
     devices: (sd?.results ?? []) as DeviceRow[],
     recoveryMade: ((rc?.results ?? [])[0] as { createdAt: string } | undefined)?.createdAt ?? null,
     recoveryTag: ((rc?.results ?? [])[0] as { tag: string } | undefined)?.tag ?? '',
+    more: rest,
   };
 }
 
