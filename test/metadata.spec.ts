@@ -124,6 +124,17 @@ describe('provider query cleaning (cover backfill pass 2)', () => {
     expect(searchableTitle('Lectures from Colombo to Almora (Hard bound)')).toBe('Lectures from Colombo to Almora');
   });
 
+  // The bracket pattern starts over at every space and every opening bracket, and a title has no length of its own:
+  // twenty thousand of either took a second of each backfill pass that reached the item. At this length the unbounded
+  // pattern took many seconds here; bounded, it takes under a millisecond.
+  it('reads a title only as far as any real one goes', () => {
+    const started = Date.now();
+    expect(searchableTitle('('.repeat(40_000))).toBe('('.repeat(500)); // MAX_TITLE_PARSED of them, nothing closing any
+    expect(searchableTitle(`Neuromancer${' '.repeat(40_000)}(Sprawl, #1)`)).toBe('Neuromancer');
+    expect(searchableTitle(`Neuromancer (Sprawl, #1)${'['.repeat(40_000)}`)).toMatch(/^Neuromancer \[{1,500}$/);
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
   it('searches the main title, not the subtitle', () => {
     expect(searchableTitle('Disciplined Entrepreneurship: 24 Steps to a Successful Startup')).toBe(
       'Disciplined Entrepreneurship',
@@ -168,6 +179,32 @@ describe('description cleaning', () => {
   it('strips the HTML Google Books returns', () => {
     expect(cleanDescription('<p>A novel about <i>everything</i> &amp; nothing at all, at length.</p>')).toBe(
       'A novel about everything & nothing at all, at length.',
+    );
+  });
+
+  // A provider's text is anyone's to write — Open Library's is edited by the public — and has no length of its own.
+  // `<[^>]+>` and the link patterns read on to the end of the text from every "<", "[" or "](" that nothing closed:
+  // twenty thousand of one took half a second of the lookup or backfill pass that met them, and many times that here.
+  it('cleans text of any length in time that grows with it, whatever it is made of', () => {
+    const n = 40_000;
+    const tail = ' and then forty characters or more of ordinary text.';
+    const started = Date.now();
+    const HOSTILE = ['<', '[', '[a](', '[a][', '](', '**', '__a', '`', '> ', '<br ', ' *a', '&', '# '];
+    for (const hostile of HOSTILE) {
+      // cleaned in time, and made to fit what a description holds (§16 #123): shortened, never refused
+      expect([...cleanDescription(hostile.repeat(n / hostile.length) + tail)!].length, hostile).toBeLessThanOrEqual(10_000);
+    }
+    expect(cleanDescription(`A line${' '.repeat(n)}\n${' '.repeat(n)}and another, with a long gap before the break.`)).toBe('A line…'); // what fits of it
+    expect(cleanDescription(`A line${' '.repeat(4_000)}\n${' '.repeat(4_000)}and another, with a long gap before the break.`)).toContain('and another');
+    expect(Date.now() - started).toBeLessThan(1000);
+    // one that fits keeps its end, whatever it is made of
+    for (const hostile of HOSTILE) expect(cleanDescription(hostile.repeat(4_000 / hostile.length) + tail), hostile).toContain('ordinary text');
+    // and links read as they always did: an address with a bracket of its own still ends at the first ")"
+    expect(cleanDescription('See [the book](https://example.com/a_(novel)) and [another](https://example.com/b), then <b>this</b>, at length.')).toBe(
+      'See the book) and another, then this, at length.',
+    );
+    expect(cleanDescription('An unclosed [bracket and a (parenthesis stay as they were written, and a < b stays too.')).toBe(
+      'An unclosed [bracket and a (parenthesis stay as they were written, and a < b stays too.',
     );
   });
 

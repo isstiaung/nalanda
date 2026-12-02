@@ -52,6 +52,24 @@ describe('the web app manifest', () => {
     });
   });
 
+  it('offers Reading now and adding an item when its icon is long-pressed (§16 #126), each a page of the app with an icon', async () => {
+    const { shortcuts } = (await (await asset('/manifest.webmanifest')).json()) as {
+      shortcuts: Array<{ name: string; short_name: string; url: string; icons: Array<{ src: string }> }>;
+    };
+    expect(shortcuts.map((s) => [s.name, s.short_name, s.url])).toEqual([
+      ['Reading now', 'Reading', '/now'],
+      ['Scan a barcode', 'Scan', '/add'],
+    ]);
+    for (const s of shortcuts) {
+      expect((await asset(s.icons[0]!.src)).status, s.name).toBe(200);
+      // a page the app has, behind sign-in like every other: signed out, it asks for one
+      const ctx = createExecutionContext();
+      const res = await app.fetch(new Request(`${ORIGIN}${s.url}`, { redirect: 'manual' }), env, ctx);
+      await waitOnExecutionContext(ctx);
+      expect(res.status, s.url).toBe(302);
+    }
+  });
+
   it('takes its colours from the design system: palm-leaf paper, as the light theme-color says', async () => {
     const manifest = (await (await asset('/manifest.webmanifest')).json()) as { theme_color: string; background_color: string };
     const css = await (await asset('/app.css')).text();

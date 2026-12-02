@@ -4,7 +4,7 @@ import { createExecutionContext, env, waitOnExecutionContext } from 'cloudflare:
 import { describe, expect, it } from 'vitest';
 import { addQuote, createLibrary, createShare, deleteItem, deleteUser, getItem, listMembersWithKeys, listTrash, memberKeys, quotesOf, restoreFromTrash, updateSiteSettings } from '../src/db/queries';
 import { mapNalandaRow } from '../src/lib/csv';
-import { cleanKindleBook, cleanQuote, formatQuotesCell, MAX_QUOTES_PER_ITEM, parseQuotesCell } from '../src/lib/quotes';
+import { cleanKindleBook, cleanQuote, formatQuotesCell, MAX_QUOTE_NOTE, MAX_QUOTE_TEXT, MAX_QUOTES_PER_ITEM, parseQuotesCell, quoteNote, quoteText } from '../src/lib/quotes';
 import { newShareToken, toPublicItem } from '../src/lib/share';
 import { clearSharePageCache } from '../src/routes/share';
 import app from '../src/index';
@@ -30,6 +30,20 @@ describe('the quotes library', () => {
       highlights: [{ text: 'A house', page: 'p. 1', note: null, at: null }],
     });
     expect(cleanKindleBook({ title: 'x', highlights: [] })).toBeNull();
+  });
+
+  // A quote's text is tidied before it is cut to its length, and the tidying was `/[ \t]+\n/g`: it started over at
+  // every blank of a run no line break ended, so forty thousand spaces in a quote, a note or a Kindle highlight took
+  // two seconds of one request, and as long here; taken from each run's first blank, it takes under a millisecond.
+  it('tidies text of any length in time that grows with it, not with its square', () => {
+    const gap = ' '.repeat(40_000);
+    const started = Date.now();
+    expect(quoteText(`a${gap}b`)).toBe(`a${gap}b`.slice(0, MAX_QUOTE_TEXT));
+    expect(quoteNote(`a${gap}\tb`)).toHaveLength(MAX_QUOTE_NOTE);
+    expect(quoteText(`a${gap}\n${gap}b \t\n\nc${gap}`)).toBe(`a\n${gap}b\n\nc`.slice(0, MAX_QUOTE_TEXT));
+    expect(quoteText('  a  \n b \t\n\nc  ')).toBe('a\n b\n\nc'); // and as it always tidied
+    expect(cleanKindleBook({ title: 'x', highlights: [{ text: `a${gap}b`, note: `n${gap}n` }] })?.highlights[0]?.text).toHaveLength(MAX_QUOTE_TEXT);
+    expect(Date.now() - started).toBeLessThan(500);
   });
 });
 

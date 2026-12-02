@@ -24,6 +24,12 @@ const SYSTEMS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bLinux\b/, 'Linux'],
 ];
 
+/** The system in a device's name ("Chrome · macOS" → "macOS"), or null when the name has none: for telling two devices apart in words. */
+export function systemOf(name: string): string | null {
+  const last = name.split(' · ').pop() ?? '';
+  return SYSTEMS.some(([, system]) => system === last) ? last : null;
+}
+
 /** A device's name from its User-Agent: browser · system, either alone when the other isn't recognised. */
 export function deviceName(userAgent: string | null | undefined): string {
   const ua = (userAgent ?? '').slice(0, 512);

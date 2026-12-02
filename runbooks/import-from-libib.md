@@ -40,9 +40,17 @@ so a do-over is just delete-and-retry.
 | `purchase_price` / `purchase_currency`, if the file has them (a Nalanda export) | the purchase price, in that currency — never in details |
 | `added` (the day libib catalogued it) | the item's date added, which newest-first order and "Unread for years" count from (ARCH.md §16 #90) |
 | `added_by` (a Nalanda export: who added the item, by username; empty for a member removed since) | who added it — the member of that name when an admin imports, otherwise you; an empty cell or a name nobody here has is you |
-| anything else (`ensemble`, `esrb`, `aspect_ratio`, …) | kept losslessly in the item's details JSON |
+| libib's other columns (`ensemble`, `esrb`, `aspect_ratio`, `number_of_discs`, `number_of_players`, `age_group`, `review_date`, `ddc`, `lcc`, `lccn`, `oclc`) | kept in the item's details, which share pages show |
+| `author` / `authors`, `isbn`, in a spreadsheet of your own | creators; the ISBN-13 or ISBN-10, whichever the cell holds |
+| any other column — one you added, or any spreadsheet's | a **private custom field** of that name (text), made by the import and shown on the item's page; never on a share page unless an admin switches the field on under **Members** (ARCH.md §16 #119). The preview names them. A household has ten fields: columns past that are skipped and named, as are all of them in a member's import unless a field of that name already exists |
 
 Rows without a title are skipped and counted; nothing is silently dropped.
+
+A row with a value longer than its field takes — a title, creators or publisher over 500 characters, a
+description, notes or a review over 10,000, a tag over 100, a series' name over 200 — is **left out whole and
+counted**, with the field named, in the preview and in the result ("3 rows left out: a title longer than 500
+characters"); nothing is ever cut to fit (ARCH.md §16 #123). Shorten the value in the file and import those rows
+again.
 
 A **Nalanda export that lost a column** in a spreadsheet (`details`, say) is no longer recognised
 as one and is read as a libib file — the preview says so. Its type, identifiers, dates, location,

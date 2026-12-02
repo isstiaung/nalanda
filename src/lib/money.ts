@@ -74,7 +74,9 @@ export function parseMoney(raw: unknown, currency: string): MoneyParse {
   if (!m) return { ok: false, problem: `Enter the price as a number in ${currency}, like 499 or 12.50.` };
   const whole = m[1]!.replaceAll(',', '').replace(/^0+(?=\d)/, '');
   const digits = currencyDigits(currency);
-  const fraction = (m[2] ?? '').replace(/0+$/, '');
+  // trailing zeros, the run taken from its first zero only (the lookbehind): `/0+$/` alone starts over at every zero
+  // of a run that a later digit ends, and "1." with forty thousand zeros and a 1 cost seconds to refuse
+  const fraction = (m[2] ?? '').replace(/(?<!0)0+$/, '');
   if (fraction.length > digits) {
     return {
       ok: false,

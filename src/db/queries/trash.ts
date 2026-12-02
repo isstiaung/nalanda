@@ -62,6 +62,17 @@ export function historyOf(result: D1Result | undefined): HistoryEntry[] {
 /** How long a deleted item can be restored. Past it, the row and its cover's object are purged. */
 export const TRASH_DAYS = 30;
 
+/**
+ * How many bytes of players a snapshot nests under its plays (§16 #108). D1 refuses a value over 2,000,000 bytes, and
+ * a snapshot is one value: within the app's own caps — 5,000 plays, 20 players each, a guest's name 40 characters of
+ * up to four bytes — a game's seats alone come to some 19 MB, and its delete failed, whole. So the snapshot keeps every
+ * play, and the players of the newest plays up to this many bytes of them; an older play past it comes back from the
+ * trash without its players. A million bytes is some 29,000 members' seats (34 bytes each) or 13,000 guests' with
+ * 40-letter names — 5,000 plays of a household of five, entire — and leaves the other million for the plays
+ * themselves (at most 280 kB) and the rest of the item.
+ */
+export const TRASH_SEATS_BYTES = 1_000_000;
+
 /** SQL text for one JSON array of objects over `from`, in `order` — wrapped in json() so it nests as JSON, not as a string. */
 const jsonRows = (fields: string, from: string, order = 'id') =>
   `json((SELECT coalesce(json_group_array(json_object(${fields})), '[]') FROM (SELECT * FROM ${from} ORDER BY ${order})))`;
@@ -69,7 +80,9 @@ const jsonRows = (fields: string, from: string, order = 'id') =>
 /**
  * The snapshot an item leaves in the trash, built by SQLite in the delete's own batch. The item's columns come from
  * the schema, so a column added later is in the snapshot the day it exists (a test holds the keys to the table's);
- * what hangs off it is each dependent table as the import's row shape takes it back (ImportRow).
+ * what hangs off it is each dependent table as the import's row shape takes it back (ImportRow). Every play is in
+ * it, and its players while they fit: the newest plays' first — a running total of their bytes, newest play first —
+ * up to TRASH_SEATS_BYTES, so a game's delete can't fail on the size of who played it.
  */
 function trashPayloadSql(): string {
   const cols = Object.entries(getTableColumns(s.items))
@@ -84,10 +97,19 @@ function trashPayloadSql(): string {
     'reviews', ${jsonRows("'userId', user_id, 'rating', rating, 'review', review, 'reviewedAt', reviewed_at, 'ratedAt', rated_at", 'reviews WHERE item_id = i.id')},
     'loans', ${jsonRows("'borrower', borrower, 'loanedOn', loaned_on, 'dueOn', due_on, 'returnedOn', returned_on, 'contact', contact, 'note', note, 'edition', edition", 'loans WHERE item_id = i.id')},
     'borrows', ${jsonRows("'borrower', lender, 'loanedOn', borrowed_on, 'dueOn', due_on, 'returnedOn', returned_on, 'contact', contact, 'note', note", 'borrows WHERE item_id = i.id')},
-    'plays', json((SELECT coalesce(json_group_array(json_object('playedOn', pl.played_on, 'loggedBy', pl.logged_by,
-        'players', json((SELECT coalesce(json_group_array(json_object('userId', pp.user_id, 'name', pp.name, 'won', pp.won)), '[]')
-                         FROM (SELECT * FROM play_players WHERE play_id = pl.id ORDER BY id) pp)))), '[]')
-      FROM (SELECT * FROM plays WHERE item_id = i.id ORDER BY id) pl)),
+    'plays', json((SELECT coalesce(json_group_array(json_object('playedOn', pl.played_on, 'loggedBy', pl.logged_by, 'players', json(pl.seats))), '[]')
+      FROM (
+        SELECT played_on, logged_by,
+               CASE WHEN sum(CASE WHEN seats = '[]' THEN 0 ELSE length(CAST(seats AS BLOB)) END) OVER (ORDER BY id DESC) <= ${TRASH_SEATS_BYTES}
+                    THEN seats ELSE '[]' END AS seats
+        FROM (
+          SELECT p.id, p.played_on, p.logged_by,
+                 (SELECT coalesce(json_group_array(json_object('userId', pp.user_id, 'name', pp.name, 'won', pp.won)), '[]')
+                  FROM (SELECT * FROM play_players WHERE play_id = p.id ORDER BY id) pp) AS seats
+          FROM plays p WHERE p.item_id = i.id
+        )
+        ORDER BY id
+      ) pl)),
     'wants', ${jsonRows("'userId', user_id, 'at', created_at", 'wants WHERE item_id = i.id', 'created_at, user_id')},
     'links', ${jsonRows("'label', label, 'url', url", 'purchase_links WHERE item_id = i.id')},
     'editions', ${jsonRows("'format', format, 'isbn', isbn, 'publisher', publisher, 'year', year", 'editions WHERE item_id = i.id')},
@@ -168,9 +190,17 @@ export type TrashRow = {
 const TRASH_COLUMNS = `id, item_id AS itemId, library_id AS libraryId, library_name AS libraryName, media_type AS mediaType, title, creators,
   cover_key AS coverKey, deleted_at AS deletedAt, deleted_by AS deletedBy, deleted_by_key AS deletedByKey`;
 
-/** What the trash holds, newest first. */
+/**
+ * What the trash holds, newest first — what can still be restored. A row past TRASH_DAYS is not listed: the page is
+ * a GET and purges nothing (§16 #120), so such a row waits, unseen, for the next write that sweeps — a delete, or
+ * any button on the Trash page — which takes it and its cover's object.
+ */
 export async function listTrash(d1: D1Database): Promise<TrashRow[]> {
-  return (await d1.prepare(`SELECT ${TRASH_COLUMNS} FROM trash ORDER BY deleted_at DESC, id DESC`).all<TrashRow>()).results;
+  return (
+    await d1
+      .prepare(`SELECT ${TRASH_COLUMNS} FROM trash WHERE deleted_at >= datetime('now', '-${TRASH_DAYS} days') ORDER BY deleted_at DESC, id DESC`)
+      .all<TrashRow>()
+  ).results;
 }
 
 /** One trash row with its snapshot, and whether it is past TRASH_DAYS — then it is only waiting for the purge. */
@@ -273,10 +303,17 @@ export async function restoreFromTrash(d1: D1Database, trashId: number, members:
   // the pages are inserted after it, so it is written back from the snapshot once they are
   const latestPage = typeof rest['progressPage'] === 'number' ? rest['progressPage'] : null;
   try {
-    const [id] = await importItems(d1, [importRow], [
-      ...(latestPage === null ? [] : [d1.prepare('UPDATE items SET progress_page = ?1 WHERE id = (SELECT max(id) FROM items)').bind(latestPage)]),
-      d1.prepare('DELETE FROM trash WHERE id = ?1').bind(trashId),
-    ]);
+    const [id] = await importItems(
+      d1,
+      [importRow],
+      [
+        ...(latestPage === null ? [] : [d1.prepare('UPDATE items SET progress_page = ?1 WHERE id = (SELECT max(id) FROM items)').bind(latestPage)]),
+        d1.prepare('DELETE FROM trash WHERE id = ?1').bind(trashId),
+      ],
+      [],
+      // what was stored comes back as it was, limits or not (§16 #123): a title from before there were any is still its title
+      { stored: true },
+    );
     return id === undefined ? { refused: 'gone' } : { id };
   } catch (err) {
     if (refusedBy(err, 'items.title')) return { refused: 'gone' }; // restored or purged since it was read
@@ -295,13 +332,21 @@ async function shelfForRestore(d1: D1Database, id: number | null, name: string |
   return byName?.id ?? null;
 }
 
-/** Deletes one trash row for good: its cover's key, for the caller to delete the object. */
-export async function discardTrash(d1: D1Database, id: number): Promise<string | null> {
-  const row = await d1.prepare('DELETE FROM trash WHERE id = ?1 RETURNING cover_key AS coverKey').bind(id).first<{ coverKey: string | null }>();
-  return row?.coverKey ?? null;
+/**
+ * Deletes one trash row for good, and — in the same batch — every row past TRASH_DAYS, which the Trash page purged
+ * as it was opened until a GET stopped writing (§16 #120). The cover keys of all that went, for the caller to delete
+ * the objects.
+ */
+export async function discardTrash(d1: D1Database, id: number): Promise<string[]> {
+  const [old, , row] = await d1.batch([...purgeStatements(d1), d1.prepare('DELETE FROM trash WHERE id = ?1 RETURNING cover_key AS coverKey').bind(id)]);
+  const coverKey = (row?.results[0] as { coverKey: string | null } | undefined)?.coverKey ?? null;
+  return coverKey ? [...expiredKeys(old), coverKey] : expiredKeys(old);
 }
 
-/** Purges rows older than TRASH_DAYS, in one batch: the cover keys of what went, for the caller to delete the objects. */
+/**
+ * Purges rows older than TRASH_DAYS, in one batch: the cover keys of what went, for the caller to delete the objects.
+ * Called from POSTs only (§16 #120): a restore, beside the deletes and the discard that purge in their own batches.
+ */
 export async function purgeTrash(d1: D1Database): Promise<string[]> {
   const [old] = await d1.batch(purgeStatements(d1));
   return expiredKeys(old);

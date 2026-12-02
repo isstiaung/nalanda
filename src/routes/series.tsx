@@ -8,7 +8,11 @@ import { CandidateCard } from '../views/components';
 import { catalogMatches, getSeries, listLibraries, listSeries, seriesWithVolumes, shelfFlags, shelfForType, updateSeries, type SeriesVolumeRow } from '../db/queries';
 import type { Series } from '../db/schema';
 import type { AppEnv } from '../env';
-import { cleanSeriesName, countRanges, formatRanges, inRanges, missingNumbers, nextUp, parseSeriesTotal, seriesKey } from '../lib/series';
+import { cleanSeriesName, countRanges, formatRanges, inRanges, MAX_SERIES_NAME, missingNumbers, nextUp, parseSeriesTotal, seriesKey, seriesNameProblem } from '../lib/series';
+import { tooLongSentence } from '../lib/limits';
+import { invalid } from '../views/components';
+import { cspAllowImages } from '../lib/csp';
+import { PREVIEW_IMAGE_SOURCES } from '../metadata/provider';
 import { page } from '../views/layout';
 import { GapsLine, NextUpLine, positionLabel, VolumeLedger } from '../views/series';
 import { writerOf } from './items';
@@ -97,16 +101,19 @@ type Found =
 
 type SeriesPageOptions = {
   error?: string; // why a change to the series was refused
+  nameError?: boolean; // the refusal is about the name's own text — its length (§16 #123)
   sent?: { name: string; total: string }; // the form's values, shown back with the error
   found?: Found; // a look-up's answer (§16 #79)
   own?: { series: Series; volumes: SeriesVolumeRow[] }; // the series and its volumes, when the route read them already
 };
 
 /** A series' page: its volumes in order, the gaps, the viewer's next one, and — after a look-up — what Open Library offers. */
-async function seriesPage(c: Context<AppEnv>, id: number, { error, sent, found, own }: SeriesPageOptions = {}) {
+async function seriesPage(c: Context<AppEnv>, id: number, { error, nameError, sent, found, own }: SeriesPageOptions = {}) {
   const foundSeries = own ?? (await seriesWithVolumes(c.env.DB, id, c.get('user').id));
   if (!foundSeries) return c.notFound();
   const found_ = foundSeries;
+  // a look-up's cards show Open Library's own cover previews: this page's policy names the providers' image hosts (§16 #118)
+  if (found) cspAllowImages(c, PREVIEW_IMAGE_SOURCES);
   const { series: s } = found_;
   // the cards' shelves and the shelf each type starts on: read only when a look-up has cards to offer, and the list
   // handed to page() for the sidebar rather than read a second time (§16 #68)
@@ -181,12 +188,12 @@ async function seriesPage(c: Context<AppEnv>, id: number, { error, sent, found, 
       {foundBlock}
       <details class="series-edit" open={!!error}>
         <summary>Edit series</summary>
-        {error ? <p class="error" role="alert">{error}</p> : null}
+        {error ? <p class="error" role="alert" id="series-error">{error}</p> : null}
         <form method="post" action={`/series/${s.id}`} class="form-card">
           <div class="grid">
             <label>
               Name <small>(a name another series has merges the two)</small>
-              <input name="name" required value={sent?.name ?? s.name} />
+              <input name="name" required value={sent?.name ?? s.name} maxlength={MAX_SERIES_NAME} {...invalid(nameError && error, 'series-error')} />
             </label>
             <label>
               Volumes in the series <small>(blank if not known)</small>
@@ -244,6 +251,9 @@ series.post('/series/:id', async (c) => {
   if (!(await getSeries(c.env.DB, id))) return c.notFound();
   const body = await c.req.parseBody();
   const sent = { name: String(body['name'] ?? ''), total: String(body['total'] ?? '') };
+  // a name longer than a series' may be is refused as typed, never cut to fit (§16 #123)
+  const long = seriesNameProblem(sent.name);
+  if (long) return seriesPage(c, id, { error: tooLongSentence(long), nameError: true, sent });
   const name = cleanSeriesName(sent.name);
   const total = parseSeriesTotal(sent.total);
   if (!name) return seriesPage(c, id, { error: 'A series needs a name. To take a book out of it, clear the series on the book.', sent });

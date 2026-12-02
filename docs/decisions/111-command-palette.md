@@ -48,6 +48,9 @@ page, which finds items only. The owner approved one control that reaches anythi
   that fails is said inside the dialog — the page's own message region (#65) is inert behind it. The
   script's state is one variable, closed or open, mirrored as the dialog's `data-state` (#105).
 
-**Costs accepted.** Shelf and series names are matched with SQLite's `lower()`, which folds ASCII only, as `itemsByCreator()` already
-does: a name in another script is found by its letters as written. On a phone the bar's magnifier now opens
+**Costs accepted.** Shelf and series names are matched in the Worker, not in SQL: SQLite's `lower()` folds ASCII only,
+and the needle is folded by JavaScript, so "Österreich" met neither "österreich" nor its own name as typed. The two
+statements return their whole tables — which `instr()` read in full anyway, so the rows D1 reads are unchanged — and
+the names are folded as the needle is. A query is cut to its hundred characters between characters, never through
+one: half an emoji is a string `encodeURIComponent` refuses. On a phone the bar's magnifier now opens
 the palette rather than the Search page, which is its last option and the first of its pages.

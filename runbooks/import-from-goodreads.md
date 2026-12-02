@@ -101,9 +101,19 @@ time, not its history — and connections keep every reference they hold.
 | `Date Added` | the book's date added — always for a new entry, for a matched one only with the box ticked |
 | `Book Id` | `goodreads_book_id` in details |
 | `Location`, `Notes`, if you added them — or any column of a Nalanda export (`loans`, `reads`, the dates, grades, prices…) | the private location and notes; everything else private is dropped — nothing of it ever lands in details, which share pages show |
-| anything else (`Average Rating`, `Binding`, …) | kept losslessly in the item's details JSON |
+| `Average Rating`, `Binding`, `Original Publication Year`, `Spoiler` | kept in the item's details, which share pages show |
+| any other column — one you added to the file | on a book the file **adds**: a private custom field of that name, never on a share page unless an admin switches the field on under **Members** (ARCH.md §16 #119; the preview names them, and the ones skipped). A row that matches a book already here brings none |
 
 Rows without a title are skipped and counted; nothing is silently dropped.
+
+A row with a value longer than its field takes — a title, creators or publisher over 500 characters, a
+description, notes or a review over 10,000, a tag over 100, a series' name over 200 — is **left out whole and
+counted**, with the field named, in the preview and in the result ("3 rows left out: a title longer than 500
+characters"); nothing is ever cut to fit (ARCH.md §16 #123). Shorten the value in the file and import those rows
+again.
+One exception keeps the row: private notes for a book **already here** are added after the household's own, and
+when the two together would pass 10,000 characters the file's notes are left out and counted ("no room left for the
+file's notes") while the rating, review and reading still merge.
 
 ## Going forward (no more Goodreads)
 

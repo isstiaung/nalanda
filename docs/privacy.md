@@ -9,7 +9,9 @@ for a surface before changing anything it shows to someone outside the household
 private field with a sentinel (a location, a note, a price, a borrower, both usernames, a read's dates, an unshared
 quote, a private custom field…), switches everything on, then crawls every page under a share link and a gift list,
 asks every connection endpoint, and searches each answer for each sentinel. A new private column adds its sentinel
-there; a new surface outside the app adds its crawl.
+there; a new surface outside the app adds its crawl. The pages a share link has only by a switch of their own
+(below) are crawled both ways: with the switch off, what it would publish is as forbidden as everything else and
+its routes 404; with it on, each page carries what its switch is for and nothing else on the list.
 
 ## Share pages and published views
 
@@ -19,7 +21,11 @@ there; a new surface outside the app adds its crawl.
   never published, and never a key of `toPublicItem()` or `toConnectionItem()`), loans/borrowers, the `copies` count,
   a record's condition (`media_condition`, `sleeve_condition`, §16 #55), `added_by`, usernames, reads or their
   dates, whose reads, or links into the authenticated
-  app — and nothing per member unless names are switched on (next bullet). (The derived boolean
+  app — and nothing per member unless names are switched on (next bullet). Four switches of their own, each **off
+  for every instance until an admin says**, publish one thing from this list on pages of their own and nowhere else:
+  each member's rating and review, unsigned, with the day it was written (§16 #113); that a book is being read now,
+  and with names on by whom (§16 #114); how many books were finished in each month of a year (§16 #115); a named
+  member's reading goal (§16 #115). Each has its bullet below, and with all four off this list is absolute. (The derived boolean
   `inCollection` — `copies > 0` — *is* whitelisted; it powers the "Not owned" badge. So is
   `readCount`, the household's finishes, only from two on — "Read N times", ARCH.md §16 #41 —
   and only of an item the household owns: **a Not owned item never claims a read** (§16 #13),
@@ -37,12 +43,23 @@ there; a new surface outside the app adds its crawl.
   being read now — in progress, or finished and being read again (`rereading`) — as the
   latest page anyone reading it recorded; `toPublicItem(item, { progress })` omits the key
   otherwise. Share pages get `noindex`.
-- **An import never lets a private value into `details`** (`PRIVATE_COLUMNS` in `src/lib/csv.ts`, applied
-  by every mapper — libib, Goodreads, StoryGraph, LibraryThing — before the leftover columns are kept there):
+- **An import puts into `details` only what a format is known to have** (ARCH.md §16 #119). `details` is
+  published whole, so each mapper in `src/lib/csv.ts` — libib, Goodreads, StoryGraph, LibraryThing — keeps an
+  allowlist of that format's own catalogue columns (`LIBIB_FACTS`, `GOODREADS_FACTS`, `STORYGRAPH_FACTS`,
+  `LIBRARYTHING_FACTS`: an ensemble, a binding, a classification), and those alone land there, beside the ids
+  the mapper writes itself. **A column nobody recognises is private by default**: it becomes a household
+  custom field of its name — text, "Show on share pages" off — and its value goes to `items.custom`
+  (`withUnknownColumns()`, the field made in the import's own batch). It is public only if an admin later
+  switches that field on. Columns that can't become one — the household already has its ten fields, the
+  importer is a member, the name is too long or is one of Nalanda's own — are skipped and named in the
+  preview and the result, never kept in `details`. A new column for `details` is added to an allowlist on
+  purpose, after checking it is a fact about the work and not about the household's copy.
+- **Nor a private value, by any name** (`PRIVATE_COLUMNS`, applied by every mapper, now a second guard):
   a column by any name the private things travel under — `location`, `notes`, `private_notes`, `comment`,
   the reading dates and `reads`, `reviews`, `loans`, `borrowed`, `plays`, `wanted_by`, `purchase_links`,
   `editions`, `quotes`, the grades, money, `copies`, `added_by` — is mapped onto its own column where the
-  mapper can (`location` and `notes` everywhere) and dropped otherwise, never kept. So a Nalanda export that
+  mapper can (`location` and `notes` everywhere) and dropped otherwise, never kept — in `details` or as a
+  custom field. So a Nalanda export that
   lost a column in a spreadsheet and is read as a libib file, or a Goodreads export someone added a Location
   column to, publishes nothing it shouldn't; the preview names the format it read, so a mis-read file is
   noticed. A Nalanda export's own `details` cell is the only way into `details` for that format.
@@ -76,7 +93,7 @@ there; a new surface outside the app adds its crawl.
   Publish/rotate/remove is admin-only; `/shares` (`src/routes/shares.tsx`) is the
   admin-only inventory of everything published. A shelf is only "Shared" when a
   filterless link exposes it entire — `shareVisibility()`, ARCH.md §16 #23. Share pages are memory-cached per isolate for
-  1 h (burst shield); every successful mutation clears the handling isolate's cache,
+  1 h (burst shield); every successful mutation by a signed-in session clears the handling isolate's cache,
   but rotation can lag up to 1 h on untouched isolates (ARCH.md §16 #19).
 - The shelf's **"Read by" filter** (`ReaderFilter` in `src/db/queries.ts`) is never publishable:
   it is deliberately not part of `ItemFilters`, so `shareFilters()`, `itemMatchesShare()` and
@@ -97,6 +114,59 @@ there; a new surface outside the app adds its crawl.
   feed, the time of day never; a gift list's entries are all dated by the day of its newest want,
   never each want's own — never a read, a finish or its date, never progress, never a name. The
   feed is the page's whitelist in another shape.
+- **A link's Ratings and reviews page and its feeds** (ARCH.md §16 #113) — `/share/:token/reviews`, `reviews.atom`,
+  `reviews.rss` — exist only while an admin has `site_settings.reviews_on_shares` on, and it is **off for every
+  instance, new or upgraded** (the column's default and `SITE_DEFAULTS`; unlike names, a new instance does not start
+  with it). Off, the three routes answer exactly as an unknown path under the token does, the listing has no link
+  and no `rel="alternate"` to them, and every other byte a link serves is what it was. On, they carry one entry per
+  row of `reviews` — a rating, words, or both — for an item **inside that link** (`shareReviews()` filters by
+  `itemFilterWhere()` with the link's `shareFilters()`, as the listing does, so no entry names a title the link
+  doesn't already expose): the item through `toPublicItem()`, the member's rating and words, and the **day** it is
+  dated by — the day the words were last written (`reviewed_at`), or for a rating alone the day it was given
+  (`rated_at`). That day is the one thing published nowhere else; it is the review's own, never a read's date, and
+  the time of day is never served. An entry is **signed only while `names_on_shares` is on** — the display name, or
+  "A member", as a shared item's page signs — and unsigned otherwise, when no name is even read; never a username.
+  So with names off these pages still show that several people rated a book, and each one's words: that is what the
+  switch is for, and its text on Shared links says so. Never on a gift list. Entry ids are the review's own
+  (`…/reviews#review-<id>`), so a rename changes none. Cached with the share pages (an hour per isolate; the admin's
+  Save empties the handling isolate's cache, as for the other switches).
+- **A link's Reading now page** (ARCH.md §16 #114) — `/share/:token/now` — exists only while an admin has
+  `site_settings.now_on_shares` on, **off for every instance, new or upgraded**. Off, the route answers exactly as
+  an unknown path under the token does, the listing has no link to it, and every other byte is what it was. On, it
+  says what no share page said before — **that a book is being read now** — for the books inside that link
+  (`shareNow()`, filtered by the link's `shareFilters()`) with a read still open: the read's own status, never
+  `items.status` — owned or not (the owner's decision of 2026-12-02: e-books are catalogued Not owned, and are
+  read all the same): a book the household doesn't own is listed when it is inside the link, with the Not owned
+  badge a listing gives it, but **never with a page** — its own share page shows no progress, `toPublicItem()` is
+  unchanged, and this page follows it. What is inside the link is the link's filters' to say. One line a book
+  and **nobody named** while `names_on_shares` is off (no reader is read); a line per reader, by display name or
+  "A member", while it is on — never a username. A page and percent only while `progress_on_shares` is on as well:
+  the item's latest page with names off — what its own share page shows — each reader's own with names on. The
+  list is in title order, and no start date, no time a page was recorded and no duration is selected, so the page
+  can't say when anything began. Below it, **Recently played**: up to twelve of the link's games and records in the
+  order last played — titles only. The play's date orders the rows and is never served; no count is shown there and
+  nobody is named, whatever the names switch says: what is new is the order alone (the count stays on each item's
+  page, §16 #54). No feed carries any of this. Never on a gift list.
+- **A link's Year in review** (ARCH.md §16 #115) — `/share/:token/year/:year`, and `/share/:token/year` for the
+  newest year the link has anything for — exists only while an admin has `site_settings.year_on_shares` on, **off
+  for every instance, new or upgraded**. Off, the routes answer exactly as an unknown path under the token does, the
+  listing has no link to them, and every other byte is what it was. On, it is the **household's** year counted
+  **over the items inside that link alone**: `shareYear()` runs the statements the app's own Year in review runs
+  (`yearStatements()`) with the link's filter added to each — `itemIdsSql()`, which is `itemFilterWhere()` with the
+  link's `shareFilters()`, never a second counter — so no figure can count, and no list can name, an item the link
+  doesn't already expose;
+  and reading counts every book inside the link, **owned or not**, exactly as the app's own page counts (the
+  owner's decision of 2026-12-02; a link captured as owned-only still counts only owned books, and a Not owned
+  item's own share page still claims no read — `toPublicItem()` is unchanged). It shows books finished and
+  pages read, most-read authors, the most-used tags of the link's own items (as text — their share pages show
+  them), the average rating and the highest rated, the longest and shortest book as a page count each, and records
+  spun and games played with the most played. Its chart is **how many books were finished in each month** — the
+  one thing any share page says about when reading happened, and what the switch is for; never a day, never a
+  title against a month (though a book named as highest rated, longest or shortest was finished that year). It
+  never shows a member's own figure, a name, the fastest read (two dates: not queried), the undated count or how
+  many members there are. Only a year with a dated finish or a play inside the link has a page — the rest 404 — and
+  the pages never ask what today is. Its link preview (§16 #71) says the year and how many books, with no picture.
+  Never on a gift list.
 - **Saved views** (ARCH.md §16 #81) are the shelf's filter bar stored verbatim, so one may hold `q`,
   `readBy` and the decluttering filters (`addedYears`, `unplayedMonths` — `StaleFilter`, outside
   `ItemFilters` like `ReaderFilter`): never a share's source, never a key the publish form carries,
@@ -117,6 +187,8 @@ there; a new surface outside the app adds its crawl.
   whatever list it is given) — never a field's id, never the raw column, never on listings, feeds, link
   previews or gift lists, whose bytes are unchanged by a field's existence. The export's `custom` cell is
   by name and `custom` is in `PRIVATE_COLUMNS`, so no other format's import puts one into `details`.
+  An import's unrecognised columns become fields too (§16 #119) — always with the switch **off**, and only
+  in an admin's import; a member's fills the fields already here.
 - **The interface language** (ARCH.md §16 #93) changes a share page only in its own few strings —
   the mark, the footer, the badges, "Not owned", "Read N times", the labels, the feed's titles —
   rendered in the **household's** language (`site_settings.language` where a translation is
@@ -127,11 +199,12 @@ there; a new surface outside the app adds its crawl.
   escaped like any string — on share pages too, where it stands in for the shipped words of those
   same keys and nothing else; never inside an inline handler (the item page's delete confirmation
   moved to `data-confirm` for it).
-- **The household's display font** (ARCH.md §16 #96) changes a share page only by a `<style>` in its
-  head: an `@font-face` from `/fonts/<key>` and `--serif` with it in front — for the **household's**
+- **The household's display font** (ARCH.md §16 #96) changes a share page only by a stylesheet link in its
+  head (`/fonts/<key>.<format>.css`, a file since §16 #118 — public like the font, made from that address alone):
+  an `@font-face` from `/fonts/<key>` and `--serif` with it in front — for the **household's**
   locale, never a member's, so a share page says nothing about what anyone reads the app in. Only the
   font's key, after its UUID check, and its format's fixed name reach the page (`displayFaceOf()`,
-  `displayFaceCss()`); the file's name and size are shown on Members alone.
+  `displayFaceHref()`); the file's name and size are shown on Members alone.
 - **The read-only API** (ARCH.md §16 #88, `/api/v1/…`) is a member's own view, behind their token:
   it returns what that member's pages show — private notes, locations, prices included — to the
   holder of the token and nobody else. It is not a share: no route is public, a cookie never signs
@@ -178,7 +251,8 @@ there; a new surface outside the app adds its crawl.
   `names_to_connections`: the feed serves one entry per person with `by` (a display name),
   including kind `started`, and an item page adds `reviews`. Resolve names when serving,
   never when recording — `member_activity` rows point at a read, review, page or goal, never a person.
-  **With both off, every served byte stays as before**: no `reviews` or `by` key at all, the
+  **With both off, every served byte stays as before** (the pages that are a switch of their own, §16 #113–#115,
+  aside — each says what it shows with names off): no `reviews` or `by` key at all, the
   household's `activity_log` stream and ids untouched; tests compare with and without display
   names. Named feed entries go out with ids past `MEMBER_ACTIVITY_BASE`; one stream is valid at a
   time, so named ids fail the removal check once names are off and household ids while they're on.
@@ -200,7 +274,17 @@ there; a new surface outside the app adds its crawl.
 
 ## Reading goals
 
-- **Reading goals** (ARCH.md §16 #49) never reach a share page. To connections they are per-person
+- **Reading goals** (ARCH.md §16 #49) reach a share page only by a switch (§16 #115):
+  `site_settings.goals_on_shares`, off for every instance, new or upgraded, greyed out on Shared links while names
+  are off. It takes effect only while `year_on_shares` and `names_on_shares` are on too, and then a link's Year in
+  review page for a year lists each goal set for that year by a member **with a display name** — the name, the
+  target, the count — on a link that can hold books (no media type captured, or books). Never "A member": the
+  statement requires a display name, so a member without one, and a member removed, has no line; never a username.
+  The count is `goalCountSql()`, exactly what the member's own goal page shows — **every book they finished that
+  year, on any shelf, owned or not: the one figure on a share page that isn't scoped to its link**, which the
+  switch's text and a note beside the goals both say. Names are read when serving: a rename, a removal and either
+  switch show at the next uncached render. Nowhere else on a share page, never on a feed or a gift list.
+  To connections they are per-person
   entries — `goal_set`, `goal_halfway`, `goal_reached`, each `{ by, year, target, count }` and **no
   `item`** — served only while `names_to_connections` *and* `goals_to_connections` are on (the second
   greyed out on Connections while the first is off), and only for a member with a display name: never
@@ -291,6 +375,41 @@ there; a new surface outside the app adds its crawl.
   signed-in members.
 - None of these pages is public, and no share page links to one.
 
+## Signing in a device
+
+- **A "Sign in with your phone" request briefly holds a coarse location** (ARCH.md §16 #122). *What:* the asking
+  device's browser and system as a session names a device (`deviceName()`, never the User-Agent), and the city,
+  region and country Cloudflare's own lookup put on that one request (`placeOf(request.cf)`: "Pune, Maharashtra" and
+  `IN`) — no coordinates, postcode, network name, time zone or address. *How long:* on the `device_pairings` row and
+  nowhere else, so five minutes at most, less once the request is answered or claimed; never copied to the session
+  (which keeps the device name, as it always did), never logged, never in a backup. *Who sees it:* the signed-in
+  member who opens that request's approve link, and nobody else — not other members, not an admin, no share page,
+  no connection. The approving phone's own place is read for that page and kept nowhere.
+- Both are **untrusted text**: strings only, cut to a length, without control or direction-changing characters,
+  rendered escaped in the page's text — never in an attribute, an inline handler or a script. "Location unknown"
+  when Cloudflare says nothing; never a guess. (`wrangler dev` supplies a `cf` of its own — the developer's, looked
+  up once by miniflare — so a local approve page shows the developer's own city on both sides.) The page says a location is
+  approximate and can be wrong behind a VPN.
+
+## KOReader's progress sync
+
+- **A member's KOReader devices and the files they report are theirs alone** (ARCH.md §16 #116): `kosync_devices`
+  (a name, a generated sync username, the SHA-256 of the MD5 the device sends — never the password) and
+  `kosync_documents` (a file's hash, the device's model name, the last position and percentage, the book it is linked
+  to). Read only by that member's Account page and by their device's own requests under `/kosync`, by the account's
+  id **and** key: another member — an admin included — gets "not found". Never on a share page, a feed, a gift list or
+  to a connection; not exported (settings about a device, like API tokens); in backups; gone in `deleteUser()`'s batch.
+- **`/kosync` authenticates each request by its own username and key, never a cookie**, before the session
+  middleware and skipped by the Origin check by path alone (`isKosyncPath()`); it writes only a page on the device
+  owner's own open read of a book they linked (§16 #116 says when that starts the read). Devices and reported files
+  are bound to `accountIdentity()`; failures count in `kosync_attempts`, never `login_attempts`; a GET counts nothing.
+- **A device's GET hands back only what its own member's devices last sent for that file**; a wrong key and an
+  unknown username get the same 401, and no answer names a member, a book or a title.
+- **What a sync writes is the member's own reading** — a read started, a page on it — and reaches share pages and
+  connections only as any page typed in the app does, by the existing switches and summaries. It clears the share
+  cache when it writes a page, as a signed-in progress entry does.
+- `test/privacy-canary.spec.ts` holds a device name, sync username, document hash and model name.
+
 ## Covers and the installed app
 
 - `/covers/:key` is intentionally public — keys are random UUIDs; never make them
@@ -307,7 +426,8 @@ there; a new surface outside the app adds its crawl.
   else, and belong to the account signed in on the device: a different account's pages empty the
   queue, logout empties it, and POST /items and `POST /api/scans/add` each refuse a held scan
   (`scanOwner`) for anyone else. "Add all" sends the barcodes, the shelf and the device's stamp,
-  nothing about anyone; nothing new leaves the app. Bump `VERSION` in sw.js when `STATIC` or its
+  nothing about anyone — twenty barcodes a request, made bare records, no covers (§16 #94); nothing new
+  leaves the app. Bump `VERSION` in sw.js when `STATIC` or its
   behaviour changes.
 - **A stocktake stores nothing on the server** (ARCH.md §16 #112): its walk is on the device — a
   barcode and a time per scan, in a database of its own, and a note of which shelf and location it

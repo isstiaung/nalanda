@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import {
   createApiToken,
   forgetLoginAttempt,
@@ -18,12 +18,17 @@ import {
   answerPairScan,
   createPairCode,
   pairScanFor,
+  type PairScanAsking,
   deleteSession,
   type DeviceRow,
+  koreaderFrom,
+  koreaderStatements,
 } from '../db/queries';
 import type { AppEnv } from '../env';
 import { hashLinkToken, hasSessionSecret, hashApiToken, hashPassword, isLinkToken, newApiToken, verifyPassword } from '../lib/auth';
+import { deviceName, systemOf } from '../lib/devices';
 import { formatPairCode, newPairCode, normalizeDigits, PAIR_MINUTES } from '../lib/pairing';
+import { countryName, type Place, placeLine, placeOf } from '../lib/place';
 import { newRecoveryCode } from '../lib/recovery';
 import { QR_BLANK } from './shares';
 import { ledgerDate } from '../lib/dates';
@@ -32,8 +37,10 @@ import { MAX_DISPLAY_NAME, normalizeDisplayName } from '../lib/names';
 import { DRAFT_LOCALES, isLocale, LOCALE_NAMES, locales, resolveLocale } from '../i18n';
 import { VERSION } from '../version';
 import { invalid } from '../views/components';
+import { type FreshKoreader, KoreaderPanel, type KoreaderPanelProps } from '../views/koreader';
 import { Fill, useI18n } from '../views/i18n';
 import { page } from '../views/layout';
+import { longerThan } from '../lib/limits';
 
 const account = new Hono<AppEnv>();
 
@@ -286,6 +293,7 @@ const Form = ({
   tokens,
   freshToken,
   tokenError,
+  koreader,
 }: {
   mustChange: boolean;
   error?: string;
@@ -304,6 +312,7 @@ const Form = ({
   tokens?: Array<{ id: number; name: string; createdAt: string }>; // none on a refused password change: the section is below it
   freshToken?: { name: string; token: string } | null;
   tokenError?: string;
+  koreader?: KoreaderPanelProps | null; // KOReader devices and the books they reported (§16 #116)
 }) => {
   const { t } = useI18n();
   return (
@@ -341,6 +350,7 @@ const Form = ({
       {mustChange ? null : <DevicesForm done={devicesDone} devices={devices ?? []} current={current ?? null} pair={pair} />}
       {mustChange || !recovery ? null : <RecoveryForm {...recovery} />}
       {mustChange ? null : <TokensForm tokens={tokens ?? []} fresh={freshToken} error={tokenError} />}
+      {mustChange || !koreader ? null : <KoreaderPanel {...koreader} />}
       <p class="muted version-line">
         Nalanda <span class="mono">v{VERSION}</span> ·{' '}
         <a href={`https://github.com/isstiaung/nalanda/releases/tag/v${VERSION}`}>{t('account.release_notes')}</a>
@@ -349,12 +359,17 @@ const Form = ({
   );
 };
 
+/** The address a member types into KOReader as its custom sync server (§16 #116): this instance's, under /kosync. */
+export const kosyncServer = (requestUrl: string): string => `${new URL(requestUrl).origin}/kosync`;
+
 /** The Account page, with the member's tokens — and, right after one is made, the token itself, this once (§16 #88). */
-async function accountPage(
+export async function accountPage(
   c: Parameters<typeof page>[0],
   extras: {
     freshToken?: { name: string; token: string } | null;
     tokenError?: string;
+    koreaderFresh?: FreshKoreader;
+    koreaderError?: string;
     pair?: PairCode;
     recovery?: { code: string; tag: string };
     recoveryNotice?: string;
@@ -362,12 +377,19 @@ async function accountPage(
   } = {},
 ) {
   const user = c.get('user');
-  const { displayName, locale, tokens, devices, recoveryMade, recoveryTag: storedTag } = await userWithTokens(c.env.DB, user.id); // one call, as getUserById was
+  // one call, as getUserById was — KOReader's devices and books (§16 #116) in it, but for a temporary password
+  const { displayName, locale, tokens, devices, recoveryMade, recoveryTag: storedTag, more } = await userWithTokens(
+    c.env.DB,
+    user.id,
+    user.mustChangePassword ? [] : koreaderStatements(c.env.DB, user),
+  );
+  const kosync = user.mustChangePassword ? null : koreaderFrom(more);
   const { t } = c.get('i18n');
   // a password just changed took the recovery code with it (§16 #100): say so, beside the button that makes another
   const passwordChanged = c.req.query('ok') === '1';
   const recoveryNotice = extras.recoveryNotice ?? (passwordChanged && !recoveryMade ? t('recovery.after_password') : undefined);
   const devicesQuery = c.req.query('devices');
+  const koreaderQuery = c.req.query('koreader');
   return page(
     c,
     c.get('i18n').t('account.title'),
@@ -398,6 +420,17 @@ async function accountPage(
       tokens={tokens}
       freshToken={extras.freshToken ?? null}
       tokenError={extras.tokenError}
+      koreader={
+        kosync
+          ? {
+              ...kosync,
+              server: kosyncServer(c.req.url),
+              fresh: extras.koreaderFresh ?? null,
+              error: extras.koreaderError,
+              notice: koreaderQuery === 'linked' ? t('koreader.linked') : koreaderQuery === 'gone' ? t('koreader.gone') : undefined,
+            }
+          : null
+      }
     />,
   );
 }
@@ -409,9 +442,11 @@ account.post('/account/tokens', async (c) => {
   const user = c.get('user');
   if (user.mustChangePassword) return c.redirect('/account');
   const body = await c.req.parseBody();
-  const name = String(body['name'] ?? '').trim().slice(0, MAX_TOKEN_NAME);
+  const name = String(body['name'] ?? '').trim();
   const { t } = c.get('i18n');
   if (!name) return accountPage(c, { tokenError: t('account.token_name_required') });
+  // refused over its length, never cut (§16 #123): the cut was in UTF-16 units, through an emoji now and then
+  if (longerThan(name, MAX_TOKEN_NAME)) return accountPage(c, { tokenError: t('account.token_name_long', { max: MAX_TOKEN_NAME }) });
   const token = newApiToken();
   const id = await createApiToken(c.env.DB, user, name, await hashApiToken(token));
   if (id === null) return accountPage(c, { tokenError: t('account.tokens_full', { max: MAX_API_TOKENS }) });
@@ -453,8 +488,9 @@ account.post('/account/password', async (c) => {
 
   // The current password is checked under login's throttle (ARCH.md §8), by address and by this account: whoever
   // holds a session cookie could otherwise guess at the password itself without limit, and a right guess would sign
-  // the owner out everywhere. Counted before the check, as at login; a right password takes its row back.
-  const attempt = await recordLoginAttempt(c.env.DB, clientIp(c), user.username);
+  // the owner out everywhere. Counted before the check, as at login; a right password takes its row back. Someone
+  // signed in is not held by the ceiling across every address (§16 #121): strangers filling it shut nobody's Account.
+  const attempt = await recordLoginAttempt(c.env.DB, clientIp(c), user.username, { signedIn: true });
   if (!attempt) {
     c.status(429);
     return page(c, title, <Form mustChange={user.mustChangePassword} error={t('login.too_many', { minutes: LOGIN_ATTEMPT_WINDOW_MINUTES })} />);
@@ -490,7 +526,7 @@ account.post('/account/recovery', async (c) => {
   const body = await c.req.parseBody();
   const current = String(body['current'] ?? '');
   const was = String(body['was'] ?? '').slice(0, 16);
-  const attempt = await recordLoginAttempt(c.env.DB, clientIp(c), user.username);
+  const attempt = await recordLoginAttempt(c.env.DB, clientIp(c), user.username, { signedIn: true });
   if (!attempt) {
     c.status(429);
     return accountPage(c, { recoveryError: t('login.too_many', { minutes: LOGIN_ATTEMPT_WINDOW_MINUTES }) });
@@ -529,18 +565,79 @@ account.post('/account/pair', async (c) => {
   return accountPage(c, { pair: { code: formatPairCode(code), page: `${origin}/pair`, url: `${origin}/pair?code=${code}` } });
 });
 
+/** A device as the approve page describes it: its name as Account names devices, and roughly where it is. */
+type Described = { device: string; at: Place };
+
+/** "near Pune, Maharashtra, India", "in India" with no city, or "location unknown" — never a guess. */
+const Where = ({ at }: { at: Place }) => {
+  const { t, locale } = useI18n();
+  const line = placeLine(at, locale);
+  if (!line) return <>{t('pair.location_unknown')}</>;
+  return <>{t(at.place ? 'pair.near' : 'pair.in', { place: line })}</>;
+};
+
 /**
- * What a phone shows when it scans a new device's QR (§16 #99): which device is asking, a warning, and the number on
- * that device to type. Declining skips the field's own checks (formnovalidate): it needs no number.
+ * What a phone shows when it scans a new device's QR (§16 #99, #122): the device asking — its browser and system,
+ * roughly where it is, when it asked, the account it would join — as a list a screen reader meets before the form;
+ * this device beside it, with what differs said in words; the warning; a box to tick, "This is my device, and I
+ * started this just now", without which nothing is accepted; and the number on that device to type. Declining skips
+ * the form's own checks (formnovalidate): it needs neither tick nor number. Every value here is text, escaped — a
+ * place and a device name are whatever a request said they were.
  */
-const ApprovePage = ({ token, device, name }: { token: string; device: string; name: string }) => {
-  const { t } = useI18n();
+const ApprovePage = ({ token, asking, here, askedSeconds, name, error }: { token: string; asking: Described; here: Described; askedSeconds: number; name: string; error?: string }) => {
+  const { t, locale } = useI18n();
+  const minutes = Math.floor(askedSeconds / 60);
+  const asked = minutes < 1 ? t('pair.asked_now') : minutes === 1 ? t('pair.asked_minute') : t('pair.asked_minutes', { minutes });
+  const [thereSystem, hereSystem] = [systemOf(asking.device), systemOf(here.device)];
+  const [thereCountry, hereCountry] = [asking.at.country, here.at.country];
   return (
-    <article class="panel form-card account-card">
+    <article class="panel form-card account-card pair-approve">
       <h1>{t('pair.approve_title')}</h1>
-      <p>{t('pair.approve_intro', { device: device || t('account.device_unknown'), name })}</p>
+      <section class="pair-asking" aria-labelledby="pair-asking">
+        <h2 id="pair-asking">{t('pair.asking_heading')}</h2>
+        <dl class="props">
+          <dt>{t('pair.dt_device')}</dt>
+          <dd>{asking.device || t('account.device_unknown')}</dd>
+          <dt>{t('pair.dt_where')}</dt>
+          <dd>
+            <Where at={asking.at} />
+          </dd>
+          <dt>{t('pair.dt_asked')}</dt>
+          <dd>{asked}</dd>
+          <dt>{t('pair.dt_account')}</dt>
+          <dd>{name}</dd>
+        </dl>
+        <h2>{t('pair.this_device')}</h2>
+        <dl class="props">
+          <dt>{t('pair.dt_device')}</dt>
+          <dd>{here.device || t('account.device_unknown')}</dd>
+          <dt>{t('pair.dt_where')}</dt>
+          <dd>
+            <Where at={here.at} />
+          </dd>
+        </dl>
+        {thereCountry && hereCountry && thereCountry !== hereCountry ? (
+          <p class="pair-differs">
+            <strong>{t('pair.differs_country_lead')}</strong> {t('pair.differs_country', { there: countryName(thereCountry, locale), here: countryName(hereCountry, locale) })}
+          </p>
+        ) : null}
+        {thereSystem && hereSystem && thereSystem !== hereSystem ? (
+          <p class="pair-differs">
+            <strong>{t('pair.differs_system_lead')}</strong> {t('pair.differs_system', { there: thereSystem, here: hereSystem })}
+          </p>
+        ) : null}
+        <p class="muted pair-location-note">{t('pair.location_note')}</p>
+      </section>
       <p class="notice">{t('pair.approve_warning')}</p>
+      {error ? (
+        <p class="error" role="alert" id="pair-mine-error">
+          {error}
+        </p>
+      ) : null}
       <form method="post" action={`/pair/approve/${token}`}>
+        <label class="pair-mine">
+          <input type="checkbox" name="mine" value="1" required {...invalid(error, 'pair-mine-error')} /> {t('pair.mine_label')}
+        </label>
         <label>
           {t('pair.type_label')}
           <input name="digits" required inputmode="numeric" pattern="[0-9]{2}" maxlength={2} autocomplete="off" class="mono pair-type" />
@@ -577,6 +674,14 @@ const ApproveResult = ({ outcome }: { outcome: 'approved' | 'wrong' | 'cancelled
   );
 };
 
+/** What the approve page says of the two devices: the one asking, from its row; this one, from this request — kept nowhere. */
+const approveProps = (c: Context<AppEnv>, found: PairScanAsking) => ({
+  asking: { device: found.device, at: { place: found.place, country: found.country } },
+  here: { device: deviceName(c.req.header('user-agent')), at: placeOf(c.req.raw.cf) },
+  askedSeconds: found.askedSeconds,
+  name: c.get('user').username,
+});
+
 account.get('/pair/approve/:token', async (c) => {
   c.header('cache-control', 'no-store');
   const token = c.req.param('token');
@@ -587,7 +692,7 @@ account.get('/pair/approve/:token', async (c) => {
     c.status(410);
     return page(c, t('pair.gone_title'), <ApproveResult outcome="gone" />);
   }
-  return page(c, t('pair.approve_title'), <ApprovePage token={token} device={found.device} name={c.get('user').username} />);
+  return page(c, t('pair.approve_title'), <ApprovePage token={token} {...approveProps(c, found)} />);
 });
 
 account.post('/pair/approve/:token', async (c) => {
@@ -605,6 +710,13 @@ account.post('/pair/approve/:token', async (c) => {
   if (!open) {
     c.status(410);
     return page(c, t('pair.gone_title'), <ApproveResult outcome="gone" />);
+  }
+  // no tick, no answer (§16 #122): the number isn't looked at, the request is neither approved nor ended, and the page
+  // comes back saying so. A browser holds the form back itself (`required`); this is for whatever doesn't.
+  if (!declined && body['mine'] !== '1') {
+    c.status(422);
+    c.header('cache-control', 'no-store');
+    return page(c, t('pair.approve_title'), <ApprovePage token={token} {...approveProps(c, open)} error={t('pair.mine_required')} />);
   }
   // the right digits approve it for this account; any others, or declining, end the request — nothing is signed in
   const approved = await answerPairScan(c.env.DB, hash, c.get('user'), digits || null);

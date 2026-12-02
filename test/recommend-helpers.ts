@@ -4,6 +4,7 @@ import { env } from 'cloudflare:test';
 import type { Recommend, RecommendedItem } from '../src/federation/messages';
 import { recommend } from '../src/federation/messages';
 import { answerOutbound, decode, json, type Outbound, type Peer } from './federation-helpers';
+import { jpegBytes } from './fetch-mock';
 
 /** A descriptor as `peer` serves it: 1.4.0's shape, plus `accepts` from this version on. */
 export const descriptorOf = (peer: Peer, accepts?: unknown) => ({
@@ -17,7 +18,7 @@ export const descriptorOf = (peer: Peer, accepts?: unknown) => ({
 
 export const COVER_KEY = '1b4e28ba-2fa1-11d2-883f-0016d3cca427';
 /** Bytes a cover fetch gets back: an image, past storeCover's 500-byte floor. */
-export const coverBytes = () => new Uint8Array(900).fill(7);
+export const coverBytes = () => jpegBytes(900, 7);
 
 export type PeerSide = {
   /** Every request A made, in order. */

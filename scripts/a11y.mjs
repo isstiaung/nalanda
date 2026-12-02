@@ -25,6 +25,7 @@
 // A11Y_CHROMIUM=/path/to/chrome uses an installed Chromium-family browser instead of Playwright's
 // (`npx playwright install chromium`).
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -99,6 +100,13 @@ function record(where, variant, results) {
   }
 }
 
+/**
+ * axe-core into the page. Evaluated through the debugger, not added as a <script>: every page's
+ * Content-Security-Policy refuses an inline script (ARCH.md §16 #118), and the audit runs with the policy in force —
+ * never `bypassCSP` — so a page the policy breaks is a page the audit sees broken.
+ */
+const loadAxe = (page) => page.evaluate(AXE);
+
 let symbolsOnly = 0; // incomplete contrast checks on text that is only symbols: stars, media icons
 
 /** `off`: rules this one run can't judge fairly, each with its reason where it's passed. */
@@ -115,9 +123,10 @@ async function axe(page, where, variant, off = []) {
   // --surface, past the 3:1 a control's graphics need in both themes.)
   const results = await page.evaluate(
     async ({ tags, extra, off }) => {
-      const style = document.createElement('style');
-      style.textContent = 'select { background-image: none !important; }';
-      document.head.append(style);
+      // a constructed stylesheet, adopted — the CSSOM, which the page's policy allows where a <style> element is refused
+      const style = new CSSStyleSheet();
+      style.replaceSync('select { background-image: none !important; }');
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, style];
       try {
         return await window.axe.run(document, {
           runOnly: { type: 'tag', values: tags },
@@ -125,7 +134,7 @@ async function axe(page, where, variant, off = []) {
           resultTypes: ['violations', 'incomplete'],
         });
       } finally {
-        style.remove();
+        document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== style);
       }
     },
     { tags: TAGS, extra: EXPERIMENTAL, off },
@@ -474,6 +483,11 @@ async function furnish(admin, member) {
   // names and progress on share pages, so their fullest form is audited; a tag share and a board-game share too
   await post(admin, '/shares/settings', { setting: 'progress', progressOnShares: 'on' });
   await post(admin, '/shares/settings', { setting: 'names', namesOnShares: 'on' });
+  // and each page a share link has only by its own switch (§16 #113), so it exists to be audited
+  await post(admin, '/shares/settings', { setting: 'reviews', reviewsOnShares: 'on' });
+  await post(admin, '/shares/settings', { setting: 'now', nowOnShares: 'on' });
+  await post(admin, '/shares/settings', { setting: 'year', yearOnShares: 'on' });
+  await post(admin, '/shares/settings', { setting: 'goals', goalsOnShares: 'on' });
   await post(admin, '/shares', { libraryId: String(shelves.books), name: 'Everything on the book shelf', sort: 'title' });
   await post(admin, '/shares', { libraryId: String(shelves.games), name: 'Our games', sort: 'title' });
   await post(admin, '/shares', { tag: 'favourites', name: 'Favourites' });
@@ -533,7 +547,7 @@ async function furnish(admin, member) {
   await post(admin, `/items/${reading}/quotes`, { text: 'A line worth keeping, for the audit.', page: 'p. 12', note: 'And a note on it.', shared: '1' });
   // one item deleted, so the trash has a row to show (§16 #74)
   await post(admin, '/items', { title: 'Doomed Volume', libraryId: String(shelves.books), mediaType: 'book', creators: 'Nobody Much' });
-  // A stocktake's report with a row in every group (§16 #112). The seed's books carry no ISBN, so these do, all on
+  // A stocktake's report with a row in every group (§16 #112). Its own four books, apart from the seed's, all on
   // the books shelf: at one location, one to be scanned (Here), one never scanned (Missing) and one with nothing to
   // scan (Can't be scanned); at another, one scanned all the same (Elsewhere).
   const bay = { libraryId: String(shelves.books), mediaType: 'book', creators: 'A. Counter', location: 'Audit bay' };
@@ -567,6 +581,7 @@ function pageList(ids) {
     ['Overview', '/'],
     ['Now reading & playing', '/now'], // a read in progress with pages, plays (§16 #104)
     ['Now: a page refused', `/now?refused=${ids.reading}&why=page`], // the alert naming the item
+    ['Now: a percentage refused, no page count', `/now?refused=${ids.reading}&why=nolength`], // the alert with its link to the edit form (§16 #126)
     ['Shelf: books, table', `/libraries/${s.books}`],
     ['Shelf: books, covers', `/libraries/${s.books}?view=grid`],
     ['Shelf: games, table', `/libraries/${s.games}`],
@@ -634,6 +649,11 @@ function pageList(ids) {
     ['Not found (signed in)', '/no-such-page', 404],
   ];
   for (const [i, token] of ids.shares.entries()) list.push([`Share ${i + 1}${token === ids.giftToken ? ' (gift list)' : ''}: list`, `/share/${token}`]);
+  // the pages a shelf's link has by a switch of their own (§16 #113), on the first shelf link — a gift list has none
+  const shelfToken = ids.shares.find((token) => token !== ids.giftToken);
+  list.push(['Share: ratings and reviews', `/share/${shelfToken}/reviews`]);
+  list.push(['Share: reading now', `/share/${shelfToken}/now`]);
+  list.push(['Share: year in review', `/share/${shelfToken}/year`]); // the newest year the link has anything for, or its empty page
   list.push(['Share: not found', '/share/not-a-real-token', 404]);
   return list;
 }
@@ -667,7 +687,7 @@ async function open(page, path, expected = 200, base = BASE) {
   if (status !== expected || landed !== wanted) {
     throw new Error(`${path}: expected ${expected} at ${wanted}, got ${status} at ${landed}`);
   }
-  await page.addScriptTag({ content: AXE });
+  await loadAxe(page);
 }
 
 async function withVariant(context, variant, fn) {
@@ -736,6 +756,9 @@ async function keyboard(page, where, variant) {
       //   unfocused twin of the element, placed beside it for a moment
       const twin = el.cloneNode(false);
       twin.removeAttribute('id');
+      // out of the element's radio group: a checked twin of a checked radio would uncheck the real one, and the walk
+      // would then find the group's Tab stop moved
+      twin.removeAttribute('name');
       el.after(twin);
       const t = getComputedStyle(twin);
       const changed =
@@ -801,7 +824,17 @@ async function keyboard(page, where, variant) {
           el.getAttribute('tabindex') !== '-1' &&
           el.type !== 'hidden' &&
           !el.closest('[inert]') &&
-          el.checkVisibility?.({ visibilityProperty: true }) !== false,
+          el.checkVisibility?.({ visibilityProperty: true }) !== false &&
+          // a radio group is one Tab stop, as browsers make it: its checked radio, or its first while none is
+          !(
+            el.type === 'radio' &&
+            el.name &&
+            (() => {
+              const group = [...(el.form ?? document).querySelectorAll('input[type="radio"]')].filter((r) => r.name === el.name && r.form === el.form);
+              const checked = group.find((r) => r.checked);
+              return checked ? checked !== el : group[0] !== el;
+            })()
+          ),
       )
       .map((el) => [el.getAttribute('data-a11y-k'), `<${el.tagName.toLowerCase()}> "${(el.getAttribute('aria-label') || el.textContent || el.getAttribute('name') || '').trim().replace(/\s+/g, ' ').slice(0, 40)}"`]),
   );
@@ -997,6 +1030,11 @@ async function interactions(context, ids, variant) {
         await reading.getByLabel('Page reached').fill('150');
         await reading.getByRole('button', { name: 'Record' }).press('Enter');
       });
+      // a percentage of its 387 pages, which the server records as a page (§16 #126)
+      await swap('Record a percentage', async () => {
+        await reading.getByLabel('Page reached').fill('45%');
+        await reading.getByLabel('Page reached').press('Enter');
+      });
       await swap('Remove a page', () => own().locator('.progress-log button', { hasText: 'Remove' }).first().press('Enter'));
       await reading.locator('summary', { hasText: 'Add a past read' }).press('Enter');
       await swap('Add a past read', async () => {
@@ -1057,15 +1095,48 @@ async function interactions(context, ids, variant) {
       await focusKept(page, where('Overview → Read next → Another'));
     });
 
-    // "What should we spin tonight?" (§16 #107): the filter form swaps #play-results, and "Not this one" draws again
+    // "What should we spin tonight?" (§16 #107): the filter form swaps #play-results, and "Pick another" draws again
     // with focus kept on the button
-    await step('Spin tonight → Show records → Not this one', async () => {
+    await step('Spin tonight → Show records → Pick another', async () => {
       await open(page, '/spin');
       await htmxDone(page, '#play-results', () => page.locator('.play-filters button[name="pick"]').press('Enter'));
       await axe(page, where('Spin tonight → Pick one for us'), variant.name);
       await htmxDone(page, '#play-results', () => page.locator('#play-again').press('Enter'));
-      await axe(page, where('Spin tonight → Not this one'), variant.name);
-      await focusKept(page, where('Spin tonight → Not this one'));
+      await axe(page, where('Spin tonight → Pick another'), variant.name);
+      await focusKept(page, where('Spin tonight → Pick another'));
+    });
+
+    // The Import page with a Calibre catalogue previewed (§16 #124): the owned / not owned choice made from the
+    // keyboard, and the preview — a dry run, so nothing is written — in the page's live region.
+    await step('Import → a Calibre preview', async () => {
+      await open(page, '/import');
+      const catalogue =
+        'title,authors,author_sort,identifiers,formats,tags,rating,series,series_index,uuid,#genre\r\n' +
+        'The Dispossessed,Ursula K. Le Guin,"Le Guin, Ursula K.",isbn:9780061054884,epub,"Science Fiction, Classics",10,Hainish Cycle,6.0,u-1,Utopian\r\n' +
+        'A book the audit has never seen,Nobody Known,"Known, Nobody",,"epub, m4b",,,,1.0,u-2,\r\n';
+      await page.locator('#import-file').setInputFiles({ name: 'calibre.csv', mimeType: 'text/csv', buffer: Buffer.from(catalogue) });
+      await page.locator('#import-calibre-not-owned').press('Space');
+      await page.locator('#import-preview').press('Enter');
+      await page.locator('#import-status').filter({ hasText: /Ready to import/ }).waitFor({ timeout: 10_000 });
+      const said = await page.locator('#import-status').textContent();
+      if (!/Calibre catalogue detected/.test(said ?? '')) failures.push(`state · Import → a Calibre preview [${variant.name}]: the preview doesn't name the format: "${said}"`);
+      await axe(page, where('Import → a Calibre preview'), variant.name);
+      await focusKept(page, where('Import → a Calibre preview'));
+    });
+
+    // The Kindle form's reading suggestions (§16 #125): a preview — a dry run, nothing written — of a My Clippings.txt
+    // for a seeded book nobody has started, its ticked boxes shown in the form and one unticked from the keyboard.
+    await step('Import → Kindle reading suggestions', async () => {
+      await open(page, '/import');
+      const day = (n) => new Date(Date.now() - n * 86_400_000).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+      const clip = (where, n, text) => `Cloud Atlas (Mitchell, David)\r\n- Your Highlight on ${where} | Added on ${day(n)} 21:14:03\r\n\r\n${text}\r\n==========\r\n`;
+      const file = clip('page 12 | Location 180-182', 9, 'Our lives are not our own.') + clip('page 140 | Location 2100-2102', 3, 'Souls cross ages like clouds cross skies.');
+      await page.locator('#kindle-file').setInputFiles({ name: 'My Clippings.txt', mimeType: 'text/plain', buffer: Buffer.from(file) });
+      await page.locator('#kindle-preview').press('Enter');
+      await page.locator('#kindle-progress input[type="checkbox"]').first().waitFor({ timeout: 10_000 });
+      await page.locator('#kindle-progress input[data-kind="start"]').first().press('Space');
+      await axe(page, where('Import → Kindle reading suggestions'), variant.name);
+      await focusKept(page, where('Import → Kindle reading suggestions'));
     });
 
     // A failed htmx request (§16 #65): Another answered 500 by the browser itself, so nothing on the server changes.
@@ -1150,7 +1221,7 @@ async function interactions(context, ids, variant) {
       await page.locator('form.bulk-bar').getByRole('button', { name: 'Apply' }).click();
       await page.waitForLoadState('load');
       await page.locator('output.notice, .notice').first().waitFor({ timeout: 10_000 });
-      await page.addScriptTag({ content: AXE });
+      await loadAxe(page);
       await axe(page, 'Shelf → bulk tag added, its notice', variant.name);
       const picks2 = page.locator('input.bulk-pick');
       await picks2.nth(0).check();
@@ -1159,7 +1230,7 @@ async function interactions(context, ids, variant) {
       await page.locator('form.bulk-bar').getByRole('button', { name: 'Apply' }).click();
       await page.waitForLoadState('load');
       await page.getByRole('link', { name: 'Cancel' }).waitFor({ timeout: 10_000 });
-      await page.addScriptTag({ content: AXE });
+      await loadAxe(page);
       await axe(page, 'Bulk delete → its confirmation', variant.name);
       if (variant.scheme === 'light') await keyboard(page, 'Bulk delete → its confirmation', variant.name);
     });
@@ -1452,7 +1523,7 @@ async function interactions(context, ids, variant) {
     const submitted = async (name, fn) => {
       await fn();
       await page.waitForLoadState('load');
-      await page.addScriptTag({ content: AXE });
+      await loadAxe(page);
       await axe(page, name, variant.name);
     };
     await step('Edit → refused', async () => {
@@ -1481,6 +1552,33 @@ async function interactions(context, ids, variant) {
         await page.getByLabel('Your password, to make a new code').fill(PASSWORD);
         await page.getByRole('button', { name: /recovery code$/ }).click();
         await page.locator('#recovery .recovery-digits').waitFor({ timeout: 10_000 });
+      });
+    });
+    // KOReader's progress sync (§16 #116): a device made, its three things shown once; then a book its KOReader reports
+    // — a PUT to /kosync as the device would send it, the key the MD5 of the password shown — and the page that links it
+    await step('Account → a KOReader device', async () => {
+      await open(page, '/account');
+      await submitted('Account → a new KOReader device', async () => {
+        await page.getByLabel('Device name').fill(`Kobo ${variant.scheme} ${variant.width}`);
+        await page.getByRole('button', { name: 'Add a KOReader device' }).click();
+        await page.locator('.koreader-fresh').waitFor({ timeout: 10_000 });
+      });
+      const [, username, password] = await page.locator('.koreader-fresh code').allTextContents();
+      const res = await fetch(`${BASE}/kosync/syncs/progress`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', 'x-auth-user': username, 'x-auth-key': createHash('md5').update(password).digest('hex') },
+        body: JSON.stringify({ document: createHash('md5').update(`${variant.name}.epub`).digest('hex'), progress: '/body/DocFragment[3]', percentage: 0.41, device: 'Kobo_libra_2', device_id: 'A11Y' }),
+      });
+      if (res.status !== 200) throw new Error(`the KOReader sync answered ${res.status}`);
+      await open(page, '/account');
+      await submitted('KOReader: which book is this?', async () => {
+        await page.getByRole('link', { name: /^Which book is this\? The one on Kobo_libra_2/ }).first().click();
+        await page.getByLabel('Search books').waitFor({ timeout: 10_000 });
+      });
+      await submitted('KOReader: which book is this, searched', async () => {
+        await page.getByLabel('Search books').fill('dispossessed');
+        await page.getByLabel('Search books').press('Enter');
+        await page.locator('.koreader-results, .koreader-none').first().waitFor({ timeout: 10_000 });
       });
     });
     await step('Members → add a member', async () => {
@@ -1519,7 +1617,7 @@ async function interactions(context, ids, variant) {
 async function pairing(admin, variant) {
   const reload = async (page, name) => {
     await page.waitForLoadState('load');
-    await page.addScriptTag({ content: AXE });
+    await loadAxe(page);
     await axe(page, name, variant.name);
   };
   const path = (url) => `${new URL(url).pathname}${new URL(url).search}`;
@@ -1557,7 +1655,7 @@ async function pairing(admin, variant) {
         await device.getByRole('button', { name: 'Sign in with your phone' }).click();
         await device.locator('.pair-waiting output').waitFor({ timeout: 10_000 });
         await device.waitForLoadState('load');
-        await device.addScriptTag({ content: AXE });
+        await loadAxe(device);
         return {
           approve: path((await device.locator('img[data-qr]').getAttribute('data-qr')) ?? ''),
           digits: ((await device.locator('.pair-digits').textContent()) ?? '').trim(),
@@ -1570,6 +1668,13 @@ async function pairing(admin, variant) {
         await open(phone, asked.approve);
         await axe(phone, 'Pair: approve on the phone', variant.name);
         if (variant.scheme === 'light') await keyboard(phone, 'Pair: approve on the phone', variant.name);
+        // no tick (§16 #122): the browser holds the form back itself, so the box's `required` is taken off to see the
+        // server's refusal — the page again, the request still open, the alert tied to the box
+        await phone.getByLabel('This is my device, and I started this just now').evaluate((box) => box.removeAttribute('required'));
+        await phone.getByLabel('The number shown on that device').fill(asked.digits);
+        await Promise.all([phone.waitForResponse((r) => r.status() === 422), phone.getByRole('button', { name: 'Sign it in', exact: true }).click()]);
+        await reload(phone, 'Pair → no tick (phone)');
+        await phone.getByLabel('This is my device, and I started this just now').check();
         await phone.getByLabel('The number shown on that device').fill(String(((Number(asked.digits) - 10 + 1) % 90) + 10));
         await phone.getByRole('button', { name: 'Sign it in', exact: true }).click();
         await reload(phone, 'Pair → the wrong number (phone)');
@@ -1583,6 +1688,7 @@ async function pairing(admin, variant) {
       const again = await ask();
       await withVariant(admin, variant, async (phone) => {
         await open(phone, again.approve);
+        await phone.getByLabel('This is my device, and I started this just now').check();
         await phone.getByLabel('The number shown on that device').fill(again.digits);
         await phone.getByRole('button', { name: 'Sign it in', exact: true }).click();
         await reload(phone, 'Pair → approved (phone)');
@@ -1663,7 +1769,7 @@ async function refreshInPlace(variants) {
     await page.getByRole('button', { name: 'Create account' }).click();
     await page.locator('.recovery-digits').waitFor({ timeout: 10_000 });
     await page.waitForLoadState('load');
-    await page.addScriptTag({ content: AXE });
+    await loadAxe(page);
     await axe(page, 'Setup → the admin’s recovery code', variants[0].name);
     await keyboard(page, 'Setup → the admin’s recovery code', variants[0].name);
   });
@@ -1806,7 +1912,7 @@ async function main() {
       await page.locator('form').evaluate((f) => f.noValidate = true);
       await page.getByRole('button', { name: 'Create account' }).click();
       await page.waitForLoadState('load');
-      await page.addScriptTag({ content: AXE });
+      await loadAxe(page);
       await axe(page, 'Setup → refused', variant.name);
     });
   }
@@ -1845,7 +1951,7 @@ async function main() {
       await page.locator('form').evaluate((f) => (f.noValidate = true));
       await page.getByRole('button', { name: 'Set password and sign in' }).click();
       await page.waitForLoadState('load');
-      await page.addScriptTag({ content: AXE });
+      await loadAxe(page);
       await axe(page, 'Join → refused', variant.name);
     });
   }
@@ -1890,7 +1996,7 @@ async function main() {
         await page.getByLabel('Password').fill('wrong-password');
         await page.getByRole('button', { name: 'Log in' }).click();
         await page.waitForLoadState('load');
-        await page.addScriptTag({ content: AXE });
+        await loadAxe(page);
         await axe(page, 'Log in → wrong password', variant.name);
       }
       // an admin's way back in (§16 #100): refused here for passwords that differ, which is checked before login's
@@ -1906,7 +2012,7 @@ async function main() {
         await page.getByRole('button', { name: 'Set password and sign in' }).click();
         await page.locator('.error').waitFor({ timeout: 10_000 });
         await page.waitForLoadState('load');
-        await page.addScriptTag({ content: AXE });
+        await loadAxe(page);
         await axe(page, 'Recover → refused, passwords differ', variant.name);
       }
       // the page the installed app shows when it can't reach the server

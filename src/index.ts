@@ -7,6 +7,7 @@ import { resolveLocale, translator } from './i18n';
 import federationRoutes from './federation/routes';
 import { hasSessionSecret, SESSION_COOKIE, sessionMatches, verifySessionToken } from './lib/auth';
 import { serveCover } from './lib/covers';
+import { PERMISSIONS_POLICY, policyFor } from './lib/csp';
 import { serveFont } from './lib/fonts';
 import accountRoutes from './routes/account';
 import apiRoutes from './routes/api';
@@ -22,6 +23,8 @@ import goalRoutes from './routes/goals';
 import nowRoutes from './routes/now';
 import importExportRoutes from './routes/importexport';
 import itemRoutes from './routes/items';
+import koreaderRoutes from './routes/koreader';
+import kosyncRoutes, { isKosyncPath } from './routes/kosync';
 import printRoutes from './routes/print';
 import libraryRoutes from './routes/libraries';
 import loanRoutes from './routes/loans';
@@ -45,6 +48,8 @@ import quoteRoutes from './routes/quotes';
 import tagRoutes from './routes/tags';
 import wantRoutes from './routes/wants';
 import yearReviewRoutes from './routes/yearreview';
+import { displayFaceSheet } from './views/layout';
+import { publicBodyLimit, signedInBodyLimit } from './lib/body';
 
 const app = new Hono<AppEnv>();
 
@@ -58,16 +63,39 @@ app.use('/covers/*', async (c, next) => {
   }
 });
 
-// nosniff, frame denial, HSTS — no CSP (we use inline onsubmit= confirms).
+// nosniff, frame denial, HSTS, the cross-origin policies.
 // Referrer policy must NOT be no-referrer: browsers apply referrer policy to the
 // Origin header too, sending `Origin: null` on same-origin form posts — which
 // would make our own CSRF check reject every login.
-app.use(secureHeaders({ referrerPolicy: 'strict-origin-when-cross-origin' }));
+// Nothing frames a page of this app, so the answer is DENY — the same thing the policy below says as
+// `frame-ancestors 'none'`, for a browser that reads only the older header.
+app.use(secureHeaders({ referrerPolicy: 'strict-origin-when-cross-origin', xFrameOptions: 'DENY' }));
+
+// The Content-Security-Policy (ARCH.md §16 #118), on every answer, set here and nowhere else: registered before every
+// route, so it runs after each on the way out — a page, an htmx partial, a share page from this isolate's cache, the
+// login redirect, a 404, a 500 from onError. A page gets the strict policy of src/lib/csp.ts — its own files only, no
+// inline script, style or handler, no eval — plus only what its route asked for by name (cspAllowWasm for the
+// scanner's pages, cspAllowImages for a provider's previews or a connected household's covers). Anything that isn't
+// a page — JSON, CSV, a feed, text, a redirect — gets `default-src 'none'`. A cover and a font keep the sandboxing
+// policy they are served with. Permissions-Policy rides along: the camera and the clipboard for this origin alone,
+// what the app never uses switched off.
+app.use(async (c, next) => {
+  await next();
+  const headers = c.res.headers;
+  if (!headers.has('content-security-policy')) headers.set('content-security-policy', policyFor(headers.get('content-type'), c.get('csp')));
+  headers.set('permissions-policy', PERMISSIONS_POLICY);
+});
 
 // CSRF: SameSite=Lax cookies + same-site check on every mutation (ARCH.md §8).
 // Sec-Fetch-Site is the primary signal (sent by all modern browsers, immune to
 // referrer-policy quirks); the Origin comparison is the legacy fallback.
 app.use(async (c, next) => {
+  // KOReader's sync (§16 #116) is no browser and holds no session: each request carries its own username and key, which
+  // are what protect it — never this check, which must not refuse a device for a header a browser would send. Exempt
+  // by path, narrowly: only /kosync and what is under it, every one of which answers before the session middleware and
+  // reads no cookie. A browser can't use the exemption for anything: a cross-site form can only POST, and the one POST
+  // there is registration, always refused; a PUT or a custom header needs a CORS preflight nothing here answers.
+  if (isKosyncPath(c.req.path)) return next();
   const method = c.req.method;
   const mutation = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
   if (mutation) {
@@ -83,20 +111,38 @@ app.use(async (c, next) => {
     }
   }
   await next();
-  // Writes invalidate, coarsely: any successful mutation clears this isolate's
-  // share-page cache so edits/rotations go public here immediately. Other
-  // isolates converge within the cache TTL (ARCH.md §16 #19). Only the methods
-  // that can write: an anonymous HEAD or OPTIONS changes nothing, and used to
-  // empty the cache all the same.
-  if (mutation && c.res.status < 400) clearSharePageCache();
+  // Writes invalidate, coarsely: any successful mutation by a signed-in session clears this isolate's share-page
+  // cache so edits/rotations go public here immediately. Other isolates converge within the cache TTL (ARCH.md §16
+  // #19). Only the methods that can write: an anonymous HEAD or OPTIONS changes nothing, and used to empty the cache
+  // all the same. And only a session's: `user` is set by the session middleware alone for these methods (the API's
+  // tokens are GET-only), so nobody without a cookie can empty the cache — a bare POST /auth/logout or a failed login
+  // used to, as often as it was sent, turning every share view into a fresh render against D1. No public POST needs
+  // the clear, because none changes what a share page shows: login, logout, /pair, /pair/scan and /pair/scan/status (the new device's poll, a POST since §16 #120) write sessions and
+  // throttle rows; /join and /recover set a password; /setup makes the first admin and empty shelves, before any
+  // share can exist; the federation inbox, /federation/connect and /federation/feed/check write connections' own
+  // tables (requests, comments, recommendations, a loan's return), none of which a share page reads. A public POST
+  // that ever does write an item, a review, a want, a share or a setting must clear here too.
+  // Nor do the POSTs a page sends for having been shown (§16 #120): they move the asker's own read marks, prune old
+  // notifications and start the pull of connections' news — the tables the inbox writes, as above — and they ran from
+  // GETs, which never cleared anything, until a GET stopped writing. One arrives with every visit to Feed or Loans;
+  // clearing for each would re-render every share page after every such visit.
+  if (mutation && c.res.status < 400 && c.get('user') && !SHOWN_POSTS.has(c.req.path)) clearSharePageCache();
 });
+
+/** The POSTs public/shown.js sends (§16 #120): none writes anything a share page shows. */
+const SHOWN_POSTS: ReadonlySet<string> = new Set(['/notifications/seen', '/feed/seen', '/feed/pull']);
+
+// A public POST — login, setup, pairing, a one-time link, recovery — reads at most a few kilobytes of body, counted
+// as it arrives, and answers 413 past that before its handler runs: no D1 call, no PBKDF2 (§16 #123).
+app.use(publicBodyLimit);
 
 // ---- public: setup/login/logout, share links, cover images, the household's display fonts ----
 app.route('/', authRoutes);
 app.route('/share', shareRoutes);
 app.get('/covers/:key', (c) => serveCover(c.env.COVERS, c.req.param('key')));
 // a random key like a cover's, and public like one (§16 #96): the login page and share pages set their titles in it
-app.get('/fonts/:key', (c) => serveFont(c.env.COVERS, c.req.param('key')));
+// — beside each, at /fonts/<key>.<format>.css, the few rules that name it: a stylesheet, where it was a <style> in the page (§16 #118)
+app.get('/fonts/:key', (c) => displayFaceSheet(c.req.param('key')) ?? serveFont(c.env.COVERS, c.req.param('key')));
 
 // ---- public: connections between instances — signature-authenticated, 404 unless enabled ----
 // (docs/proposals/connections.md). Peers never hold a session, so this sits before the session middleware.
@@ -104,6 +150,10 @@ app.route('/', federationRoutes);
 
 // ---- the read-only API (ARCH.md §16 #88): a member's token, never a cookie — so it sits before the session middleware ----
 app.route('/', apiRoutes);
+
+// ---- KOReader's progress sync (ARCH.md §16 #116): a device's username and key on each request, never a cookie ----
+// Everything under /kosync answers here, a route or a 404, so no request there ever reaches the session middleware.
+app.route('/', kosyncRoutes);
 
 // ---- front door: with HOME_SHARE_TOKEN set, anonymous "/" lands on that share ----
 // The token lives in a secret so the front page can be repointed (e.g. after a share
@@ -189,10 +239,14 @@ function mustChangeMayReach(method: string, path: string): boolean {
   return method === 'POST' ? path === '/account/password' : path === '/account';
 }
 
+// …and a signed-in one at most what its kind takes: a megabyte of form, eight of an upload or of an import's JSON
+// batch (§16 #123). After the session check, so nobody signed out has a body read at all.
+app.use(signedInBodyLimit);
+
 app.route('/', dashboardRoutes);
 app.route('/', goalRoutes);
 app.route('/', nowRoutes); // what's being read and played, in the app only (§16 #104)
-app.route('/', yearReviewRoutes); // in the app only: never on share pages or to connections (§16 #59)
+app.route('/', yearReviewRoutes); // the app's own: a share link's is routes/share.tsx's, by its switch (§16 #59, #115)
 app.route('/', playRoutes);
 app.route('/', spinRoutes); // the records' twin of it (§16 #107)
 app.route('/', libraryRoutes);
@@ -214,6 +268,7 @@ app.route('/', searchRoutes);
 app.route('/', paletteRoutes); // the command palette's answers, in the app only (§16 #111): the index matches notes and locations
 app.route('/', importExportRoutes);
 app.route('/', accountRoutes);
+app.route('/', koreaderRoutes); // a member's KOReader devices and the books they report, under /account (§16 #116)
 app.route('/', stringsRoutes); // the interface strings as JSON, for translators (§16 #93): signed in, any member
 app.route('/', settingsRoutes);
 app.route('/', connectionsRoutes);

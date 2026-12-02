@@ -227,6 +227,37 @@ describe('adding and removing a tag', () => {
     await ftsIntact();
   });
 
+  it('never takes an item past the 50 tags its edit form saves: that item is skipped whole and said so (§16 #123)', async () => {
+    const { ravi, shelf } = await household();
+    const [plain, nearly, full, has] = await Promise.all(['Plain', 'Nearly', 'Full', 'Has'].map((t) => item(shelf.id, { title: t })));
+    const many = (n: number) => Array.from({ length: n }, (_, i) => `t${String(i).padStart(2, '0')}`);
+    await setItemTags(env.DB, nearly!.id, many(49));
+    await setItemTags(env.DB, full!.id, many(50));
+    await setItemTags(env.DB, has!.id, [...many(48), 'new-one', 'new-two']);
+    await stamp([plain!.id, nearly!.id, full!.id, has!.id]);
+    const res = await bulk(ravi, 'tag-add', [plain!, nearly!, full!, has!], [['tag', 'New-One, new-two']]);
+    expect(res.headers.get('location')).toBe('/libraries/1?bulk=tag-add&n=1&same=1&skipped=2');
+    expect(await tagsForItem(env.DB, plain!.id)).toEqual(['new-one', 'new-two']);
+    expect((await tagsForItem(env.DB, nearly!.id)).length).toBe(49); // 49 + 2 would be 51: none added, not one of two
+    expect((await tagsForItem(env.DB, full!.id)).length).toBe(50);
+    expect((await tagsForItem(env.DB, has!.id)).length).toBe(50);
+    expect(await updatedAt(nearly!.id)).toBe('2000-01-01 00:00:00');
+    expect(await updatedAt(full!.id)).toBe('2000-01-01 00:00:00');
+    expect(await updatedAt(plain!.id)).not.toBe('2000-01-01 00:00:00');
+    const page = await html(ravi, `/libraries/${shelf.id}?bulk=tag-add&n=1&same=1&skipped=2`);
+    expect(page).toContain('Skipped 2 items that would have more than 50 tags');
+    expect(page).not.toContain('held in 2 or more copies');
+  });
+
+  it('creates no tag when every item it would go on is full', async () => {
+    const { ravi, shelf } = await household();
+    const full = await item(shelf.id, { title: 'Full' });
+    await setItemTags(env.DB, full.id, Array.from({ length: 50 }, (_, i) => `t${i}`));
+    const res = await bulk(ravi, 'tag-add', [full], [['tag', 'orphan']]);
+    expect(res.headers.get('location')).toBe('/libraries/1?bulk=tag-add&n=0&skipped=1');
+    expect(await rows(`SELECT name FROM tags WHERE name = 'orphan'`)).toEqual([]);
+  });
+
   it('tells the shelf what it did, from counts alone', async () => {
     const { ravi, shelf } = await household();
     await item(shelf.id, { title: 'A' });

@@ -7,6 +7,7 @@ import { db } from './core';
 import { settingsOf, SITE_DEFAULTS, type SiteSettings } from './settings';
 import { pruneSeries } from './series';
 import { type Deleter, expiredKeys, purgeStatements, trashStatements } from './trash';
+import { assertText } from '../../lib/limits';
 
 // ---------- libraries ----------
 
@@ -258,6 +259,7 @@ export async function saveView(
   d1: D1Database,
   v: { libraryId: number; name: string; params: string; createdBy: number },
 ): Promise<number | null> {
+  assertText('name', v.name, MAX_VIEW_NAME); // the last guard (§16 #123)
   const row = await d1
     .prepare(
       `INSERT INTO saved_views (library_id, name, params, created_by)

@@ -68,16 +68,17 @@ import {
 import type { AppEnv } from '../env';
 import { scanQueueOwner } from '../lib/auth';
 import { isRecord, parseGrade } from '../lib/condition';
-import { deleteCover, isDiscogsUrl, isUploadableCover, storeCover, storeUploadedCover } from '../lib/covers';
+import { deleteCover, isDiscogsUrl, isLocalInstance, isUploadableCover, storeCover, storeUploadedCover } from '../lib/covers';
 import { bggIdOf, fillGame, type GameFill } from '../lib/games';
 import { hasPlayers, isPlayable, MAX_PLAYS_PER_ITEM, playDateProblem, playersFromForm, RECENT_PLAYS } from '../lib/plays';
 import { fillPressing, recordBarcode, releaseIdOf, type Filled } from '../lib/pressing';
 import { checkPurchaseLink, MAX_LINKS_PER_ITEM } from '../lib/links';
 import { isCurrencyCode, isStoredPrice, parseMoney } from '../lib/money';
-import { MAX_PROGRESS_PAGE, MAX_PROGRESS_PER_READ } from '../lib/progress';
+import { MAX_PROGRESS_PER_READ, parseProgressInput } from '../lib/progress';
 import { isReadStatus, readDateProblem, summarizeReads, type ReadDraft } from '../lib/reads';
 import { reviewText } from '../lib/reviews';
-import { cleanSeriesName, formatSeriesNumber, parseSeriesNumber, type SeriesDraft } from '../lib/series';
+import { cleanSeriesName, formatSeriesNumber, parseSeriesNumber, seriesNameProblem, type SeriesDraft } from '../lib/series';
+import { itemTextProblem, MAX_DETAILS_JSON, MAX_LOAN_CONTACT, MAX_LOAN_NAME, MAX_REVIEW, MAX_TAGS_PER_ITEM, tagsProblem, textProblem, tooLongSentence, type TooLong } from '../lib/limits';
 import { parseDetails } from '../lib/share';
 import { customEntries, customFromForm, parseCustom } from '../lib/custom';
 import { bggRefresh, discogsPressing, recordCover } from '../metadata';
@@ -214,14 +215,21 @@ type ParsedForm = {
   gradeProblem: string | null;
   /** Why the typed cover URL was refused: it's Discogs' image (§16 #67). */
   coverProblem: string | null;
-  /** Why the tags were refused: more than an item takes, or one too long. */
+  /** Why the tags were refused: more than an item takes. */
   tagProblem: string | null;
+  /**
+   * A text field over its limit (§16 #123) — the title, the creators, a tag, the series' name, the description… —
+   * with the sentence that names it and its length, and the form field it is, for the form to point at. The form is
+   * refused whole and shown again as typed: nothing is cut, and nothing is lost.
+   */
+  textProblem: { message: string; field: string } | null;
 };
 
-/** The most tags one item takes from the form, and the longest — bulk edit's tag action has its own, per action. */
-const MAX_TAGS_PER_ITEM = 50;
-const MAX_TAG_LENGTH = 100;
-const TAGS_REFUSED = `An item takes up to ${MAX_TAGS_PER_ITEM} tags, each up to ${MAX_TAG_LENGTH} characters.`;
+/** The most tags one item takes from the form (src/lib/limits.ts; a tag's own length is refused by name, as any text). */
+const TAGS_REFUSED = `An item takes up to ${MAX_TAGS_PER_ITEM} tags.`;
+
+/** A text over its limit, as the form says it and points at it. */
+const asTextProblem = (p: TooLong | null): ParsedForm['textProblem'] => (p ? { message: tooLongSentence(p), field: p.field } : null);
 
 const DISCOGS_COVER =
   'Discogs’ images can’t be kept as a cover: its API terms restrict them. Use another image’s URL, or leave the cover blank.';
@@ -322,6 +330,9 @@ function parseItemForm(body: Record<string, string | File>): ParsedForm | null {
     return typeof v === 'string' ? v.trim() : '';
   };
   const orNull = (v: string) => (v === '' ? null : v);
+  // a textarea's text: a browser posts each line break as CR LF, and the field shows it as one character — stored as
+  // one, so the count a person sees is the count the limit is checked against (§16 #123)
+  const lines = (k: string) => str(k).replace(/\r\n?/g, '\n');
 
   const title = str('title');
   const libraryId = Number.parseInt(str('libraryId'), 10);
@@ -337,7 +348,8 @@ function parseItemForm(body: Record<string, string | File>): ParsedForm | null {
   const copiesNum = Number.parseInt(str('copies').replace(/\D/g, ''), 10);
 
   // keep details lossless: invalid JSON from the advanced box is discarded, not saved broken
-  const detailsObj = parseDetails(str('details') || '{}');
+  const detailsSent = str('details');
+  const detailsObj = parseDetails(detailsSent || '{}');
   // the dedicated "Reviewed in" field owns reviewed_in — blank field clears it
   delete detailsObj['reviewed_in'];
   const reviewedIn = str('reviewedIn')
@@ -349,8 +361,7 @@ function parseItemForm(body: Record<string, string | File>): ParsedForm | null {
   const { grades, problem: gradeProblem } = formGrades(body, mediaType);
   const tags = str('tags').split(',').map((t) => t.trim()).filter(Boolean);
 
-  return {
-    values: {
+  const values: ParsedForm['values'] = {
       libraryId,
       mediaType,
       title,
@@ -359,12 +370,12 @@ function parseItemForm(body: Record<string, string | File>): ParsedForm | null {
       isbn10Upc: orNull(str('isbn10Upc')),
       publisher: orNull(str('publisher')),
       published: orNull(str('published')),
-      description: orNull(str('description')),
+      description: orNull(lines('description')),
       length: Number.isFinite(lengthNum) && lengthNum > 0 ? lengthNum : null,
       status,
       rating: formRating(body['rating']),
-      review: orNull(str('review')),
-      notes: orNull(str('notes')),
+      review: orNull(lines('review')),
+      notes: orNull(lines('notes')),
       // where it lives (§16 #51): free text, one line — a pasted line break would only hide half of it
       location: orNull(str('location').replace(/\s+/g, ' ')),
       // its language (§16 #76): a code of ours, else null here and the household's in the handler; the original title as written
@@ -380,10 +391,20 @@ function parseItemForm(body: Record<string, string | File>): ParsedForm | null {
         ...str('formats').split(','),
       ]),
       ...grades,
-    },
+  };
+  return {
+    values,
     editions: editionsFromForm(body, mediaType),
     tags,
-    tagProblem: tags.length > MAX_TAGS_PER_ITEM || tags.some((t) => t.length > MAX_TAG_LENGTH) ? TAGS_REFUSED : null,
+    tagProblem: tags.length > MAX_TAGS_PER_ITEM ? TAGS_REFUSED : null,
+    // every free-text field against its limit (§16 #123), the first over it named: the item's own columns, a tag, the
+    // series' name, the details box
+    textProblem: asTextProblem(
+      itemTextProblem(values) ??
+        tagsProblem(tags) ??
+        seriesNameProblem(str('seriesName')) ??
+        textProblem('details', 'details JSON', detailsSent, MAX_DETAILS_JSON),
+    ),
     coverUrl: str('coverUrl'),
     // a photo taken or a file picked (§16 #73): a File from a multipart form, else nothing
     photo: body['photo'] instanceof File && body['photo'].size > 0 ? body['photo'] : null,
@@ -392,7 +413,8 @@ function parseItemForm(body: Record<string, string | File>): ParsedForm | null {
     seriesSent: { name: str('seriesName'), number: str('seriesNumber') },
     gradeProblem,
     // A Discogs result's own form never sends its image now, and one from a page rendered before that is ignored on
-    // save (POST /items): only a URL someone typed is refused, with the reason — Discogs' image, or a host by number.
+    // save (POST /items): only a URL someone typed is refused with the reason, and only Discogs' image. A URL on a
+    // host no cover is fetched from (an address by number, this machine — fetchCover) saves the item without a cover.
     coverProblem:
       body['source'] !== 'discogs' && isDiscogsUrl(str('coverUrl')) ? DISCOGS_COVER : null,
   };
@@ -403,7 +425,11 @@ function parseItemForm(body: Record<string, string | File>): ParsedForm | null {
  * (§16 #73), its reading, its series, or its tags — or null.
  */
 const formProblem = (readProblem: string | null, parsed: ParsedForm, photoProblem: string | null = null) =>
-  parsed.gradeProblem ?? parsed.coverProblem ?? photoProblem ?? readProblem ?? parsed.seriesProblem ?? parsed.tagProblem;
+  parsed.textProblem?.message ?? parsed.gradeProblem ?? parsed.coverProblem ?? photoProblem ?? readProblem ?? parsed.seriesProblem ?? parsed.tagProblem;
+
+/** The form field a refusal is about, when it is a text over its limit: the form marks that one. */
+const textErrorField = (problem: string, parsed: ParsedForm): string | null =>
+  parsed.textProblem && problem === parsed.textProblem.message ? parsed.textProblem.field : null;
 
 /** A photo on the form that can't be a cover: said back on the form, tied to its field, rather than silently kept out. */
 const photoProblemOf = async (parsed: ParsedForm): Promise<string | null> =>
@@ -499,6 +525,7 @@ items.post('/items', async (c) => {
           tags={parsed.tags}
           coverUrl={parsed.coverUrl}
           error={problem}
+          errorField={textErrorField(problem, parsed)}
           coverError={problem === parsed.coverProblem}
           photoError={problem === photoProblem}
           perMember={people.length > 1}
@@ -554,7 +581,7 @@ items.post('/items', async (c) => {
             (url) => storeCover(c.env.COVERS, url),
           )
         ).key
-      : await storeCover(c.env.COVERS, parsed.coverUrl);
+      : await storeCover(c.env.COVERS, parsed.coverUrl, { local: isLocalInstance(c.req.url) }); // a typed URL: a public host only
   let id: number;
   try {
     // its status, dates, rating and review become the adder's read and review (added_by)
@@ -795,7 +822,14 @@ function FilledProps({ item, oob }: { item: Pick<Item, 'mediaType' | 'published'
  * The item page. `reviewError` says why a change to a review from this page was refused; `link` why a purchase link
  * was, with what was sent, so the form shows it again.
  */
-async function itemPage(c: Context<AppEnv>, id: number, reviewError?: string, link?: { error: string; label: string; url: string }) {
+async function itemPage(
+  c: Context<AppEnv>,
+  id: number,
+  reviewError?: string,
+  link?: { error: string; label: string; url: string },
+  // a review's text that was refused for its length (§16 #123): its form is shown open, holding what was typed
+  refusedReview?: { id: number; text: string },
+) {
   const item = await getItem(c.env.DB, id);
   if (!item) return c.notFound();
   const viewer = viewerOf(c);
@@ -1025,8 +1059,8 @@ async function itemPage(c: Context<AppEnv>, id: number, reviewError?: string, li
 
         {grouped ? (
           <>
-            {reviewError ? <p class="error" role="alert">{reviewError}</p> : null}
-            <ReviewsSection item={item} reviews={log.reviews} viewer={viewer} people={people} />
+            {reviewError ? <p class="error" role="alert" id="review-error">{reviewError}</p> : null}
+            <ReviewsSection item={item} reviews={log.reviews} viewer={viewer} people={people} refused={refusedReview} />
           </>
         ) : item.review ? (
           <div class="detail-section">
@@ -1106,8 +1140,8 @@ async function itemPage(c: Context<AppEnv>, id: number, reviewError?: string, li
           ))}
           {copyFree ? (
             <form method="post" action={`/items/${item.id}/loan`} class="inline-form lend-form">
-              <input name="borrower" placeholder={t('item.borrower')} aria-label={t('item.borrower')} required />
-              <input name="contact" placeholder={t('item.contact')} aria-label={t('item.contact')} />
+              <input name="borrower" placeholder={t('item.borrower')} aria-label={t('item.borrower')} maxlength={MAX_LOAN_NAME} required />
+              <input name="contact" placeholder={t('item.contact')} aria-label={t('item.contact')} maxlength={MAX_LOAN_CONTACT} />
               {/* which copy, when the item is held in more than one form (§16 #75) */}
               {formatsOf(item).length > 1 ? (
                 <select name="edition" aria-label={t('item.which_copy')}>
@@ -1205,7 +1239,7 @@ items.get('/items/:id/edit', async (c) => {
  * Where a page or a play posted without htmx lands: the Now page when it came from there (`back=now`, §16 #104) —
  * with which item was refused and a fixed code for why, which the page says in its own words — else the item's page.
  */
-export type NowRefusal = 'page' | 'full' | 'closed' | 'date' | 'plays';
+export type NowRefusal = 'page' | 'nolength' | 'full' | 'closed' | 'date' | 'plays';
 const landing = (id: number, back: unknown, why?: NowRefusal) => (back === 'now' ? (why ? `/now?refused=${id}&why=${why}` : '/now') : `/items/${id}`);
 
 async function readingResponse(c: Context<AppEnv>, id: number, error?: string, back?: unknown, why?: NowRefusal) {
@@ -1233,6 +1267,7 @@ async function readingResponse(c: Context<AppEnv>, id: number, error?: string, b
           people={people}
           grouped={showsPeople(people, viewer, log)}
           error={error}
+          errorEdit={why === 'nolength'}
         />
       ) : (
         <ReadsByPerson item={item} reads={log.reads} viewer={viewer} people={people} today={todayOf(c)} error={error} />
@@ -1258,9 +1293,11 @@ async function bookFor(c: Context<AppEnv>, anyType = false): Promise<Item | null
 const formDate = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
 /**
- * Records a page, in the signed-in person's own open read. A bad number re-renders the section with the reason, and
- * htmx swaps the section either way; without htmx the form posts and lands back on the item page (the browser's
- * pattern check stops most junk before it's sent).
+ * Records a page, in the signed-in person's own open read — typed as a page or as a percentage of the book's page
+ * count, which becomes a page (parseProgressInput, §16 #126; 100% is the last page, never a finish). A bad entry
+ * re-renders the section with the reason — a percentage for a book with no page count with a link to set one — and
+ * htmx swaps the section either way; without htmx the form posts and lands back on the item page, or on Now with the
+ * refusal's code (the browser's pattern check stops most junk before it's sent).
  */
 items.post('/items/:id/progress', async (c) => {
   const id = Number(c.req.param('id'));
@@ -1269,25 +1306,27 @@ items.post('/items/:id/progress', async (c) => {
   if (item.mediaType !== 'book') return c.text('Reading progress is for books', 400);
 
   const body = await c.req.parseBody();
-  const raw = (body['page'] ?? '').toString().trim();
-  const page = Number(raw);
-  const invalid = !/^\d+$/.test(raw) || !Number.isSafeInteger(page) || page < 1 || page > MAX_PROGRESS_PAGE;
+  const parsed = parseProgressInput((body['page'] ?? '').toString(), item.length);
+  const invalid = !parsed.ok;
+  const noLength = !parsed.ok && parsed.why === 'no_length';
   // a finished or stopped book has no open read to record into: reading it again starts with "Read again"; a read
   // that holds all the pages it can takes no more
-  const recorded = !invalid && (await addProgress(c.env.DB, id, page, c.get('user').id, todayOf(c)));
+  const recorded = parsed.ok && (await addProgress(c.env.DB, id, parsed.page, c.get('user').id, todayOf(c)));
   const full = !invalid && !recorded && (await openReadPages(c.env.DB, id, c.get('user').id)) >= MAX_PROGRESS_PER_READ;
   return readingResponse(
     c,
     id,
-    invalid
-      ? 'Give a whole page number, from 1 to 100,000.'
-      : full
+    noLength
+      ? 'This book has no page count, so a percentage can’t become a page: give the page, or add the count.'
+      : invalid
+        ? 'Give a page from 1 to 100,000, or how far as a percentage, such as 47%.'
+        : full
         ? `This read has as many pages recorded as it can hold (${MAX_PROGRESS_PER_READ.toLocaleString('en')}). Finish it, or remove an entry.`
         : !recorded
           ? 'This book isn’t being read now. Start a new read first, then record its pages.'
           : undefined,
     body['back'],
-    invalid ? 'page' : full ? 'full' : !recorded ? 'closed' : undefined,
+    noLength ? 'nolength' : invalid ? 'page' : full ? 'full' : !recorded ? 'closed' : undefined,
   );
 });
 
@@ -1444,7 +1483,14 @@ items.post('/items/:id/reviews/:reviewId', async (c) => {
   if (found === 'refused') return notYours(c, 'review');
   if (found === 'missing') return itemPage(c, id, 'That review isn’t there any more.');
   const body = await c.req.parseBody();
-  await updateReview(c.env.DB, id, found.id, { rating: formRating(body['rating']), review: reviewText(String(body['review'] ?? '').trim()) }, viewerOf(c));
+  // line breaks as one character each, as the item form stores them; a review over its limit is refused as typed (§16 #123)
+  const text = String(body['review'] ?? '').trim().replace(/\r\n?/g, '\n');
+  const long = textProblem('review', 'review', text, MAX_REVIEW);
+  if (long) {
+    c.status(400);
+    return itemPage(c, id, tooLongSentence(long), undefined, { id: found.id, text });
+  }
+  await updateReview(c.env.DB, id, found.id, { rating: formRating(body['rating']), review: reviewText(text) }, viewerOf(c));
   return c.redirect(`/items/${id}#reviews`);
 });
 
@@ -1528,19 +1574,24 @@ items.post('/items/:id/reviews/:reviewId/move', async (c) => {
  * already saved, so a failed read-back reloads the page rather than failing the request — a retry would log the play
  * twice.
  */
-async function playsResponse(c: Context<AppEnv>, id: number, error?: string, back?: unknown, why?: NowRefusal) {
+async function playsResponse(c: Context<AppEnv>, found: Item, error?: string, back?: unknown, why?: NowRefusal) {
+  const id = found.id;
   if (!c.req.header('HX-Request')) return c.redirect(landing(id, back, why));
   let item: Item | null;
   let plays: Awaited<ReturnType<typeof playLog>>;
   let people: Person[];
   try {
-    [item, plays, people] = await Promise.all([getItem(c.env.DB, id), playLog(c.env.DB, id, RECENT_PLAYS, 0, true), listPeople(c.env.DB)]);
+    // the tally of who played and won as the item page asks for it — a board game's alone (§16 #108) — so the swap
+    // and the page it lands in say the same: a game turned record keeps its seats in the database, and neither shows them
+    [item, plays, people] = await Promise.all([getItem(c.env.DB, id), playLog(c.env.DB, id, RECENT_PLAYS, 0, hasPlayers(found.mediaType)), listPeople(c.env.DB)]);
   } catch {
     c.header('HX-Redirect', `/items/${id}`);
     return c.body(null, 200);
   }
   if (!item) return c.notFound();
-  return c.html(
+  // in the member's language, as the page it lands in was (§16 #93)
+  return partial(
+    c,
     <PlaysSection item={item} count={plays.count} plays={plays.plays} tally={plays.tally} today={todayOf(c)} viewer={viewerOf(c)} people={people} error={error} />,
   );
 }
@@ -1553,11 +1604,11 @@ items.post('/items/:id/plays', async (c) => {
   const body = await c.req.parseBody({ all: true }); // "Who played?" ticks several boxes of one name (§16 #108)
   const playedOn = formDate(body['date']) ?? todayOf(c);
   const problem = playDateProblem(playedOn);
-  if (problem) return playsResponse(c, item.id, problem, body['back'], 'date');
+  if (problem) return playsResponse(c, item, problem, body['back'], 'date');
   // who played is optional and a board game's only; the INSERT checks both again, and that each member is one
   const players = hasPlayers(item.mediaType) ? playersFromForm(body) : [];
   const logged = await logPlay(c.env.DB, item.id, playedOn, c.get('user').id, players);
-  return playsResponse(c, item.id, logged ? undefined : 'This has as many plays as it can hold.', body['back'], logged ? undefined : 'plays');
+  return playsResponse(c, item, logged ? undefined : 'This has as many plays as it can hold.', body['back'], logged ? undefined : 'plays');
 });
 
 /** Every play of an item, a page at a time — where a play older than the item page lists can be removed. */
@@ -1606,13 +1657,14 @@ items.get('/items/:id/plays/:playId/players', async (c) => {
   if (!hasPlayers(item.mediaType)) return c.text('Players are for a board game’s plays.', 400);
   const back = playsBack(c.req.query('back'));
   const when = ledgerDate(play.playedOn);
+  const { t } = c.get('i18n');
   return page(
     c,
-    `Players · ${item.title}`,
+    `${t('plays.players')} · ${item.title}`,
     <>
       <div class="page-head">
         <div>
-          <h1>Who played</h1>
+          <h1>{t('plays.who')}</h1>
           <span class="sub">
             <a href={`/items/${item.id}`}>{item.title}</a> ·{' '}
             <time class="mono" datetime={play.playedOn}>
@@ -1623,13 +1675,13 @@ items.get('/items/:id/plays/:playId/players', async (c) => {
       </div>
       <form method="post" action={`/items/${item.id}/plays/${play.id}/players`} class="panel form-card players-form">
         {back ? <input type="hidden" name="back" value={back} /> : null}
-        <PlayersFields people={people} players={play.players} />
-        <p class="muted form-note">Tick everyone who won for a tie or a co-operative win. Players and winners stay in the app: share pages only ever say how many times a game was played.</p>
+        <PlayersFields people={people} players={play.players} titled />
+        <p class="muted form-note">{t('plays.players_help')}</p>
         <div class="form-actions">
           <button type="submit" class="btn">
-            Save players
+            {t('plays.save_players')}
           </button>
-          <a href={back ? `/items/${item.id}/${back}` : `/items/${item.id}#plays`}>Cancel</a>
+          <a href={back ? `/items/${item.id}/${back}` : `/items/${item.id}#plays`}>{t('plays.cancel')}</a>
         </div>
       </form>
     </>,
@@ -1654,7 +1706,8 @@ items.post('/items/:id/plays/:playId/players', async (c) => {
  */
 items.post('/items/:id/plays/:playId/delete', async (c) => {
   const id = Number(c.req.param('id'));
-  if (!(await getItem(c.env.DB, id))) return c.notFound();
+  const item = await getItem(c.env.DB, id);
+  if (!item) return c.notFound();
   const viewer = viewerOf(c);
   const play = await getPlay(c.env.DB, id, Number(c.req.param('playId')));
   if (play && !viewer.admin && play.loggedBy !== viewer.id) {
@@ -1663,7 +1716,7 @@ items.post('/items/:id/plays/:playId/delete', async (c) => {
   if (play) await deletePlay(c.env.DB, id, play.id, viewer);
   const back = playsBack(c.req.query('back'));
   if (back) return c.redirect(`/items/${id}/${back}`);
-  return playsResponse(c, id);
+  return playsResponse(c, item);
 });
 
 /**
@@ -1923,6 +1976,7 @@ items.post('/items/:id', async (c) => {
           coverUrl={parsed.coverUrl}
           removeCover={parsed.removeCover}
           error={problem}
+          errorField={textErrorField(problem, parsed)}
           coverError={problem === parsed.coverProblem}
           photoError={problem === photoProblem}
           editions={parsed.editions}
@@ -1956,7 +2010,7 @@ items.post('/items/:id', async (c) => {
   // a photo on the form takes the place of a URL beside it — it's the one the person just took, and the URL isn't
   // fetched (§16 #73)
   if (parsed.photo) coverKey = (await storeUploadedCover(c.env.COVERS, parsed.photo)) ?? coverKey;
-  else if (parsed.coverUrl) coverKey = (await storeCover(c.env.COVERS, parsed.coverUrl)) ?? coverKey;
+  else if (parsed.coverUrl) coverKey = (await storeCover(c.env.COVERS, parsed.coverUrl, { local: isLocalInstance(c.req.url) })) ?? coverKey;
 
   let saved: boolean;
   try {

@@ -249,20 +249,34 @@ export async function getRead(d1: D1Database, itemId: number, readId: number): P
  * a read was opened.
  */
 export async function startRead(d1: D1Database, itemId: number, beganOn: string, reader: number | null = null): Promise<boolean> {
-  const [inserted] = await d1.batch([
+  const [inserted] = await d1.batch([...startReadStatements(d1, itemId, beganOn, reader), refreshReadState(d1, [itemId], { touch: true })]);
+  return (inserted?.meta.changes ?? 0) > 0;
+}
+
+/**
+ * startRead's statements, the refresh left to the caller: the Kindle import (§16 #125) runs them in a book's own batch.
+ * `firstOnly` opens a read only for a reader with no read of the item at all — never "Read again" on a finished one.
+ */
+export function startReadStatements(
+  d1: D1Database,
+  itemId: number,
+  beganOn: string,
+  reader: number | null,
+  opts: { firstOnly?: boolean } = {},
+): D1PreparedStatement[] {
+  const none = opts.firstOnly ? `AND NOT EXISTS (SELECT 1 FROM reads WHERE item_id = ?1 AND reader_id IS ?3)` : '';
+  return [
     d1
       .prepare(
         `INSERT INTO reads (item_id, reader_id, status, began_on)
          SELECT ?1, ?3, 'in_progress', ?2
          WHERE EXISTS (SELECT 1 FROM items WHERE id = ?1)
-           AND NOT EXISTS (SELECT 1 FROM reads WHERE item_id = ?1 AND reader_id IS ?3 AND status = 'in_progress')
+           AND NOT EXISTS (SELECT 1 FROM reads WHERE item_id = ?1 AND reader_id IS ?3 AND status = 'in_progress') ${none}
            AND (SELECT count(*) FROM reads WHERE item_id = ?1 AND reader_id IS ?3) < ${MAX_READS_PER_ITEM}`,
       )
       .bind(itemId, beganOn, reader),
     adoptOrphanPages(d1, itemId, reader),
-    refreshReadState(d1, [itemId], { touch: true }),
-  ]);
-  return (inserted?.meta.changes ?? 0) > 0;
+  ];
 }
 
 /**
@@ -469,6 +483,39 @@ export async function addProgress(
   today: string = todayUtc(), // a route passes the device's day; the default is for calls with no device (tests)
 ): Promise<boolean> {
   const results = await d1.batch([
+    ...progressStatements(d1, itemId, page, reader, today),
+    // updated_at is deliberately untouched: connections see it, and a page is its own entry, not an edit of the book
+    refreshReadState(d1, [itemId]),
+  ]);
+  return (results[ADDED_PROGRESS]?.meta.changes ?? 0) > 0;
+}
+
+/** Which of progressStatements() inserts the page: its result's `changes` says whether it was recorded. */
+export const ADDED_PROGRESS = 3;
+
+/**
+ * addProgress()'s statements, the refresh left to the caller, for every path that records a page: addProgress itself,
+ * a KOReader sync (which adds to the same batch which entry it made, §16 #116) and the Kindle import (which adds the
+ * read's start and its quotes, §16 #125). The page is statement ADDED_PROGRESS; a caller ends its batch with
+ * refreshReadState(). `back` is the Kindle import's: the page dated `back.at` — when the clipping was made — and
+ * recorded only past every page the read has, at or after the latest of them, and on or after the day it began, so a
+ * page from a file never moves anyone backwards nor lands behind a page recorded later (items.progress_page is the
+ * latest by `at`). Both times are 'YYYY-MM-DD HH:MM:SS' — reading_progress.at's datetime('now') and the clipping's.
+ */
+export function progressStatements(
+  d1: D1Database,
+  itemId: number,
+  page: number,
+  reader: number | null,
+  today: string,
+  back?: { at: string },
+): D1PreparedStatement[] {
+  const dated = back
+    ? `AND ?3 > coalesce((SELECT max(p.page) FROM reading_progress p WHERE p.read_id = reads.id), 0)
+           AND ?4 >= coalesce((SELECT max(p.at) FROM reading_progress p WHERE p.read_id = reads.id), '')
+           AND (reads.began_on IS NULL OR trim(reads.began_on) = '' OR reads.began_on <= substr(?4, 1, 10))`
+    : '';
+  return [
     d1
       .prepare(
         `INSERT INTO reads (item_id, reader_id, status, began_on)
@@ -486,16 +533,14 @@ export async function addProgress(
     // at most MAX_PROGRESS_PER_READ pages on the read, checked in the statement
     d1
       .prepare(
-        `INSERT INTO reading_progress (item_id, page, added_by, read_id)
-         SELECT ?1, ?3, ?2, id FROM reads WHERE item_id = ?1 AND reader_id IS ?2 AND status = 'in_progress'
+        `INSERT INTO reading_progress (item_id, page, added_by, read_id${back ? ', at' : ''})
+         SELECT ?1, ?3, ?2, id${back ? ', ?4' : ''} FROM reads WHERE item_id = ?1 AND reader_id IS ?2 AND status = 'in_progress'
            AND (SELECT count(*) FROM reading_progress p WHERE p.read_id = reads.id) < ${MAX_PROGRESS_PER_READ}
+           ${dated}
          LIMIT 1`,
       )
-      .bind(itemId, reader, page),
-    // updated_at is deliberately untouched: connections see it, and a page is its own entry, not an edit of the book
-    refreshReadState(d1, [itemId]),
-  ]);
-  return (results[3]?.meta.changes ?? 0) > 0;
+      .bind(itemId, reader, page, ...(back ? [back.at] : [])),
+  ];
 }
 
 /** How many pages `reader`'s open read of an item has recorded — what tells a refused page apart from no read open. */

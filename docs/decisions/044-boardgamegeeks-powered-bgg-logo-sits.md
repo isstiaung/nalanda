@@ -25,5 +25,7 @@ under its own terms, and the signed-in shelf tables, which a board game's own pa
 BGG forbids modifying its data, so a description is kept whole (the owner's call): the
 provider only decodes the character references BGG's XML leaves escaped (`&#039;`,
 `&mdash;`, line breaks) and drops spaces before a line break. It used to cut descriptions
-at 2,000 characters and collapse blank lines, losing paragraphs. One term stays with the
+at 2,000 characters and collapse blank lines, losing paragraphs. (Amended 2026-12-02, #123: a
+description has a length limit now, 10,000 characters; BGG's is still never shortened — one
+longer than that is left out whole, and the game's page links to BGG's own.) One term stays with the
 owner: BGG may change its terms at any time (the Geek Tools News forum announces changes).

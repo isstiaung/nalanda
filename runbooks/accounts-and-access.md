@@ -120,12 +120,34 @@ from your address, or ten at the account from anywhere, and login answers "Too m
 npm run wrangler:remote -- d1 execute nalanda --remote --command "DELETE FROM login_attempts"
 ```
 
+There is a third limit, across everyone: thirty failed attempts in ten minutes, from any
+addresses under any names, and every new sign-in is answered "Too many attempts" until they age
+out (ARCH.md §16 #121). A household doesn't reach it; someone sending junk logins can, on
+purpose, for as long as they keep at it. It shuts password login, device pairing and nothing
+else: everyone already signed in carries on, an admin's recovery code still works at `/recover`,
+an admin who is signed in can still make a member a reset link, and `npm run reset-admin` still
+makes one for an admin. The `DELETE FROM login_attempts` above clears it at once, until the
+junk fills it again; if it goes on, add a Cloudflare rate-limiting rule for `POST /auth/login`
+(the free plan has one).
+
 The per-account count is also what someone who knows a username can lean on to keep that
 account from signing in anew (ten wrong guesses every ten minutes, from anywhere); devices
 already signed in are unaffected. To free one account without clearing everyone's throttle:
 
 ```sh
 npm run wrangler:remote -- d1 execute nalanda --remote --command "DELETE FROM login_attempts WHERE username = 'the-username'"
+```
+
+## A KOReader that says "Too many failed sign-ins"
+
+KOReader's progress sync (ARCH.md §16 #116) has a throttle of its own, separate from login's:
+five failed syncs in an hour for one sync username, twenty from one address, thirty across the
+library, and that device — its right password included — is refused until they age out. The usual
+cause is a device still holding a revoked or mistyped password. Fix the device (Account →
+KOReader → add a new device, and log in to it in KOReader), then wait the hour or clear it:
+
+```sh
+npm run wrangler:remote -- d1 execute nalanda --remote --command "DELETE FROM kosync_attempts"
 ```
 
 ## Sign out one device
@@ -149,9 +171,13 @@ Two ways, both from a device already signed in (ARCH.md §16 #99):
   ten minutes from one address get *Too many attempts* — counted apart from wrong passwords, so
   neither locks the other out; a typo that can't be a code at all doesn't count.
 - **Your phone.** On the new device, Log in → **Sign in with your phone** shows a QR code and a
-  two-digit number. Scan the QR with a phone signed in to the library: it names the device asking and
-  asks for the number. Type the one on the new device's screen and it signs in within a couple of
-  seconds. A wrong number or *Don't sign it in* ends the request; start again on the new device. A
+  two-digit number. Scan the QR with a phone signed in to the library: it shows the device asking —
+  its browser and system, roughly where it is, when it asked — next to the phone's own, and says so
+  if the country or the kind of device differs. (Where a device is comes from its network address:
+  the nearest city at best, wrong behind a VPN, and "location unknown" when there is nothing to go
+  on.) If that is the device in front of you, tick **This is my device, and I started this just
+  now**, type the number on its screen, and it signs in within a couple of seconds. Without the
+  tick nothing happens and the request stays open. A wrong number or *Don't sign it in* ends the request; start again on the new device. A
   phone that isn't signed in is sent to log in first; scan again after. **Never approve a link someone
   sent you, or type a number someone told you**: approving lets that device into your account.
 
@@ -248,5 +274,8 @@ or deletes one.
   under Members **before** importing a file from another household, or your own backup after a field was
   deleted. A `custom` column in a libib, Goodreads, StoryGraph or LibraryThing file is dropped, never kept in
   the item's details.
+- **An import can make fields**: a CSV column Nalanda doesn't recognise becomes a text field of that name,
+  private, when an admin imports the file (ARCH.md §16 #119) — the preview lists them. They count towards the
+  ten; delete the ones you don't want here (their values go with them).
 - **Backups** carry the `custom_fields` table; the restore order in the backup runbook has it before `items`.
 

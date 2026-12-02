@@ -138,6 +138,7 @@ scanner keeps working with no signal, and no page of your catalog is ever stored
 | [import-from-storygraph.md](runbooks/import-from-storygraph.md) | Bringing your StoryGraph library over |
 | [import-from-librarything.md](runbooks/import-from-librarything.md) | Bringing your LibraryThing catalog over |
 | [demo.md](runbooks/demo.md) | The read-only demo on GitHub Pages: how it is built and published |
+| [import-from-calibre.md](runbooks/import-from-calibre.md) | Your Calibre e-books, as books held as e-books |
 | [import-from-libib.md](runbooks/import-from-libib.md) | Migrating your libib collection |
 | [import-from-kindle.md](runbooks/import-from-kindle.md) | Your Kindle highlights as quotes |
 | [metadata-backfill.md](runbooks/metadata-backfill.md) | Filling in covers and descriptions for a large catalog, from your machine |

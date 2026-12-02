@@ -10,6 +10,8 @@ import { isRecord } from '../lib/condition';
 import { formatsFromPressing, normalizeFormats } from '../lib/formats';
 import { CandidateCard, ItemForm, MEDIA_ICON, ReviewEntry, SCANNED_AT } from '../views/components';
 import { Fill, mediaLabel, useI18n } from '../views/i18n';
+import { cspAllowImages, cspAllowWasm } from '../lib/csp';
+import { PREVIEW_IMAGE_SOURCES } from '../metadata/provider';
 import { page, partial } from '../views/layout';
 import { writerOf } from './items';
 
@@ -53,6 +55,10 @@ add.get('/add', async (c) => {
   };
   const i18n = c.get('i18n');
   const { t } = i18n;
+  // this page's policy (§16 #118): the scanner compiles ZXing's WebAssembly here, and the results and the review list —
+  // partials swapped into this page — show the providers' own cover previews
+  cspAllowWasm(c);
+  cspAllowImages(c, PREVIEW_IMAGE_SOURCES);
   return page(
     c,
     t('add.title'),
@@ -357,6 +363,7 @@ add.post('/api/scans/add', async (c) => {
   } catch {
     return c.json({ error: 'Invalid JSON body.' }, 400);
   }
+  if (body === null || typeof body !== 'object') return c.json({ error: 'Invalid JSON body.' }, 400);
   if (body.scanOwner !== (await scanQueueOwner(c.env.SESSION_SECRET ?? '', c.get('user')))) {
     return c.json({ error: 'Those scans were held for whoever was signed in before. Nothing was added — reload Add items.' }, 409);
   }

@@ -7,11 +7,12 @@ import { GRADE_NAME, isRecord } from '../lib/condition';
 import { releaseIdOf, splitPressing, trackCount, type Track } from '../lib/pressing';
 import { goalPace, goalPercent, paceLabel, pacePercent } from '../lib/goals';
 import { currencyDigits, formatCount, formatMoney, isStoredPrice, minorToDecimal, type CurrencyTotal } from '../lib/money';
-import { progressPercent } from '../lib/progress';
+import { PROGRESS_PATTERN, progressPercent } from '../lib/progress';
 import { linkHost } from '../lib/links';
 import { GUEST_ROWS, hasPlayers, isPlayable, MAX_GUEST_NAME, MAX_PLAYERS_PER_PLAY } from '../lib/plays';
 import { latestReadDate, ordinal, summarizeReads, type ReadDraft, type ReadRow } from '../lib/reads';
-import { formatSeriesNumber } from '../lib/series';
+import { formatSeriesNumber, MAX_SERIES_NAME } from '../lib/series';
+import { ITEM_TEXT_LIMITS, MAX_DETAILS_JSON, MAX_LOAN_CONTACT, MAX_LOAN_NAME, MAX_LOAN_NOTE, MAX_REVIEW } from '../lib/limits';
 import { parseDetails } from '../lib/share';
 import { CUSTOM_FORM_MARKER, customInputName, describeCustomHistory, MAX_CUSTOM_TEXT, type CustomValue, type CustomValues } from '../lib/custom';
 import type { Candidate } from '../metadata';
@@ -20,6 +21,7 @@ import { ledgerDate, ledgerDateTime } from '../lib/dates';
 import { CoverPhotoField } from './cover-photo';
 import { ALL_FORMATS, FORMATS, formatLabel, formatsOf, MAX_EDITIONS_PER_ITEM, type EditionDraft } from '../lib/formats';
 import { DEFAULT_LANGUAGE, LANGUAGES, languageName } from '../lib/language';
+import { ENGLISH, type Translator } from '../i18n';
 import { Fill, lengthUnit, mediaLabel, statusLabel, useI18n } from './i18n';
 
 export const MEDIA_LABEL: Record<MediaType, string> = {
@@ -53,6 +55,31 @@ export const MEDIA_PLURAL: Record<MediaType, string> = {
   other: 'other',
 };
 
+/** A percentage as an attribute's value: a whole number from 0 to 100, whatever it was given. */
+const percentOf = (value: number) => `${Math.min(100, Math.max(0, Math.round(Number.isFinite(value) ? value : 0)))}%`;
+
+/**
+ * How much of its track a bar fills — or, with `rising`, how tall a chart's column stands. An empty <svg>, sized by
+ * its `width` or `height` attribute and painted by its class: a size that is a number per item can't be a class, and a
+ * `style` attribute is refused by every page's Content-Security-Policy (ARCH.md §16 #118). No script, so it is right
+ * in the first paint; its track is hidden from assistive tech, which reads the figure beside it.
+ */
+export const ProgressFill: FC<{ percent: number; rising?: boolean }> = ({ percent, rising }) =>
+  rising ? (
+    <svg class="yr-fill" height={percentOf(percent)} aria-hidden="true" focusable="false" />
+  ) : (
+    <svg class="progress-fill" width={percentOf(percent)} aria-hidden="true" focusable="false" />
+  );
+
+/** A tick across a bar at `percent` of its width — a goal's pace (§16 #118: placed by an attribute, as ProgressFill is). */
+const PaceTick: FC<{ percent: number; title: string }> = ({ percent, title }) => (
+  <svg class="goal-pace-layer" aria-hidden="true" focusable="false">
+    <rect class="goal-pace" x={percentOf(percent)} width="2" height="14" rx="1">
+      <title>{title}</title>
+    </rect>
+  </svg>
+);
+
 export const MEDIA_ICON: Record<MediaType, string> = {
   book: '📖',
   boardgame: '🎲',
@@ -74,14 +101,15 @@ export const STATUS_LABEL: Record<ItemStatus, string> = {
  * "Board games · In progress · Owned" — how a share view's captured filters read. A gift list reads as its member's
  * want list: `wantOf` is their username, for the admin's own pages inside the app — never a public one.
  */
-export function shareScopeLabel(v: Share, wantOf?: string | null): string {
-  if (v.wantUserId !== null) return `Want list · ${wantOf ?? 'a member'}`;
+export function shareScopeLabel(v: Share, wantOf?: string | null, i18n: Translator = ENGLISH): string {
+  const { t } = i18n;
+  if (v.wantUserId !== null) return t('scope.want_list', { name: wantOf ?? t('scope.a_member') });
   const parts: string[] = [];
   if (v.tag) parts.push(`#${v.tag}`);
-  if (v.mediaType) parts.push(MEDIA_LABEL[v.mediaType]);
-  if (v.status) parts.push(STATUS_LABEL[v.status]);
-  if (v.owned !== null) parts.push(v.owned ? 'Owned' : 'Not owned');
-  return parts.length ? parts.join(' · ') : 'Whole shelf';
+  if (v.mediaType) parts.push(mediaLabel(i18n, v.mediaType));
+  if (v.status) parts.push(statusLabel(i18n, v.status));
+  if (v.owned !== null) parts.push(v.owned ? t('pill.owned') : t('pill.not_owned'));
+  return parts.length ? parts.join(' · ') : t('scope.whole_shelf');
 }
 
 const STATUS_PILL_CLASS: Record<ItemStatus, string> = {
@@ -237,13 +265,13 @@ export const BorrowedFrom: FC<{ itemId: number; borrows: Borrow[]; today: string
       ) : null}
       {open.length ? null : (
         <form method="post" action={`/items/${itemId}/borrow`} class="inline-form lend-form">
-          <input name="lender" placeholder="Borrowed from" aria-label="Borrowed from" required />
-          <input name="contact" placeholder="Contact (optional)" aria-label="Contact (optional)" />
+          <input name="lender" placeholder="Borrowed from" aria-label="Borrowed from" maxlength={MAX_LOAN_NAME} required />
+          <input name="contact" placeholder="Contact (optional)" aria-label="Contact (optional)" maxlength={MAX_LOAN_CONTACT} />
           <label>
             <span class="muted">Due back</span>
             <input type="date" name="dueOn" aria-label="Due back" />
           </label>
-          <input name="note" placeholder="Note (optional)" aria-label="Note (optional)" />
+          <input name="note" placeholder="Note (optional)" aria-label="Note (optional)" maxlength={MAX_LOAN_NOTE} />
           <button type="submit">Record borrow</button>
         </form>
       )}
@@ -401,7 +429,7 @@ export const ProgressLine: FC<{ page: number; length: number | null; percent: nu
     </p>
     {percent !== null ? (
       <div class="progress-track" aria-hidden="true">
-        <div class="progress-fill" style={`width:${percent}%`} />
+        <ProgressFill percent={percent} />
       </div>
     ) : null}
   </>
@@ -500,7 +528,9 @@ export const ReadingSection: FC<{
   people: Person[];
   grouped: boolean;
   error?: string;
-}> = ({ item, reads, entries, today, viewer, people, grouped, error }) => {
+  // the error is about the book's missing page count: it links to the edit form, where the count is set (§16 #126)
+  errorEdit?: boolean;
+}> = ({ item, reads, entries, today, viewer, people, grouped, error, errorEdit }) => {
   const me = personalReading(item, reads, entries, viewer.id);
   const { mine, open } = me;
   const base = `/items/${item.id}`;
@@ -522,8 +552,24 @@ export const ReadingSection: FC<{
       {open || !mine.length ? (
         <form method="post" action={`${base}/progress`} class="inline-form" {...htmxTo(`${base}/progress`)}>
           {/* the id: htmx puts focus back on the page field after the section swaps (anything else, app.js) */}
-          <input id="reading-page" name="page" inputmode="numeric" pattern="[0-9]+" class="mono" size={6} placeholder="Page" aria-label="Page reached" required />
+          {/* a page, or a percentage of the book's page count (§16 #126): the text keyboard, since no numeric one has % */}
+          <input
+            id="reading-page"
+            name="page"
+            inputmode="text"
+            autocomplete="off"
+            pattern={PROGRESS_PATTERN}
+            class="mono"
+            size={9}
+            placeholder="Page or %"
+            aria-label="Page reached, or percentage read"
+            aria-describedby="reading-page-hint"
+            required
+          />
           {item.length ? <span class="muted">of {item.length}</span> : null}
+          <small id="reading-page-hint" class="muted">
+            {item.length ? 'A page, or how far as a percentage: 212 or 47%.' : 'A page. A percentage needs the book’s page count.'}
+          </small>
           {/* each form's own action is primary (a plain submit); Stop is secondary (.btn), Delete a danger action */}
           <button type="submit">Record</button>
         </form>
@@ -532,6 +578,12 @@ export const ReadingSection: FC<{
       {error ? (
         <p class="error" role="alert">
           {error}
+          {errorEdit ? (
+            <>
+              {' '}
+              <a href={`${base}/edit`}>Add its page count</a>
+            </>
+          ) : null}
         </p>
       ) : null}
 
@@ -705,47 +757,49 @@ type PlayLine = { id: number; playedOn: string; loggedBy: number | null; players
 type Tally = { userId: number | null; name: string | null; plays: number; wins: number };
 
 /** A player's name inside the app: a member's username, a guest's name as typed, or how a member removed since reads. */
-const seatName = (people: Person[], seat: { userId: number | null; name: string | null }): string =>
-  seat.userId !== null ? personName(people, seat.userId) : (seat.name ?? 'Former member');
+const seatName = (people: Person[], seat: { userId: number | null; name: string | null }, former: string): string =>
+  seat.userId !== null ? personName(people, seat.userId) : (seat.name ?? former);
 
 /**
  * Who played, and who won (§16 #108) — the fields of the log form's "Who played?" and of a play's players page. Every
  * member a row with "played" and "won"; the guests already there, then blank rows for more; a seat a removed member
  * left stays as a row to keep or untick. Every box is named for its person, since a column of "won" says nothing to a
- * screen reader. A ticked "won" counts as played. In the app only: nothing here is ever published.
+ * screen reader. A ticked "won" counts as played. In the app only: nothing here is ever published. `titled`: the page
+ * around the fields already says "Who played" in its heading, so the legend is kept for a screen reader alone.
  */
-export const PlayersFields: FC<{ people: Person[]; players?: PlayerSeat[] }> = ({ people, players = [] }) => {
+export const PlayersFields: FC<{ people: Person[]; players?: PlayerSeat[]; titled?: boolean }> = ({ people, players = [], titled }) => {
+  const { t } = useI18n();
   const seated = new Map(players.filter((p) => p.userId !== null).map((p) => [p.userId, p]));
   const guests = players.filter((p) => p.userId === null && p.name !== null);
   const former = players.filter((p) => p.userId === null && p.name === null);
   const guestRows = Math.min(guests.length + GUEST_ROWS, MAX_PLAYERS_PER_PLAY);
   return (
     <fieldset class="players-fields">
-      <legend>Who played</legend>
+      <legend class={titled ? 'sr-only' : undefined}>{t('plays.who')}</legend>
       <ul class="player-rows">
         {people.map((person) => (
           <li>
             <span class="player-name">{person.username}</span>
             <label>
-              <input type="checkbox" name="player" value={String(person.id)} checked={seated.has(person.id)} aria-label={`${person.username} played`} />
-              played
+              <input type="checkbox" name="player" value={String(person.id)} checked={seated.has(person.id)} aria-label={t('plays.name_played', { name: person.username })} />
+              {t('plays.played')}
             </label>
             <label>
-              <input type="checkbox" name="winner" value={String(person.id)} checked={!!seated.get(person.id)?.won} aria-label={`${person.username} won`} />
-              won
+              <input type="checkbox" name="winner" value={String(person.id)} checked={!!seated.get(person.id)?.won} aria-label={t('plays.name_won', { name: person.username })} />
+              {t('plays.won')}
             </label>
           </li>
         ))}
         {former.map((seat, n) => (
           <li>
-            <span class="player-name muted">Former member</span>
+            <span class="player-name muted">{t('plays.former')}</span>
             <label>
-              <input type="checkbox" name={`former${n}`} value="1" checked aria-label={`Former member ${n + 1} played`} />
-              played
+              <input type="checkbox" name={`former${n}`} value="1" checked aria-label={t('plays.former_played', { n: n + 1 })} />
+              {t('plays.played')}
             </label>
             <label>
-              <input type="checkbox" name={`formerWon${n}`} value="1" checked={seat.won} aria-label={`Former member ${n + 1} won`} />
-              won
+              <input type="checkbox" name={`formerWon${n}`} value="1" checked={seat.won} aria-label={t('plays.former_won', { n: n + 1 })} />
+              {t('plays.won')}
             </label>
           </li>
         ))}
@@ -756,13 +810,13 @@ export const PlayersFields: FC<{ people: Person[]; players?: PlayerSeat[] }> = (
               name={`guest${n}`}
               value={guests[n]?.name ?? ''}
               maxlength={MAX_GUEST_NAME}
-              placeholder="A guest’s name"
-              aria-label={`Guest ${n + 1}’s name`}
+              placeholder={t('plays.guest_placeholder')}
+              aria-label={t('plays.guest_name', { n: n + 1 })}
               autocomplete="off"
             />
             <label>
-              <input type="checkbox" name={`guestWon${n}`} value="1" checked={!!guests[n]?.won} aria-label={`Guest ${n + 1} won`} />
-              won
+              <input type="checkbox" name={`guestWon${n}`} value="1" checked={!!guests[n]?.won} aria-label={t('plays.guest_won', { n: n + 1 })} />
+              {t('plays.won')}
             </label>
           </li>
         ))}
@@ -772,22 +826,26 @@ export const PlayersFields: FC<{ people: Person[]; players?: PlayerSeat[] }> = (
 };
 
 /** A play's players on one line: each name, a winner's followed by "won" in words — never by colour or weight alone. */
-const PlayerNames: FC<{ people: Person[]; players: PlayerSeat[] }> = ({ people, players }) => (
-  <span class="play-players">
-    {players.map((seat, i) => (
-      <>
-        {i ? ', ' : ''}
-        {seat.won ? (
-          <>
-            <strong>{seatName(people, seat)}</strong> <span class="play-won">won</span>
-          </>
-        ) : (
-          seatName(people, seat)
-        )}
-      </>
-    ))}
-  </span>
-);
+const PlayerNames: FC<{ people: Person[]; players: PlayerSeat[] }> = ({ people, players }) => {
+  const { t } = useI18n();
+  const former = t('plays.former');
+  return (
+    <span class="play-players">
+      {players.map((seat, i) => (
+        <>
+          {i ? ', ' : ''}
+          {seat.won ? (
+            <>
+              <strong>{seatName(people, seat, former)}</strong> <span class="play-won">{t('plays.won')}</span>
+            </>
+          ) : (
+            seatName(people, seat, former)
+          )}
+        </>
+      ))}
+    </span>
+  );
+};
 
 /**
  * Plays as a list, newest first: each date, in the ledger's form (2026-09-28), who logged it (for an admin, once the
@@ -802,6 +860,7 @@ const PlayList: FC<{ item: Item; plays: PlayLine[]; viewer: Viewer; people: Pers
   people,
   back,
 }) => {
+  const { t } = useI18n();
   const base = `/items/${item.id}`;
   const showLogger = viewer.admin && people.length > 1;
   return (
@@ -818,8 +877,8 @@ const PlayList: FC<{ item: Item; plays: PlayLine[]; viewer: Viewer; people: Pers
             {p.players?.length ? <PlayerNames people={people} players={p.players} /> : null}
             {/* who played is the household's to fill in, whoever logged the play (§16 #108) — a board game's plays only */}
             {hasPlayers(item.mediaType) ? (
-              <a href={`${base}/plays/${p.id}/players${back ? `?back=${encodeURIComponent(back)}` : ''}`} class="play-edit" aria-label={`Players of the play of ${when}`}>
-                Players
+              <a href={`${base}/plays/${p.id}/players${back ? `?back=${encodeURIComponent(back)}` : ''}`} class="play-edit" aria-label={t('plays.players_of', { date: when })}>
+                {t('plays.players')}
               </a>
             ) : null}
             {viewer.admin || (p.loggedBy !== null && p.loggedBy === viewer.id) ? (
@@ -852,6 +911,7 @@ export const PlaysSection: FC<{ item: Item; count: number; plays: PlayLine[]; to
   error,
   tally = [],
 }) => {
+  const { t } = useI18n();
   const base = `/items/${item.id}`;
   const last = plays[0];
   return (
@@ -888,7 +948,7 @@ export const PlaysSection: FC<{ item: Item; count: number; plays: PlayLine[]; to
           {/* optional, and closed: Played stays one tap. Who played can be added here, or on the play afterwards (§16 #108) */}
           {hasPlayers(item.mediaType) ? (
             <details class="play-who">
-              <summary>Who played?</summary>
+              <summary>{t('plays.who_question')}</summary>
               <PlayersFields people={people} />
             </details>
           ) : null}
@@ -904,18 +964,18 @@ export const PlaysSection: FC<{ item: Item; count: number; plays: PlayLine[]; to
       {tally.length ? (
         <div class="data-table play-tally">
           <table>
-            <caption class="sr-only">Plays and wins of this game, by player</caption>
+            <caption class="sr-only">{t('plays.tally_caption')}</caption>
             <thead>
               <tr>
-                <th scope="col">Player</th>
-                <th scope="col" class="num">Plays</th>
-                <th scope="col" class="num">Wins</th>
+                <th scope="col">{t('plays.tally_player')}</th>
+                <th scope="col" class="num">{t('plays.tally_plays')}</th>
+                <th scope="col" class="num">{t('plays.tally_wins')}</th>
               </tr>
             </thead>
             <tbody>
               {tally.map((row) => (
                 <tr>
-                  <th scope="row">{row.userId === null && row.name === null ? 'Former members' : seatName(people, row)}</th>
+                  <th scope="row">{row.userId === null && row.name === null ? t('plays.formers') : seatName(people, row, t('plays.former'))}</th>
                   <td class="num mono">{row.plays}</td>
                   <td class="num mono">{row.wins}</td>
                 </tr>
@@ -958,7 +1018,15 @@ type ReviewLine = { id: number; userId: number | null; rating: number | null; re
  * writer and admins get Edit (rating and text, both empty deletes it) and Delete; admins also Move, to fix a review
  * credited to the wrong person. The viewer's own review is also what the edit form's rating and review fields hold.
  */
-export const ReviewsSection: FC<{ item: Item; reviews: ReviewLine[]; viewer: Viewer; people: Person[] }> = ({ item, reviews, viewer, people }) => {
+export const ReviewsSection: FC<{
+  item: Item;
+  reviews: ReviewLine[];
+  viewer: Viewer;
+  people: Person[];
+  // a review whose text was refused for its length (§16 #123): its form open, holding what was typed, pointing at the
+  // page's alert (`review-error`)
+  refused?: { id: number; text: string };
+}> = ({ item, reviews, viewer, people, refused }) => {
   const base = `/items/${item.id}`;
   const mineWritten = reviews.some((r) => r.userId === viewer.id);
   return (
@@ -988,12 +1056,12 @@ export const ReviewsSection: FC<{ item: Item; reviews: ReviewLine[]; viewer: Vie
                 </p>
                 {r.review ? <p class="prewrap">{r.review}</p> : null}
                 {editable ? (
-                  <details class="read-edit">
+                  <details class="read-edit" open={refused?.id === r.id}>
                     <summary>Edit</summary>
                     <form method="post" action={`${base}/reviews/${r.id}`} class="review-form">
                       <RatingSelect value={r.rating} label="Rating" />
-                      <textarea name="review" rows={3} aria-label="Review">
-                        {r.review ?? ''}
+                      <textarea name="review" rows={3} aria-label="Review" maxlength={MAX_REVIEW} {...invalid(refused?.id === r.id && 'refused', 'review-error')}>
+                        {refused?.id === r.id ? refused.text : (r.review ?? '')}
                       </textarea>
                       <button type="submit">Save</button>
                     </form>
@@ -1473,9 +1541,9 @@ export const GoalMeter: FC<{ count: number; target: number; year: number; today:
       {/* the count and the pace are in words just above, and the tick in words just below */}
       <div class="goal-track" aria-hidden="true">
         <div class="progress-track">
-          <div class="progress-fill" style={`width:${goalPercent(count, target)}%`} />
+          <ProgressFill percent={goalPercent(count, target)} />
         </div>
-        {tick !== null ? <span class="goal-pace" style={`left:${tick}%`} title={t('goal.tick')} /> : null}
+        {tick !== null ? <PaceTick percent={tick} title={t('goal.tick')} /> : null}
       </div>
       {tick !== null ? <p class="goal-note">{t('goal.note')}</p> : null}
     </div>
@@ -1521,6 +1589,8 @@ export const ItemForm: FC<{
   tags?: string[];
   selectedLibraryId?: number;
   error?: string;
+  /** The error is about this field's text — its `name` — which is longer than the field takes (§16 #123). */
+  errorField?: string | null;
   /** The error is the cover URL's: Discogs' image, which is never stored (§16 #67). */
   coverError?: boolean;
   photoError?: boolean; // the photo on the form isn't a picture that can be kept (§16 #73)
@@ -1543,7 +1613,7 @@ export const ItemForm: FC<{
   customFields?: CustomField[];
   custom?: CustomValues;
   customErrorField?: number | null;
-}> = ({ libraries, action, submitLabel, item, tags, selectedLibraryId, error, coverError, photoError, coverUrl, removeCover, perMember, series, seriesNames, money, editions, language, customFields, custom, customErrorField }) => {
+}> = ({ libraries, action, submitLabel, item, tags, selectedLibraryId, error, errorField, coverError, photoError, coverUrl, removeCover, perMember, series, seriesNames, money, editions, language, customFields, custom, customErrorField }) => {
   // a book being read again: status and dates describe its last finish, and the re-read is managed on its page
   const readingLocked = item?.mediaType === 'book' && !!item?.rereading;
   // a game or record takes plays, not reads: its form shows no status or reading dates (the Add form's type is picked
@@ -1560,6 +1630,11 @@ export const ItemForm: FC<{
   const details = parseDetails(item?.details);
   const reviewedIn = Array.isArray(details['reviewed_in']) ? (details['reviewed_in'] as string[]) : [];
   delete details['reviewed_in'];
+  // a text field's limit, as a help before anything is sent (the server's check is the rule — and counts characters,
+  // where a browser counts UTF-16 units), and the mark of the one a refusal is about (§16 #123)
+  const text = (name: string, max: number) => ({ maxlength: max, ...invalid(errorField === name && error, 'item-form-error') });
+  // a refusal about a text's length is about that field alone: status and dates aren't what was wrong
+  const readError = errorField ? undefined : error;
   return (
   <form method="post" action={action} class="form-card" enctype="multipart/form-data">
     {/* the form refuses only a read that doesn't add up: status and dates point at the reason */}
@@ -1592,16 +1667,16 @@ export const ItemForm: FC<{
     </div>
     <label>
       Title
-      <input name="title" required value={item?.title ?? ''} />
+      <input name="title" required value={item?.title ?? ''} {...text('title', ITEM_TEXT_LIMITS.title)} />
     </label>
     <label>
       Creators <small>(authors / designers / artists)</small>
-      <input name="creators" value={item?.creators ?? ''} />
+      <input name="creators" value={item?.creators ?? ''} {...text('creators', ITEM_TEXT_LIMITS.creators)} />
     </label>
     <div class="grid series-fields">
       <label>
         Series <small>(optional)</small>
-        <input name="seriesName" value={series?.name ?? ''} list="series-names" autocomplete="off" placeholder="The Expanse" />
+        <input name="seriesName" value={series?.name ?? ''} list="series-names" autocomplete="off" placeholder="The Expanse" {...text('seriesName', MAX_SERIES_NAME)} />
       </label>
       <label>
         Number in series
@@ -1625,11 +1700,11 @@ export const ItemForm: FC<{
     <div class="grid">
       <label>
         ISBN-13 / EAN
-        <input name="isbn13" value={item?.isbn13 ?? ''} inputmode="numeric" />
+        <input name="isbn13" value={item?.isbn13 ?? ''} inputmode="numeric" {...text('isbn13', ITEM_TEXT_LIMITS.isbn13)} />
       </label>
       <label>
         ISBN-10 / UPC
-        <input name="isbn10Upc" value={item?.isbn10Upc ?? ''} />
+        <input name="isbn10Upc" value={item?.isbn10Upc ?? ''} {...text('isbn10Upc', ITEM_TEXT_LIMITS.isbn10Upc)} />
       </label>
     </div>
     <div class="grid">
@@ -1645,15 +1720,15 @@ export const ItemForm: FC<{
       </label>
       <label>
         Original title <small>(as first published, in any script)</small>
-        <input name="originalTitle" value={item?.originalTitle ?? ''} />
+        <input name="originalTitle" value={item?.originalTitle ?? ''} {...text('originalTitle', ITEM_TEXT_LIMITS.originalTitle)} />
       </label>
       <label>
         Publisher / label
-        <input name="publisher" value={item?.publisher ?? ''} />
+        <input name="publisher" value={item?.publisher ?? ''} {...text('publisher', ITEM_TEXT_LIMITS.publisher)} />
       </label>
       <label>
         Published
-        <input name="published" value={item?.published ?? ''} placeholder="2019 or 2019-05-01" />
+        <input name="published" value={item?.published ?? ''} placeholder="2019 or 2019-05-01" {...text('published', ITEM_TEXT_LIMITS.published)} />
       </label>
       <label>
         Length <small>(pages / minutes / tracks)</small>
@@ -1663,7 +1738,7 @@ export const ItemForm: FC<{
     <FormatsFields mediaType={item?.mediaType ?? 'book'} formats={formatsOf(item ?? {})} />
     <label>
       Description
-      <textarea name="description" rows={4}>
+      <textarea name="description" rows={4} {...text('description', ITEM_TEXT_LIMITS.description)}>
         {item?.description ?? ''}
       </textarea>
     </label>
@@ -1679,7 +1754,7 @@ export const ItemForm: FC<{
       {noReading ? null : (
         <label>
           {perMember ? 'Your status' : 'Status'}
-          <select name="status" disabled={readingLocked} {...invalid(error, 'item-form-error')}>
+          <select name="status" disabled={readingLocked} {...invalid(readError, 'item-form-error')}>
             {/* only what a read can become from here (`offered`, §16 #41) */}
             {ITEM_STATUSES.filter(offered).map((st) => (
               <option value={st} selected={(item?.status ?? 'not_started') === st}>
@@ -1702,7 +1777,7 @@ export const ItemForm: FC<{
       <div class="grid">
         <label>
           Began
-          <input type="date" name="beganOn" value={item?.beganOn ?? ''} disabled={readingLocked} {...invalid(error, 'item-form-error')} />
+          <input type="date" name="beganOn" value={item?.beganOn ?? ''} disabled={readingLocked} {...invalid(readError, 'item-form-error')} />
         </label>
         <label>
           Completed
@@ -1712,7 +1787,7 @@ export const ItemForm: FC<{
             name="completedOn"
             value={item?.status === 'in_progress' ? '' : (item?.completedOn ?? '')}
             disabled={readingLocked}
-            {...invalid(error, 'item-form-error')}
+            {...invalid(readError, 'item-form-error')}
           />
         </label>
       </div>
@@ -1738,17 +1813,17 @@ export const ItemForm: FC<{
     {isRecord(item?.mediaType) ? <GradeFields media={item?.mediaCondition ?? null} sleeve={item?.sleeveCondition ?? null} /> : null}
     <label>
       Tags <small>(comma-separated)</small>
-      <input name="tags" value={tags?.join(', ') ?? ''} />
+      <input name="tags" value={tags?.join(', ') ?? ''} {...invalid(errorField === 'tags' && error, 'item-form-error')} />
     </label>
     <label>
       Location <small>(where it lives — never shown on share pages)</small>
-      <input name="location" value={item?.location ?? ''} placeholder="Study, 2nd shelf" autocomplete="off" />
+      <input name="location" value={item?.location ?? ''} placeholder="Study, 2nd shelf" autocomplete="off" {...text('location', ITEM_TEXT_LIMITS.location)} />
     </label>
     <CustomFieldInputs fields={customFields ?? []} values={custom ?? {}} error={error} errorField={customErrorField ?? null} />
     {money ? <PriceField {...money} item={item} /> : null}
     <label>
       {perMember ? 'Your review' : 'Review'}
-      <textarea name="review" rows={3}>
+      <textarea name="review" rows={3} {...text('review', ITEM_TEXT_LIMITS.review)}>
         {item?.review ?? ''}
       </textarea>
     </label>
@@ -1760,7 +1835,7 @@ export const ItemForm: FC<{
     </label>
     <label>
       Private notes <small>(never shown on share pages)</small>
-      <textarea name="notes" rows={3}>
+      <textarea name="notes" rows={3} {...text('notes', ITEM_TEXT_LIMITS.notes)}>
         {item?.notes ?? ''}
       </textarea>
     </label>
@@ -1775,9 +1850,9 @@ export const ItemForm: FC<{
       </label>
     ) : null}
     <EditionsFields mediaType={item?.mediaType ?? 'book'} editions={editions ?? []} />
-    <details>
+    <details open={errorField === 'details'}>
       <summary>Advanced: details JSON</summary>
-      <textarea name="details" rows={3} aria-label="Details JSON">
+      <textarea name="details" rows={3} aria-label="Details JSON" {...text('details', MAX_DETAILS_JSON)}>
         {JSON.stringify(details)}
       </textarea>
     </details>

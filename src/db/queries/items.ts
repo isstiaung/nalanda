@@ -2,6 +2,7 @@
 import { and, asc, count, desc, eq, getTableColumns, gt, gte, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import { readsFromColumns } from '../../lib/reads';
 import { countName, nameKey, sortNames, splitCreators, type NameCount } from '../../lib/creators';
+import { monthsBefore } from '../../lib/dates';
 import type { EditionDraft } from '../../lib/formats';
 import { DEFAULT_LANGUAGE } from '../../lib/language';
 import { ftsMatch, parseSearch } from '../../lib/search';
@@ -17,6 +18,7 @@ import { redateReviewActivity, refreshReviewState, reviewInsertStatements, revie
 import { wantInsertStatements } from './wants';
 import { editionInsertStatements } from './importexport';
 import { type Deleter, HISTORY_DAYS, TRASH_DAYS, trashItems } from './trash';
+import { assertItemText, assertTags, assertText, MAX_REVIEW } from '../../lib/limits';
 
 // ---------- items ----------
 
@@ -139,12 +141,14 @@ export function itemFilterWhere(libraryId: number | null, f: ItemFilters, reader
   }
   if (reader) conds.push(readerFilterWhere(reader));
   if (stale?.addedYearsAgo !== undefined) {
-    conds.push(sql`substr(${s.items.addedAt}, 1, 10) <= date(${stale.today}, ${`-${stale.addedYearsAgo} years`})`);
+    // the days are worked out here, never by SQLite: its month and year arithmetic runs past a short month's end
+    // (a month before 31 March is "31 February", so 3 March; three years before 29 February is 1 March)
+    conds.push(sql`substr(${s.items.addedAt}, 1, 10) <= ${monthsBefore(stale.today, stale.addedYearsAgo * 12)}`);
   }
   if (stale?.unplayedMonths !== undefined) {
     conds.push(inArray(s.items.mediaType, [...PLAYABLE_TYPES]));
     conds.push(
-      sql`NOT EXISTS (SELECT 1 FROM ${s.plays} WHERE ${s.plays.itemId} = ${s.items.id} AND ${s.plays.playedOn} >= date(${stale.today}, ${`-${stale.unplayedMonths} months`}))`,
+      sql`NOT EXISTS (SELECT 1 FROM ${s.plays} WHERE ${s.plays.itemId} = ${s.items.id} AND ${s.plays.playedOn} >= ${monthsBefore(stale.today, stale.unplayedMonths)})`,
     );
   }
   if (stale?.holding?.length) {
@@ -158,6 +162,21 @@ export function itemFilterWhere(libraryId: number | null, f: ItemFilters, reader
     conds.push(or(...kinds)!);
   }
   return and(...conds);
+}
+
+/**
+ * The ids of the items a set of filters selects, as SQL for a hand-written statement to put inside `IN (…)`, its binds
+ * numbered from `first` — so a statement written as text (the year in review's, §16 #115) counts over exactly the
+ * items a share link's listing shows, by the one definition above rather than a second one. Drizzle writes each bind
+ * as a bare `?`; they are numbered here so the statement's own `?1`, `?2`… stay what they were.
+ */
+export function itemIdsSql(d1: D1Database, libraryId: number | null, f: ItemFilters, first: number): { sql: string; binds: unknown[] } {
+  const query = db(d1).select({ id: s.items.id }).from(s.items).where(itemFilterWhere(libraryId, f)).toSQL();
+  let seen = 0;
+  const numbered = query.sql.replace(/\?/g, () => `?${first + seen++}`);
+  // a `?` that isn't a bind — none is written today — would shift every number after it: refuse rather than guess
+  if (seen !== query.params.length) throw new Error('itemIdsSql: the filter’s SQL and its binds disagree');
+  return { sql: numbered, binds: [...query.params] };
 }
 
 /** How many items a set of filters exposes, without paying for a page of rows. */
@@ -242,6 +261,7 @@ export async function getItem(d1: D1Database, id: number): Promise<Item | null> 
  * made it.
  */
 export async function createItem(d1: D1Database, values: NewItem): Promise<Item> {
+  assertItemText(values); // the last guard (§16 #123)
   const reads = readsFromColumns(values.status ?? 'not_started', values.beganOn, values.completedOn);
   const reviews = stampReviews(reviewsFromColumns(values));
   const q = db(d1).insert(s.items).values(withReviewState(withReadState(values, reads), reviews)).returning({ id: s.items.id }).toSQL();
@@ -270,7 +290,8 @@ export function asWriter(d1: D1Database, who: Writer | undefined, writes: D1Prep
   const sweep = d1.prepare(`DELETE FROM item_history WHERE at < datetime('now', '-${HISTORY_DAYS} days')`);
   // and the trash's snapshots past TRASH_DAYS (§16 #74) — the private part: notes, location, borrowers, everyone's
   // reads — so that retention holds in a household that deletes nothing for a month and never opens the page. The
-  // line stays, with its cover's key, for the next delete or Trash visit to purge with the object: a statement has no
+  // line stays, with its cover's key, for the next delete, or the next button pressed on the Trash page, to purge with the object (never a visit: a GET
+  // writes nothing, §16 #120): a statement has no
   // hand to delete objects with. A restore is refused by the row's date, whatever it holds.
   const letGo = d1.prepare(`UPDATE trash SET payload = '{}' WHERE deleted_at < datetime('now', '-${TRASH_DAYS} days') AND payload <> '{}'`);
   if (!who) return [...writes, sweep, letGo];
@@ -284,6 +305,7 @@ export function asWriter(d1: D1Database, who: Writer | undefined, writes: D1Prep
 }
 
 export async function updateItem(d1: D1Database, id: number, values: Partial<NewItem>, who?: Writer): Promise<void> {
+  assertItemText(values); // only the columns this write sets (§16 #123)
   const q = db(d1)
     .update(s.items)
     .set({ ...values, updatedAt: sql`(datetime('now'))` })
@@ -445,6 +467,7 @@ export function tagLinkStatements(d1: D1Database, item: number | 'newest', names
  * separate calls, so a failure partway left the item with no tags until it was saved again.
  */
 export async function setItemTags(d1: D1Database, itemId: number, names: string[]): Promise<void> {
+  assertTags(names);
   await d1.batch([d1.prepare('DELETE FROM item_tags WHERE item_id = ?1').bind(itemId), ...tagLinkStatements(d1, itemId, names)]);
 }
 
@@ -463,6 +486,9 @@ export async function createItemWithTags(
   series: SeriesDraft | null = null,
   opts: { wantedBy?: number; before?: D1PreparedStatement[]; after?: D1PreparedStatement[]; editions?: EditionDraft[] } = {},
 ): Promise<number> {
+  // the last guard behind every route's own check (§16 #123): nothing over its limit is written by a caller that forgot
+  assertItemText(values);
+  assertTags(names);
   const reads = readsFromColumns(values.status ?? 'not_started', values.beganOn, values.completedOn);
   const reviews = stampReviews(reviewsFromColumns(values));
   const q = db(d1)
@@ -502,6 +528,7 @@ export async function addScannedItems(d1: D1Database, rows: Array<{ item: NewIte
   const writes: D1PreparedStatement[] = [];
   const itemAt: number[] = []; // each row's insert, as an index into the batch's results
   for (const r of rows) {
+    assertItemText(r.item); // a provider's text arrives fitted (fitCandidate, §16 #123)
     const q = db(d1)
       .insert(s.items)
       .values(withSeries(withReviewState(withReadState(r.item, []), []), r.series))
@@ -550,6 +577,10 @@ export async function updateItemWithTags(
   editions?: EditionDraft[], // undefined leaves "also held as" as it is; a list replaces it (§16 #75)
   who?: Writer, // who is saving, for the item's history (§16 #84)
 ): Promise<boolean> {
+  // the last guard (§16 #123): the columns this write sets, its tags and its review
+  assertItemText(values);
+  assertTags(names);
+  assertText('review', formReview?.review, MAX_REVIEW);
   // reading state and the rating and review come from reads and reviews alone; the series only from `series`
   const {
     status: _s,
@@ -797,16 +828,20 @@ export async function paletteMatches(d1: D1Database, query: string, limits: { it
     );
   }
 
-  // SQLite's lower() folds ASCII only, as everywhere a name is matched here (itemsByCreator): a shelf named in another
-  // script is found by its letters as written
-  add<{ id: number; name: string }>(
-    d1
-      .prepare('SELECT id, name FROM libraries WHERE instr(lower(name), ?1) > 0 ORDER BY instr(lower(name), ?1), name COLLATE NOCASE, id LIMIT ?2')
-      .bind(needle, limits.others),
-    (rows) => {
-      out.shelves = rows;
-    },
-  );
+  // Shelves and series are matched here, not in SQL: SQLite's lower() folds ASCII only, so a shelf called "Österreich"
+  // would meet neither "österreich" nor its own name as typed, the needle being folded already. Each statement reads
+  // its whole small table either way — instr() uses no index — so D1 reads the same rows; the folding is JavaScript's,
+  // as the needle's is. Earliest match first, then by name.
+  const named = <T extends { id: number; name: string }>(rows: T[]): T[] =>
+    rows
+      .map((row) => ({ row, at: row.name.replace(/\s+/g, ' ').toLowerCase().indexOf(needle) }))
+      .filter((m) => m.at >= 0)
+      .sort((x, y) => x.at - y.at || x.row.name.localeCompare(y.row.name, 'en', { sensitivity: 'base' }) || x.row.id - y.row.id)
+      .slice(0, limits.others)
+      .map((m) => m.row);
+  add<{ id: number; name: string }>(d1.prepare('SELECT id, name FROM libraries'), (rows) => {
+    out.shelves = named(rows);
+  });
   // tags are stored lowercase; one no item carries has no page (/tags/:name is a 404), so it isn't offered
   add<{ name: string }>(
     d1
@@ -819,17 +854,10 @@ export async function paletteMatches(d1: D1Database, query: string, limits: { it
       out.tags = rows.map((r) => r.name);
     },
   );
-  add<{ id: number; name: string }>(
-    d1
-      .prepare(
-        `SELECT id, name FROM series WHERE instr(lower(name), ?1) > 0 AND EXISTS (SELECT 1 FROM items WHERE series_id = series.id)
-         ORDER BY instr(lower(name), ?1), name COLLATE NOCASE, id LIMIT ?2`,
-      )
-      .bind(needle, limits.others),
-    (rows) => {
-      out.series = rows;
-    },
-  );
+  // a series no item is in has no volumes to show, so it isn't offered
+  add<{ id: number; name: string }>(d1.prepare('SELECT id, name FROM series WHERE id IN (SELECT series_id FROM items WHERE series_id IS NOT NULL)'), (rows) => {
+    out.series = named(rows);
+  });
   const results = await d1.batch(statements);
   results.forEach((r, i) => take[i]!((r.results ?? []) as unknown[]));
   return out;

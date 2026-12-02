@@ -8,7 +8,7 @@ Cloudflare gives you.
 - **iPhone / iPad** — in **Safari**, tap **Share** → **Add to Home Screen** → **Add**. The
   home-screen app may keep its own sign-in apart from Safari's, so sign in there too.
 - **Android** — in **Chrome**, open the **⋮** menu → **Install app** (or **Add to Home screen**),
-  and confirm. Long-press the icon for a **Scan** shortcut.
+  and confirm. Long-press the icon for **Reading now** and **Scan** shortcuts.
 
 ## Scanning
 

@@ -245,10 +245,11 @@ CREATE TABLE loans (
 CREATE INDEX idx_loans_item ON loans(item_id);
 
 CREATE TABLE login_attempts (   -- login throttling (§8); old rows pruned opportunistically
-  ip           TEXT NOT NULL,
+  ip           TEXT NOT NULL,              -- an IPv4 address, or an IPv6 address's /64 (§16 #121)
   username     TEXT NOT NULL DEFAULT '',   -- the account guessed at, as typed (0053)
   attempted_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE INDEX idx_login_attempts_at ON login_attempts(attempted_at, ip, username);  -- every statement reads a range of it (0067)
 
 -- Full-text search (D1 supports FTS5); kept in sync with items via triggers — the update trigger
 -- fires only for these columns (0054), so an update of anything else writes no index rows.
@@ -259,8 +260,9 @@ CREATE VIRTUAL TABLE items_fts USING fts5(
 );
 ```
 
-**`details` JSON — conventional keys per media type** (extended freely; unmapped import
-columns also land here so imports are lossless):
+**`details` JSON — conventional keys per media type** (extended freely; an import puts only a
+format's own catalogue columns here, by an allowlist — a column nobody recognises becomes a private
+custom field instead, §16 #119):
 
 - `book`: `{ subtitle }` — a series is no longer a details key but its own table and columns (§16 #52); a
   `series` key an older import left in details stays there, as text
@@ -357,8 +359,11 @@ link independently; old URLs die within a minute (§16 #19).
 **Import from libib or Goodreads**: both export CSV. The import page parses the CSV **in
 the browser** and posts JSON batches of ~200 rows (this sidesteps the Worker CPU budget,
 §12); the format is auto-detected per batch (a Goodreads export always has an
-`Exclusive Shelf` column). Known columns map to real columns; anything unrecognized lands
-in `details` JSON so the import is lossless. libib rows always insert (`group` becomes a
+`Exclusive Shelf` column). Known columns map to real columns; a format's own catalogue
+columns (`ensemble`, `binding`) are kept in `details` JSON, and a column nobody recognises
+becomes a private custom field of its name, so the import is lossless and publishes nothing
+new (§16 #119). A Calibre catalogue (§16 #124) is matched too, and a match only gains — the e-book format, a missing
+ISBN, a series, tags — while the rest are added as e-books; no path from the file is stored. libib rows always insert (`group` becomes a
 tag, and the series, §16 #52). Goodreads rows **match-and-merge** (§16 #14): a row matching an existing item — by
 ISBN-13, then ISBN-10, then normalized title (any script) + first author, the surname and the whole name — merges rating,
 review, notes and shelves-as-tags onto it (Goodreads wins, but never blanks a field it has
@@ -463,7 +468,10 @@ Multi-user, built into the app (no email infrastructure, no paid services):
 - **Signing in from another device** (§16 #99), both ways round. Account → Devices shows an
   eight-character code (and its QR) that the new device types at `/pair`: once, within five
   minutes, ten wrong an address in ten minutes (a counter apart from logins). Or the new device's log in page shows a QR
-  and two digits; a signed-in phone scans it, sees which device asks, and types that number (one
+  and two digits; a signed-in phone scans it, sees which device asks — its browser and system, roughly
+  where it is (`request.cf`'s city, region and country, kept on the request for its five minutes), when
+  it asked, beside the phone's own, differences in words — ticks "This is my device, and I started
+  this just now" (required, checked on the server; no tick is no answer, §16 #122) and types that number (one
   wrong answer ends the request); the new device's htmx poll (204 while it waits) then claims its
   session in one batch. Codes and requests
   are kept as hashes, bound to the account's key and generation, in `device_pairings`, never backed up.
@@ -482,7 +490,14 @@ Multi-user, built into the app (no email infrastructure, no paid services):
   typed); ten in 10 minutes from an address, or at an account from anywhere, and login answers 429
   until they age out — the right password included. The attempt is inserted by the statement that
   checks both counts (`recordLoginAttempt()`), before the password is verified, so parallel guesses
-  stop at ten as sequential ones do; a password that was right takes its row back.
+  stop at ten as sequential ones do; a password that was right takes its row back. An IPv6 address
+  counts by its /64 (`addressKey()`), an IPv4 address by itself. The same statement also refuses once
+  the instance holds **thirty** failures in the window, whatever addresses and names they came from
+  (`LOGIN_ATTEMPT_CEILING`): without it, new addresses and made-up names grew the table without
+  end and spent the day's D1 reads. That ceiling is a lockout of new sign-ins anyone can cause, and
+  was chosen knowingly; sessions already signed in, the current-password check under Account, a
+  right recovery code and one-time links are not held by it. Every statement on the table reads a
+  range of one index (§16 #121).
 
 *Why not Cloudflare Access?* It was considered (free ≤ 50 users, zero auth code) but it
 gates the whole hostname — which fights the public `/share/*` requirement — and it moves
@@ -549,8 +564,30 @@ portable, and makes share routes trivially public. CF Access remains available l
   the switch says.
 - **Who read what is never published.** The shelf's "Read by" filter isn't one of the
   filters a view captures, so no link can be made of it (§16 #43).
-- **Reading goals never reach a share page** (§16 #49): no field of `toPublicItem()` carries one, and
-  a share page has no person to hang one on. They go only to connections, signed, under two switches.
+- **Reading goals reach a share page only by a switch** (§16 #49, #115): no field of `toPublicItem()`
+  carries one. With `goals_on_shares`, `year_on_shares` and `names_on_shares` all on, a link's Year in
+  review page lists each goal for that year of a member with a display name — "Asha: 14 of 24", counted
+  as the app counts, over the member's whole year. To connections they go signed, under two switches.
+- **A link's Year in review is a switch of its own** (§16 #115): `site_settings.year_on_shares`,
+  admin-only on **Shared links**, off for every instance. On, `/share/:token/year/:year` is the
+  household's year counted over the items inside that link alone, by the app's own statements with the
+  link's filter added: books and pages, a count of finishes for each month — the one thing a share page
+  says about when anything was read — authors, tags, ratings, the longest and shortest book, plays;
+  a book counts owned or not, as in the app. Never a member's own figure, a day, or the fastest read; only years with something inside the link
+  exist. Off, the routes 404 as an unknown path. Not on a gift list.
+- **A link's Ratings and reviews page and feeds are a switch of their own** (§16 #113):
+  `site_settings.reviews_on_shares`, admin-only on **Shared links**, off for every instance, new or
+  upgraded. On, `/share/:token/reviews` (paged), `reviews.atom` and `reviews.rss` list each member's
+  rating and review of an item inside that link — the item through the whitelist, the **day** it was
+  written (never the time, never a read's date), signed with a display name only while names are on —
+  and the listing links to them. Off, the routes 404 as an unknown path and nothing else changes. Not
+  on a gift list.
+- **A link's Reading now page is a switch of its own** (§16 #114): `site_settings.now_on_shares`,
+  admin-only on **Shared links**, off for every instance. On, `/share/:token/now` lists the link's
+  books with a read still open, owned or not — a page only while progress is on and only for an owned
+  book, a reader's display name only
+  while names are, never a start date — and up to twelve of its games and records in the order last
+  played, titles only. Off, the route 404s as an unknown path. No feed; not on a gift list.
 - **Reading progress is opt-in, household-wide** (`site_settings.progress_on_shares`, off by
   default, admin-only on **Shared links**). Even when on, only a book being read now — marked
   *in progress*, or finished before and being read again (§16 #41) — shows its page and bar,
@@ -590,7 +627,8 @@ GET  /setup                    first-run admin creation (404 once a user exists)
 GET  /login                    POST /auth/login · POST /auth/logout
 GET  /join/:token              a one-time invite or reset link: choose a password, signed in (§16 #97) · POST to set it
 GET  /pair                     sign in with a code from a signed-in device (?code= fills it in) · POST to sign in (§16 #99)
-POST /pair/scan                sign in with your phone: a QR and two digits · GET /pair/scan/status (the poll; claims)
+POST /pair/scan                sign in with your phone: a QR and two digits · POST /pair/scan/status (the poll; claims — a
+                               POST since §16 #120, by htmx every 2 s or the form's Continue button)
 GET  /pair/approve/:token      signed in: approve a device by typing its number · POST to answer · POST /account/pair (a code)
 GET  /recover                  an admin's recovery code: a new password, signed in, a new code (§16 #100) · POST to use it
                                · POST /account/recovery (admins, with their password: a new code, shown once)
@@ -644,6 +682,8 @@ GET  /export.csv               everything; ?library=:id to scope; ?after=:id for
                                Export button's way
 GET  /covers/:key              cover art from R2 (public, unguessable, immutable cache)
 GET  /fonts/:key               a household's display font from R2 (public, unguessable, immutable cache; §16 #96)
+GET  /fonts/<key>.<format>.css  the few CSS rules that name that font, made from the address alone — no D1, no R2
+                               (public; a stylesheet rather than a <style> in the page, §16 #118)
 
 GET  /settings/users           admin: invite/remove members, make reset links (§16 #97); the household currency
 POST /settings/currency        admin: set the household currency — an ISO 4217 code (§16 #61)
@@ -651,11 +691,15 @@ POST /settings/display-fonts   admin: upload a display font for a shipped locale
                                POST /settings/display-fonts/:locale/delete removes it
 POST /shares                   admin: publish a view (captures shelf + filters + name), or wantUserId=:id — a gift list
 POST /shares/:id               admin: action=rotate | delete
-POST /shares/settings          admin: setting=progress | names (the share-page switches, §16 #34, #45)
+POST /shares/settings          admin: setting=progress | names | reviews | now | year | goals (the share-page switches, §16 #34, #45, #113–#115)
 POST /settings/users/:id/display-name   admin: set a member's display name (§16 #45)
 
 GET  /share/:token             public read-only library (whitelisted fields, noindex)
 GET  /share/:token/items/:id   public read-only item detail
+GET  /share/:token/reviews     public, only while reviews_on_shares is on: the link's ratings and reviews, paged (§16 #113)
+GET  /share/:token/reviews.atom | .rss   the same, as feeds: the twenty newest
+GET  /share/:token/now         public, only while now_on_shares is on: what is being read now, what was played last (§16 #114)
+GET  /share/:token/year[/:year]   public, only while year_on_shares is on: the household's year over the link's items (§16 #115)
 
 connections between instances — every route 404s without a federation key (§16 #29)
 GET  /.well-known/nalanda       public: household name, public key, protocol version, accepts (§16 #58)
@@ -674,7 +718,10 @@ POST /connections/…            admin: settings · invites · redeem · confirm
                                 views · follow · purge · unfollow · progress-sharing · names-sharing ·
                                 goals-sharing (§16 #49)
 GET  /connections/:id/feed      admin: that household's shared views, what you follow, storage
-GET  /feed                      members: activity from followed views, with comment threads
+GET  /feed                      members: activity from followed views, with comment threads (writes nothing, §16 #120)
+POST /feed/seen                 the Feed page, once shown: seen up to the entry it rendered, then the pull of news
+POST /feed/pull                 Loans, Borrowed and Recommended, once shown: connections' outboxes pulled
+POST /notifications/seen        the Notifications page, once shown: seen up to the newest it rendered; the prune
 POST /items/:id/comments        members: reply in a connection's thread on one of our reviews
 POST /feed/comments             members: comment on a connection's review we follow
 POST /comments/:id/delete       members: delete our own comment, or any on our review
@@ -716,10 +763,12 @@ Every authenticated page route returns a full document normally and a partial wh
 │   ├── federation/                   # connections between instances (§16 #29)
 │   └── lib/                          # auth.ts (pbkdf2, cookie), share.ts (public-field
 │                                     # whitelist), csv.ts, covers.ts, fonts.ts (§16 #96),
+│                                     # csp.ts (the Content-Security-Policy, §16 #118),
 │                                     # reads.ts, reviews.ts,
 │                                     # plays.ts, names.ts, goals.ts (a goal's pace, §16 #49),
 │                                     # record-covers.ts (§16 #67's provenance and SQL)
-├── public/                           # app.css, app.js, scanner.js, import.js, covers.js;
+├── public/                           # app.css, boot.js (before first paint, §16 #118), app.js,
+│                                     # scanner.js, import.js, covers.js;
 │                                     # manifest, icons/, sw.js, offline.html, scan-queue.js,
 │                                     # scan-review.js (the installed app, §16 #48);
 │                                     # vendor/ (htmx, zxing wasm, eczar fonts) is copied
@@ -952,6 +1001,19 @@ is a section of this document and "#N" another decision.
 | 110 | 2026-12-02 | [On paper: an item's catalogue card (`/items/:id/card`), a shelf page's cards on a sheet (`/libraries/:id/cards`) and Ex libris bookplates (`/bookplates`) — signed-in pages any member may print; a card is `toCatalogueCard()`'s whitelist, with `location` the one private field and never notes, money, condition, loans or reads; a typed bookplate line is a GET parameter, escaped and stored nowhere; `@media print` strips a page holding a `.print-sheet` to the sheet, black on white](docs/decisions/110-bookplates-and-catalogue-cards.md) |
 | 111 | 2026-12-02 | [A command palette: Ctrl+K, ⌘K, `/` outside a field or a "Jump to…" button opens a native dialog — a combobox over the sidebar's own pages and, in one D1 batch, a few items (the search index), shelves, tags, creators and series (not publishers: no index holds one); a link to Search without script; in the app only](docs/decisions/111-command-palette.md) |
 | 112 | 2026-12-02 | [Stocktake: `/libraries/:id/stocktake` — walk a shelf (or one location on it) scanning every barcode, held on the device like held scans (a barcode and a time, the signed-in account's, emptied with them), then a report from one D1 batch, 500 codes a request: Here, Missing (owned, barcoded, unscanned — with who has it on loan), Elsewhere ("Move here" is the bulk move, which may now carry a location), Not catalogued (handed to the Add page's queue), and Can't be scanned; no table, nothing stored server-side, in the app only; one scan counts for every copy](docs/decisions/112-stocktake.md) |
+| 113 | 2026-12-02 | [A share link may have a Ratings and reviews page and Atom/RSS feeds: `reviews_on_shares`, an admin's switch, off for every instance new or upgraded; one entry per member's rating or review of an item inside the link, the item through the whitelist, dated by the day it was written — never a time, never a read's date — and signed with a display name only while names are on; off, the routes 404 as an unknown path and every other byte is unchanged; never on a gift list](docs/decisions/113-share-reviews-feed.md) |
+| 114 | 2026-12-02 | [A share link may have a Reading now page: `now_on_shares`, an admin's switch, off for every instance new or upgraded; the link's books with a read still open, owned or not — one line a book, or a reader by display name while names are on; a page only while progress is on and only for an owned book; never a start date — and up to twelve of its games and records in the order last played, titles only, no date, count or player; off, the route 404s as an unknown path and every other byte is unchanged; no feed, never on a gift list](docs/decisions/114-share-reading-now.md) |
+| 115 | 2026-12-02 | [A share link may have Year in review pages: `year_on_shares`, off for every instance; the household's year counted over the link's items alone by the app's own statements with the link's filter added — books, pages, finishes by month (the one thing a share page says about when), authors, tags, ratings, longest and shortest, plays; books owned or not, as the app counts; no per-member figure, no fastest read; only years with data exist — and, by `goals_on_shares` with names on, each goal of a member with a display name, counted as the app counts, the one figure not scoped to the link; never on a gift list](docs/decisions/115-share-year-in-review.md) |
+| 116 | 2026-12-02 | [KOReader's progress sync: Nalanda answers as a kosync server under a public `/kosync` (before the session middleware, skipped by the Origin check by path), registration refused; a member adds a KOReader device on Account — a generated username and password shown once, kept as SHA-256 of the MD5 the device sends, bound to id and key, revocable, gone with the member; a file KOReader reports is listed unlinked until the member says which book it is (no title is sent), then its percentage × the book's pages is a page on that member's own open read — a first read started on the UTC day, forwards only, one entry a book a day; failed PUTs throttled in a table of their own (5 a name, 20 an address, 30 an hour), GETs counting nothing; private, not exported](docs/decisions/116-koreader-progress-sync.md) |
+| 118 | 2026-12-02 | [A Content-Security-Policy on every page: `default-src 'none'`, scripts, styles, fonts and fetches from this origin's own files only, images from here plus `data:` and `blob:` — no inline script, style or handler, no eval, no nonce (share pages are cached) — set by one middleware in `src/index.ts` from `src/lib/csp.ts`; a route adds only a named need (`cspAllowWasm` for the scanner's ZXing, `cspAllowImages` for a provider's cover previews or a connected household's covers); what was inline moved to files (`public/boot.js`, `/fonts/<key>.<format>.css`, SVG-attribute bars); `test/no-inline.spec.ts` refuses a new one](docs/decisions/118-content-security-policy.md) |
+| 119 | 2026-12-02 | [A CSV column nobody recognises becomes a private custom field of its name (text, `on_shares` off, made in the import's own batch by one statement, within the household's ten, by an admin's import only) — never `details`, which is published; each format's own catalogue columns stay in `details` by an allowlist; columns that don't fit are skipped and named; existing items untouched](docs/decisions/119-unrecognised-csv-columns-are-private.md) |
+| 120 | 2026-12-02 | [A GET never writes: Notifications and Feed mark themselves seen, and Feed, Loans, Borrowed and Recommended pull connections' news, with one POST the page's script (`public/shown.js`) sends once the page is shown — a button without JavaScript; the Trash lists and no longer purges (the next delete or either button does, covers included); the pairing poll is `POST /pair/scan/status`; `test/get-never-writes.spec.ts` crawls every GET route the app registers, HEAD and OPTIONS too, for a write — one named exception, a device session's daily slide](docs/decisions/120-a-get-never-writes.md) |
+| 121 | 2026-12-02 | [The login throttle counts an IPv6 address by its /64 (IPv4 as before), reads a range of one index in every statement, and refuses everyone past thirty failures in a window, before PBKDF2 — a lockout of new sign-ins anyone can cause, chosen over a table anyone can grow until the day's D1 reads are spent; signed-in sessions, Account's password check, a right recovery code and one-time links pass it](docs/decisions/121-login-throttle-ceiling.md) |
+| 122 | 2026-12-02 | [Approving a device shows the device asking — browser and system, roughly where (Cloudflare's city, region and country, on the pairing row for its five minutes, untrusted text), when — beside the phone's own, differences in words, location honestly approximate; and takes a required tick, "This is my device, and I started this just now", checked on the server: no tick is no answer, neither approving nor ending the request; the owner's choice over asking for the password](docs/decisions/122-pair-approval-shows-the-device.md) |
+| 123 | 2026-12-02 | [Every free-text field has a length limit, counted in characters (code points), in one module, `src/lib/limits.ts`: a form refuses a value over it with the field named and everything typed kept, an import leaves the row out whole and counts it by what was too long, a provider's or a peer's text is shortened at a sentence or a word (BGG's description left out instead, #44), the writing functions guard last, and nothing is ever cut — the owner's choice, "Refuse over a limit"; what was stored before stays, and its edit form refuses until the field is shortened; every POST's body is read up to a ceiling, counted as it arrives — 16 KB for a public form, answered 413 before any D1 call or PBKDF2; 1 MB of form, 8 MB of upload or JSON signed in](docs/decisions/123-field-length-limits.md) |
+| 124 | 2026-12-02 | [A Calibre catalogue (its CSV, or `calibredb list --for-machine`'s JSON flattened in the browser) imports as books held as e-books — audiobooks when every file is audio: recognised by its columns, a row accepted or left out with a reason in one place (`acceptCalibreRow()`); a book already here is matched as Goodreads matches and only ever gains (the format, a missing ISBN or the file's as an "also held as" edition, a series, tags, the importer's first rating) — never what was typed, never `copies`; new books owned unless the Import page's choice says "not owned"; no file path, Calibre id or library name stored; the Kindle ASIN and `#custom` columns as private custom fields (#119); the rating's scale read from the file's largest; one write batch; column names unverified against a real export and listed](docs/decisions/124-calibre-import.md) |
+| 125 | 2026-12-02 | [A Kindle file suggests a matched book's reading — "Start a read on <first clipping's day>" for a member with no read, "You reached at least page N on <day>" from the furthest clipping carrying a page (never a Location scaled) for one with none or an open read it moves forwards — as ticked boxes in the preview, written only when ticked and recomputed on the server; the importer's own reads, never a finish, one batch per book with its quotes inside the import marker, the page's feed entries taken back in the same batch (its triggers ignore the marker)](docs/decisions/125-progress-from-kindle-clippings.md) |
+| 126 | 2026-12-02 | [The progress field on Now and the item page takes a page or a percentage (`212`, `47%`, `47.5%`): one server parser, `parseProgressInput()`, turns a percentage into a page of the book's length (nearest, a half up, never below 1; 100% is the last page, never a finish) and refuses one for a book with no page count with a link to set it; the text keyboard, since no numeric one has %; the manifest's shortcuts open Reading now and Scan](docs/decisions/126-one-tap-progress.md) |
 
 ## 17. Appendix: why SSR + htmx and not Next.js / Vite + React
 
@@ -1014,7 +1076,10 @@ pages have no repeated navigation to skip); keyboard focus survives an htmx swap
   goal, want lists with a purchase link, and a published gift list). Playwright's Chromium
   visits every page in the list, as the admin, as that member and signed out, and runs axe-core's
   WCAG 2.0 / 2.1 / 2.2 A and AA rules, its best-practice rules and the two experimental WCAG ones
-  (label in name, bold-paragraph headings), in both themes at 1280 and 390 wide. On a phone it also
+  (label in name, bold-paragraph headings), in both themes at 1280 and 390 wide. It runs with every
+  page's Content-Security-Policy in force (§16 #118), never bypassed: axe-core is evaluated into the
+  page through the debugger rather than added as a `<script>`, and the one rule the audit adds is an
+  adopted stylesheet — so a page the policy breaks is a page the audit sees broken. On a phone it also
   fails a page that scrolls sideways (reflow, which axe doesn't test). It opens every closed
   `<details>` and looks again (the toolbar's Columns menu on its own); performs the htmx interactions
   from the keyboard and audits what comes back, failing one that drops focus to `<body>`; submits the

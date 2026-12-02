@@ -32,6 +32,12 @@ their decision files in [docs/decisions/](decisions/) show each step done.
 
 - `parseItemForm()` in `src/routes/items.tsx` reads the add and edit forms: parse, bound and
   normalise the value there (a number that must be whole, text with its whitespace collapsed).
+- **A text column needs a length limit** (ARCH.md §16 #123): add it to `ITEM_TEXT_LIMITS` (and its
+  label to `ITEM_TEXT_LABEL`) in `src/lib/limits.ts`. That one entry is what the form refuses by
+  (`itemTextProblem()`), what an import leaves a row out by, what the writing functions guard, and
+  what a provider's value is shortened to; give the input `{...text('<name>', ITEM_TEXT_LIMITS.<name>)}`
+  in `ItemForm` for its `maxlength` and its error mark. Never cut the value to fit. Add the column to
+  the field list in `test/field-limits.spec.ts`.
 - `ItemForm` in `src/views/components.tsx` renders the field: a `<label>` around it, `invalid()`
   when a refusal names it, and a refusal re-renders the form with what was typed (status 400).
 - The item page shows it in the `<dl class="props">`, monospace for data (`class="mono"`).
@@ -47,8 +53,10 @@ their decision files in [docs/decisions/](decisions/) show each step done.
   column — reads as the column's default, so an older file still imports. Its `details` come from
   the `details` cell alone: nothing in a Nalanda export falls through into them.
 - libib, Goodreads, StoryGraph and LibraryThing mappers: map it when the source has it; otherwise
-  make sure their unknown-column fall-through can't put a *private* value into `details`
-  (`KNOWN_*` sets, §16 #87). On a **match**, `mergeImportItems()` writes only the rating, review,
+  add its name to `PRIVATE_COLUMNS` if it is private, so a file carrying it makes neither a
+  `details` key nor a custom field of that name (`KNOWN_*` sets, §16 #87; a column nobody
+  recognises is a private custom field, and only a mapper's `*_FACTS` allowlist reaches `details`,
+  §16 #119). On a **match**, `mergeImportItems()` writes only the rating, review,
   notes and reads — an imported value for a new column lands on new items only.
 - A value a provider can supply arrives through `Candidate`, the Add page's confirm form and what
   "Refresh from…" may write (`src/lib/pressing.ts`, `src/lib/games.ts`): see

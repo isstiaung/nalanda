@@ -5,6 +5,7 @@ import type { Share } from '../db/schema';
 import type { AppEnv } from '../env';
 import { ItemGrid, Pagination, shareScopeLabel } from '../views/components';
 import { page } from '../views/layout';
+import { MAX_SHARE_NAME } from '../lib/limits';
 
 const tags = new Hono<AppEnv>();
 
@@ -39,7 +40,7 @@ tags.get('/tags', async (c) => {
 
 /** Admin-only: the public links for a tag — everything carrying it, on any shelf — to publish, rotate or remove. */
 const TagLinks: FC<{ tag: string; links: Share[]; origin: string }> = ({ tag, links, origin }) => (
-  <section style="margin-top:2rem">
+  <section class="section-break">
     <p class="eyebrow">Public links</p>
     {links.map((v) => (
       <div class="share-row">
@@ -63,7 +64,7 @@ const TagLinks: FC<{ tag: string; links: Share[]; origin: string }> = ({ tag, li
     ))}
     <form method="post" action="/shares" class="inline-form">
       <input type="hidden" name="tag" value={tag} />
-      <input name="name" class="share-name" placeholder="Link name (shown as the public page title)" aria-label="Link name" required />
+      <input name="name" class="share-name" placeholder="Link name (shown as the public page title)" aria-label="Link name" maxlength={MAX_SHARE_NAME} required />
       <select name="sort" aria-label="Order">
         <option value="title">By title</option>
         <option value="completed">By date finished</option>

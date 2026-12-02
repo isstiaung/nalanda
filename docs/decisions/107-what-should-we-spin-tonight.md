@@ -4,7 +4,7 @@
 
 The owner asked for #60's page for the records: say what the household is in the mood for, see what fits in random
 order, or let it pick one. `/spin` is that page, in the same family — the filter form, the status line, the list, and
-"Pick one for us" with **Not this one** to draw again.
+"Pick one for us" with **Pick another** to draw again.
 
 **The filters, each from data already there — no column, no migration, no request to Discogs:**
 - **Format** — the forms a record is held in, `items.formats` (#75): LP, 7", 10", CD, cassette. Matched between commas,
@@ -23,7 +23,7 @@ order, or let it pick one. `/spin` is that page, in the same family — the filt
 
 **What "here" means** is #60's: a record (`media_type = 'vinyl'`, the type that takes plays, #54) in the collection
 (`copies > 0`) with a copy not out on loan. Random order; last played is shown on each row and doesn't steer it;
-"Not this one" never repeats the pick just shown while another fits (`ORDER BY id = <shown>, random()`).
+"Pick another" never repeats the pick just shown while another fits (`ORDER BY id = <shown>, random()`).
 
 **One D1 call.** `recordsForTonight()` is one statement for the list (window functions for the random order and the
 total, 60 rows at most) or the pick (`LIMIT 1`); the whole page adds the form's choices — tags and decades of the
@@ -46,5 +46,5 @@ like a shelf listing, it carries no Discogs credit (`discogsLink()` credits the 
 
 **Chosen without asking, overrulable:** one filter value each (one format, one tag, one decade); the months offered
 (1, 3, 6, 12, 24; any 1–99 from the URL); 300 tags at most in the list; `vinyl` only, not the `music` type (it takes
-no plays); the Overview link, which the brief did not ask for but the game picker has; "Not this one" as the pick's
-button where the game picker says "Pick another".
+no plays); the Overview link, which the brief did not ask for but the game picker has. (The pick's button was first
+worded "Not this one"; it now says "Pick another", as the game picker's does — the two pages share the component.)

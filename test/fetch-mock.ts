@@ -20,7 +20,7 @@ type Interceptor = {
   origin: string;
   matcher: Matcher;
   status: number;
-  body: string;
+  body: string | Uint8Array;
   headers: Record<string, string>;
   consumed: boolean;
 };
@@ -34,7 +34,7 @@ const interceptors: Interceptor[] = [];
 export function intercept(
   origin: string,
   path: Matcher,
-  reply: { status?: number; body?: string; headers?: Record<string, string> } = {},
+  reply: { status?: number; body?: string | Uint8Array; headers?: Record<string, string> } = {},
 ): void {
   interceptors.push({
     origin,
@@ -51,9 +51,19 @@ export const json = (value: unknown) => ({
   headers: { 'content-type': 'application/json' },
 });
 
+/**
+ * `length` bytes that open as a JPEG — its three magic bytes, then `fill`: a cover is kept by what its bytes say it is
+ * (fetchCover sniffs them, as an upload's are), so a stand-in for one must at least begin like one.
+ */
+export function jpegBytes(length = 1200, fill = 120): Uint8Array {
+  const bytes = new Uint8Array(length).fill(fill);
+  bytes.set([0xff, 0xd8, 0xff]);
+  return bytes;
+}
+
 /** Big enough to clear the 500-byte "this is a tracking pixel" floor in covers.ts. */
 export const jpeg = () => ({
-  body: 'x'.repeat(1200),
+  body: jpegBytes(),
   headers: { 'content-type': 'image/jpeg' },
 });
 

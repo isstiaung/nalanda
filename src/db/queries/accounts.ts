@@ -425,7 +425,7 @@ export async function recoverWithCode(
     d1.prepare(`DELETE FROM account_links WHERE user_id = (${RECOVERY_USER})`).bind(username, codeHash),
     d1.prepare(`DELETE FROM sessions WHERE user_id = (${RECOVERY_USER})`).bind(username, codeHash),
     ...startSession(d1, ns, RECOVERY_USER, [username, codeHash]),
-    d1.prepare('DELETE FROM login_attempts WHERE rowid = ?1 AND EXISTS (SELECT 1 FROM sessions WHERE id = ?2)').bind(attempt.rowid, ns.sid),
+    d1.prepare(LOGIN_THROTTLE_SQL.takeBack).bind(attempt.rowid, ns.sid),
     d1
       .prepare(
         `UPDATE recovery_codes SET used_hash = code_hash, used_at = datetime('now'), code_hash = ?3, created_at = datetime('now')
@@ -469,7 +469,7 @@ async function usePairing(d1: D1Database, userSql: string, secretHash: string, c
     ...startSession(d1, ns, userSql, [secretHash]),
     d1.prepare(`DELETE FROM device_pairings WHERE ${column} = ?1`).bind(secretHash),
     // a code that worked was no failure (as a login takes its row back) — in the batch, so nothing after it can fail
-    ...(attempt ? [d1.prepare('DELETE FROM login_attempts WHERE rowid = ?1 AND EXISTS (SELECT 1 FROM sessions WHERE id = ?2)').bind(attempt.rowid, ns.sid)] : []),
+    ...(attempt ? [d1.prepare(LOGIN_THROTTLE_SQL.takeBack).bind(attempt.rowid, ns.sid)] : []),
     d1.prepare('SELECT id, session_key AS sessionKey, session_generation AS sessionGeneration FROM users WHERE id = (SELECT user_id FROM sessions WHERE id = ?1)').bind(ns.sid),
   ];
   const results = await d1.batch(statements);
@@ -482,22 +482,35 @@ export const redeemPairCode = (d1: D1Database, codeHash: string, ns: NewSession,
   usePairing(d1, PAIR_CODE_USER, codeHash, 'code_hash', ns, attempt);
 
 /** A new device asking to be signed in by a phone (§16 #99): its poll secret, the QR's secret and the digits, for `minutes`. */
-export async function createPairScan(d1: D1Database, values: { pollHash: string; approveHash: string; matchDigits: string; device: string }, minutes: number): Promise<void> {
+export async function createPairScan(
+  d1: D1Database,
+  values: { pollHash: string; approveHash: string; matchDigits: string; device: string; place: string | null; country: string | null },
+  minutes: number,
+): Promise<void> {
   await d1.batch([
     expiredPairings(d1),
     d1
-      .prepare(`INSERT INTO device_pairings (kind, poll_hash, approve_hash, match_digits, device, expires_at) VALUES ('scan', ?1, ?2, ?3, ?4, datetime('now', ?5))`)
-      .bind(values.pollHash, values.approveHash, values.matchDigits, values.device, `+${minutes} minutes`),
+      .prepare(
+        `INSERT INTO device_pairings (kind, poll_hash, approve_hash, match_digits, device, place, country, expires_at)
+         VALUES ('scan', ?1, ?2, ?3, ?4, ?5, ?6, datetime('now', ?7))`,
+      )
+      .bind(values.pollHash, values.approveHash, values.matchDigits, values.device, values.place, values.country, `+${minutes} minutes`),
   ]);
 }
 
+/** What the phone is shown of a request it scanned (§16 #122): the asking device, roughly where it was, and how long ago it asked. */
+export type PairScanAsking = { device: string; place: string | null; country: string | null; askedSeconds: number };
+
 /** A request the phone scanned, while it waits: which device is asking — never its digits, which the phone must type. Null once approved, used or expired. */
-export async function pairScanFor(d1: D1Database, approveHash: string): Promise<{ device: string } | null> {
+export async function pairScanFor(d1: D1Database, approveHash: string): Promise<PairScanAsking | null> {
   return (
     (await d1
-      .prepare(`SELECT device FROM device_pairings WHERE kind = 'scan' AND approve_hash = ?1 AND approved_at IS NULL AND expires_at > datetime('now')`)
+      .prepare(
+        `SELECT device, place, country, CAST(strftime('%s', 'now') AS INTEGER) - CAST(strftime('%s', created_at) AS INTEGER) AS askedSeconds
+         FROM device_pairings WHERE kind = 'scan' AND approve_hash = ?1 AND approved_at IS NULL AND expires_at > datetime('now')`,
+      )
       .bind(approveHash)
-      .first<{ device: string }>()) ?? null
+      .first<PairScanAsking>()) ?? null
   );
 }
 
@@ -707,6 +720,11 @@ export async function deleteUser(d1: D1Database, id: number, by?: number): Promi
       // go with it by cascade, and are cleared here too, so the batch says everything that leaves with them.
       d1.prepare('DELETE FROM shares WHERE want_user_id = ?1').bind(id),
       d1.prepare('DELETE FROM wants WHERE user_id = ?1').bind(id),
+      // their KOReader devices and what those reported (§16 #116): a device's password must sign nothing in for whoever
+      // is given this id next, and a list of the files on someone's e-reader is nobody's to keep. Both would go by
+      // cascade; said here, so the batch says everything that leaves with them.
+      d1.prepare('DELETE FROM kosync_documents WHERE user_id = ?1').bind(id),
+      d1.prepare('DELETE FROM kosync_devices WHERE user_id = ?1').bind(id),
       d1.prepare('DELETE FROM users WHERE id = ?1').bind(id),
     ]);
   } catch (err) {
@@ -810,6 +828,7 @@ export async function listApiTokens(d1: D1Database, userId: number): Promise<Arr
 export async function userWithTokens(
   d1: D1Database,
   userId: number,
+  more: D1PreparedStatement[] = [], // another panel's statements, in the same call: what they read comes back as `more`
 ): Promise<{
   displayName: string | null;
   locale: string | null;
@@ -817,8 +836,9 @@ export async function userWithTokens(
   devices: DeviceRow[];
   recoveryMade: string | null;
   recoveryTag: string;
+  more: D1Result[];
 }> {
-  const [u, t, sd, rc] = await d1.batch([
+  const [u, t, sd, rc, ...rest] = await d1.batch([
     d1.prepare('SELECT display_name AS displayName, locale FROM users WHERE id = ?1').bind(userId),
     d1.prepare('SELECT id, name, created_at AS createdAt FROM api_tokens WHERE user_id = ?1 ORDER BY id').bind(userId),
     // the devices signed in (§16 #98), in the same call: only those still in the account's key and generation and
@@ -836,6 +856,7 @@ export async function userWithTokens(
         'SELECT r.created_at AS createdAt, substr(r.code_hash, 1, 16) AS tag FROM recovery_codes r JOIN users u ON u.id = r.user_id AND u.session_key = r.session_key WHERE r.user_id = ?1',
       )
       .bind(userId),
+    ...more,
   ]);
   const row = (u?.results ?? [])[0] as { displayName: string | null; locale: string | null } | undefined;
   return {
@@ -845,6 +866,7 @@ export async function userWithTokens(
     devices: (sd?.results ?? []) as DeviceRow[],
     recoveryMade: ((rc?.results ?? [])[0] as { createdAt: string } | undefined)?.createdAt ?? null,
     recoveryTag: ((rc?.results ?? [])[0] as { tag: string } | undefined)?.tag ?? '',
+    more: rest,
   };
 }
 
@@ -893,42 +915,80 @@ export async function apiItems(
     .limit(API_PAGE + 1);
 }
 
-// ---------- login throttling (ARCH.md §8) ----------
+// ---------- login throttling (ARCH.md §8, §16 #121) ----------
 
 /** Failed password checks an address, or an account, may make in `LOGIN_ATTEMPT_WINDOW_MINUTES` before it is refused. */
 export const LOGIN_ATTEMPT_LIMIT = 10;
 
 export const LOGIN_ATTEMPT_WINDOW_MINUTES = 10;
 
+/**
+ * Failed checks the whole instance may hold in one window, whatever addresses and names they came from, before every
+ * new one is refused (§16 #121): three keys' full allowance. A household never has thirty failures in ten minutes;
+ * someone with addresses and made-up names to spare has no other limit. It is what bounds the table — thirty rows a
+ * window, 180 an hour — and so what a check reads, the PBKDF2s a window can cost, and the rows a day can write.
+ */
+export const LOGIN_ATTEMPT_CEILING = 30;
+
 /** A recorded attempt, to take back when the password turns out right (`forgetLoginAttempt()`). */
 export type LoginAttempt = { rowid: number };
 
 /**
- * Records a password check *before* it is made — or refuses it. One statement inserts the row only while both the
- * address and the account named are under the limit, and returns nothing once either is over: counting first, in the
- * statement that counts, is what makes a burst of guesses in parallel stop at ten, where a count followed by a check
- * and a record let every one of them through. `username` is as typed, cut to a length — an account's guesses from many
- * addresses count together, and a household's shared address locks out only the accounts guessed at. The hour-old rows
- * are pruned in the same batch, so the table stays tiny without a cron. A right password takes its row back with
- * `forgetLoginAttempt()`: only failures count.
+ * What passes the ceiling (never the address's ten or the account's): a check made by someone already signed in — the
+ * current password, under Account — whose rows only a session's holder can add, ten an account; or a recovery code
+ * that is right (its hash; §16 #100), whose row is taken back by the batch that uses it. Neither is something a
+ * stranger filling the table can reach, so neither can be shut out by one.
+ */
+export type PastCeiling = { signedIn: true } | { recoveryHash: string };
+
+/**
+ * Every statement that touches `login_attempts`, as text — so a test can ask SQLite for the plan of each and hold that
+ * none of them reads the table through (test/login-throttle-scale.spec.ts).
+ */
+export const LOGIN_THROTTLE_SQL = {
+  record: `INSERT INTO login_attempts (ip, username)
+         SELECT ?1, ?2
+         FROM (SELECT count(*) FILTER (WHERE ip = ?1) AS by_ip, count(*) FILTER (WHERE username = ?2) AS by_name, count(*) AS in_all
+               FROM login_attempts WHERE attempted_at > datetime('now', ?4)) w
+         WHERE w.by_ip < ?3
+           AND (?5 = 0 OR w.by_name < ?3)
+           AND (w.in_all < ?6 OR ?7 = 1 OR EXISTS (
+                 SELECT 1 FROM users u JOIN recovery_codes r ON r.user_id = u.id AND r.session_key = u.session_key
+                 WHERE u.username = ?2 AND r.code_hash = ?8))
+         RETURNING rowid`,
+  prune: `DELETE FROM login_attempts WHERE attempted_at < datetime('now', '-1 hour')`,
+  forget: 'DELETE FROM login_attempts WHERE rowid = ?1',
+  /** In the batch that signs someone in: the try taken back only if that batch's session was made. */
+  takeBack: 'DELETE FROM login_attempts WHERE rowid = ?1 AND EXISTS (SELECT 1 FROM sessions WHERE id = ?2)',
+} as const;
+
+/**
+ * Records a password check *before* it is made — or refuses it. One statement inserts the row only while the address,
+ * the account named and the instance as a whole are each under their limit, and returns nothing once any is over:
+ * counting first, in the statement that counts, is what makes a burst of guesses in parallel stop at ten, where a
+ * count followed by a check and a record let every one of them through. `username` is as typed, cut to a length — an
+ * account's guesses from many addresses count together, and a household's shared address locks out only the accounts
+ * guessed at. The hour-old rows are pruned in the same batch, so the table stays tiny without a cron. A right password
+ * takes its row back with `forgetLoginAttempt()`: only failures count.
+ *
+ * The three counts are one read of the window's rows — a range of `idx_login_attempts_at`, which carries the address
+ * and the name — and the prune is the range before it: nothing here reads the table, and since the ceiling keeps the
+ * window to `LOGIN_ATTEMPT_CEILING` rows (and ten for each signed-in account, `PastCeiling`), a check reads the same
+ * few rows however many addresses are trying (§16 #121).
  *
  * `username: null` counts by the address alone (a pairing code, §16 #99, names no account): the row's username is '',
  * which no account has, and nothing a login types can add to the address's count from anywhere else — the address
  * column is only ever the caller's own (`clientIp()`), never what someone typed.
  */
-export async function recordLoginAttempt(d1: D1Database, ip: string, username: string | null): Promise<LoginAttempt | null> {
+export async function recordLoginAttempt(d1: D1Database, ip: string, username: string | null, past?: PastCeiling): Promise<LoginAttempt | null> {
   const window = `-${LOGIN_ATTEMPT_WINDOW_MINUTES} minutes`;
+  const signedIn = past && 'signedIn' in past ? 1 : 0;
+  const recoveryHash = past && 'recoveryHash' in past ? past.recoveryHash : null;
   const [inserted] = await d1.batch([
     d1
-      .prepare(
-        `INSERT INTO login_attempts (ip, username)
-         SELECT ?1, ?2
-         WHERE (SELECT count(*) FROM login_attempts WHERE ip = ?1 AND attempted_at > datetime('now', ?4)) < ?3
-           AND (?5 = 0 OR (SELECT count(*) FROM login_attempts WHERE username = ?2 AND attempted_at > datetime('now', ?4)) < ?3)
-         RETURNING rowid`,
-      )
-      .bind(ip, (username ?? '').slice(0, 200), LOGIN_ATTEMPT_LIMIT, window, username === null ? 0 : 1),
-    d1.prepare(`DELETE FROM login_attempts WHERE attempted_at < datetime('now', '-1 hour')`),
+      .prepare(LOGIN_THROTTLE_SQL.record)
+      .bind(ip, (username ?? '').slice(0, 200), LOGIN_ATTEMPT_LIMIT, window, username === null ? 0 : 1, LOGIN_ATTEMPT_CEILING, signedIn, recoveryHash),
+    d1.prepare(LOGIN_THROTTLE_SQL.prune),
   ]);
   const row = inserted?.results?.[0] as LoginAttempt | undefined;
   return row ?? null;
@@ -936,5 +996,5 @@ export async function recordLoginAttempt(d1: D1Database, ip: string, username: s
 
 /** The password was right: the attempt recorded for it was no failure, and counts towards nobody's limit. */
 export async function forgetLoginAttempt(d1: D1Database, attempt: LoginAttempt): Promise<void> {
-  await d1.prepare('DELETE FROM login_attempts WHERE rowid = ?1').bind(attempt.rowid).run();
+  await d1.prepare(LOGIN_THROTTLE_SQL.forget).bind(attempt.rowid).run();
 }

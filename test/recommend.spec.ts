@@ -17,6 +17,7 @@ import {
 import { itemStamp } from '../src/federation/items';
 import { commentCreate, parseInboxMessage } from '../src/federation/messages';
 import { A, answerOutbound, connectPeer, instanceA, json, makeKeys, makePeer, sessionCookie, setUpA, signedBy, type Keys, type Peer } from './federation-helpers';
+import { jpegBytes } from './fetch-mock';
 import { member, upgradedSwitches } from './member-helpers';
 import { COVER_KEY, descriptorOf, peerSide, retryDue, rows, theirRecommendation, to } from './recommend-helpers';
 
@@ -219,7 +220,7 @@ describe('sending a recommendation', () => {
     expect(await rows('SELECT * FROM outbox')).toHaveLength(0);
     for (let load = 0; load < 3; load++) {
       await retryDue();
-      await a.get('/recommendations', cookie);
+      await a.visit('/recommendations', cookie);
     }
     expect(side.pushes).toHaveLength(1);
     // refused isn't sent: the household can be chosen again
@@ -233,7 +234,7 @@ describe('sending a recommendation', () => {
     expect(await rows('SELECT delivered_at FROM outbox')).toEqual([{ delivered_at: null }]);
     const side = peerSide(peer);
     await retryDue();
-    await a.get('/recommendations', cookie);
+    await a.visit('/recommendations', cookie);
     expect(side.pushes.map((p) => p.type)).toEqual(['Recommend']);
     expect(await rows('SELECT delivered_at IS NOT NULL AS delivered FROM outbox')).toEqual([{ delivered: 1 }]);
     expect(await rows('SELECT status FROM recommendations')).toEqual([{ status: 'open' }]);
@@ -289,11 +290,11 @@ describe('a recommendation from a connection', () => {
     expect(await res.json()).toEqual({ status: 'received' });
 
     const member = await sessionCookie('member');
-    const notes = await (await a.get('/notifications', member)).text();
+    const notes = await (await a.visit('/notifications', member)).text();
     expect(notes).toContain('<strong>Riverbank library</strong> recommended <em>&lt;script&gt;alert(&quot;t&quot;)&lt;/script&gt;Title</em> to you');
     expect(notes).toContain('href="/recommendations"');
 
-    const html = await (await a.get('/recommendations', member)).text();
+    const html = await (await a.visit('/recommendations', member)).text();
     for (const raw of ['<script>alert', '<img src=x', '<b>Le Guin']) expect(html).not.toContain(raw);
     expect(html).toContain('&lt;script&gt;alert(&quot;t&quot;)&lt;/script&gt;Title');
     expect(html).toContain('&quot;&gt;&lt;img src=x onerror=alert(1)&gt;');
@@ -309,7 +310,7 @@ describe('a recommendation from a connection', () => {
     expect(await (await inbox(peer, message)).json()).toEqual({ status: 'already received' });
 
     peerSide(peer, { outbox: { latest: 1, more: false, messages: [{ seq: 1, message }] } });
-    await a.get('/recommendations', await sessionCookie('member'));
+    await a.visit('/recommendations', await sessionCookie('member'));
     expect(await rows('SELECT outbox_cursor FROM connections WHERE id = ?1', connectionId)).toEqual([{ outbox_cursor: 1 }]);
     expect(await rows('SELECT count(*) AS n FROM recommendations')).toEqual([{ n: 1 }]);
     expect(await rows("SELECT count(*) AS n FROM notifications WHERE kind = 'recommendation'")).toEqual([{ n: 1 }]);
@@ -326,7 +327,7 @@ describe('a recommendation from a connection', () => {
   it('arrives by their outbox too, when the push never came', async () => {
     const message = theirRecommendation(peer, { title: 'Pulled' });
     peerSide(peer, { outbox: { latest: 1, more: false, messages: [{ seq: 1, message }] } });
-    await a.get('/recommendations', await sessionCookie('member'));
+    await a.visit('/recommendations', await sessionCookie('member'));
     expect(await rows('SELECT title, recommender FROM recommendations')).toEqual([{ title: 'Pulled', recommender: 'Priya' }]);
   });
 
@@ -429,11 +430,11 @@ describe('the Recommended list', () => {
   it('is seen by the whole household, and anyone may dismiss one — for everyone, without telling them', async () => {
     const id = await received();
     const [asha, ravi] = [await member('asha'), await member('ravi')];
-    expect(await (await a.get('/recommendations', ravi.cookie)).text()).toContain('The Left Hand of Darkness');
+    expect(await (await a.visit('/recommendations', ravi.cookie)).text()).toContain('The Left Hand of Darkness');
     const side = peerSide(peer);
     const res = await a.postForm(`/recommendations/${id}/dismiss`, {}, asha.cookie);
     expect(res.headers.get('location')).toBe('/recommendations?done=dismissed');
-    expect(await (await a.get('/recommendations', ravi.cookie)).text()).not.toContain('The Left Hand of Darkness');
+    expect(await (await a.visit('/recommendations', ravi.cookie)).text()).not.toContain('The Left Hand of Darkness');
     expect(to(side.log, '/federation/inbox')).toHaveLength(0);
     expect((await a.postForm(`/recommendations/${id}/dismiss`, {}, ravi.cookie)).headers.get('location')).toBe('/recommendations?done=gone');
     expect(await rows('SELECT status, handled_by FROM recommendations')).toEqual([{ status: 'dismissed', handled_by: asha.id }]);
@@ -482,6 +483,19 @@ describe('the Recommended list', () => {
     expect(line).toContain(`"'=HYPERLINK(""https://evil.example/?""&D2&E2,""Open"")"`);
     expect(line).toContain(",'@Priya,");
     expect(line).not.toMatch(/(^|,)"?=HYPERLINK/);
+  });
+
+  it('a title longer than a title may be here — a peer may send a thousand characters — is shortened at a word, and the want is made (§16 #123)', async () => {
+    const id = await received({ title: 'A very long title indeed '.repeat(36).trim(), creators: `${'Someone Else, '.repeat(60)}and One More` });
+    const asha = await member('asha');
+    peerSide(peer);
+    expect((await a.postForm(`/recommendations/${id}/want`, { libraryId: String(shelfId) }, asha.cookie)).status).toBe(302);
+    const [made] = await rows<{ title: string; creators: string }>('SELECT title, creators FROM items WHERE copies = 0');
+    expect([...made!.title].length).toBeLessThanOrEqual(500);
+    expect(made!.title).toMatch(/^A very long title indeed .* (indeed|title|long|very|A)…$/);
+    expect([...made!.creators].length).toBeLessThanOrEqual(500);
+    expect(made!.creators).toMatch(/Someone Else, (Someone|Someone Else)…$/); // at a word, its comma gone
+    expect(await wantsOf(asha.id)).toHaveLength(1);
   });
 
   it('puts the want on a copy already here — a game by its BGG id, a record by its Discogs id — and makes no second', async () => {
@@ -563,15 +577,15 @@ describe('the Recommended list', () => {
       if (url.href === `https://coverartarchive.org/release-group/${RG}/front-500`) {
         return new Response(null, { status: 307, headers: { location: 'https://archive.org/download/mbid-x/front.jpg' } });
       }
-      if (url.href === 'https://archive.org/download/mbid-x/front.jpg') return new Response(new Uint8Array(900).fill(3), { headers: { 'content-type': 'image/jpeg' } });
-      if (url.pathname === `/covers/${COVER_KEY}`) return new Response(new Uint8Array(900).fill(7), { headers: { 'content-type': 'image/jpeg' } });
+      if (url.href === 'https://archive.org/download/mbid-x/front.jpg') return new Response(jpegBytes(900, 3), { headers: { 'content-type': 'image/jpeg' } });
+      if (url.pathname === `/covers/${COVER_KEY}`) return new Response(jpegBytes(900, 7), { headers: { 'content-type': 'image/jpeg' } });
       return json({}, 404);
     });
     await a.postForm(`/recommendations/${id}/want`, { libraryId: String(shelfId) }, asha.cookie);
     expect(to(log, `/covers/${COVER_KEY}`)).toEqual([]); // their cover is never asked for
     const [made] = await rows<{ cover_key: string }>('SELECT cover_key FROM items WHERE title = ?1 AND copies = 0', 'Kind of Blue');
     const stored = await env.COVERS.get(made!.cover_key);
-    expect(new Uint8Array(await stored!.arrayBuffer())).toEqual(new Uint8Array(900).fill(3)); // the archive's bytes
+    expect(new Uint8Array(await stored!.arrayBuffer())).toEqual(jpegBytes(900, 3)); // the archive's bytes
     expect(log.map((r) => new URL(r.url).hostname).filter((h) => h.includes('discogs'))).toEqual([]);
   });
 
@@ -614,7 +628,7 @@ describe('the Recommended list', () => {
     const log = answerOutbound((req) => {
       const url = new URL(req.url);
       // raster-sized bytes, and no Content-Type at all
-      if (url.pathname === `/covers/${COVER_KEY}`) return new Response(new Uint8Array(900).fill(7), { headers: {} });
+      if (url.pathname === `/covers/${COVER_KEY}`) return new Response(jpegBytes(900, 7), { headers: {} });
       return json({}, 404);
     });
     await a.postForm(`/recommendations/${id}/want`, { libraryId: String(shelfId) }, asha.cookie);
@@ -626,7 +640,7 @@ describe('the Recommended list', () => {
 
   it('says plainly that a wanted item shows on a shelf shared with them', async () => {
     await received();
-    expect(await (await a.get('/recommendations', await sessionCookie('member'))).text()).toMatch(
+    expect(await (await a.visit('/recommendations', await sessionCookie('member'))).text()).toMatch(
       /sent no reply either way — but an item on a shelf you share with them\s+shows there as any item does, Not owned and Wanted included\./,
     );
   });
@@ -634,7 +648,7 @@ describe('the Recommended list', () => {
   it('explains Add to my want list only while one is waiting, and a shelf is there to add it to', async () => {
     const EXPLAINER = 'Adding one puts it on your want list as a Not owned item';
     const cookie = await sessionCookie('member');
-    const page = async () => (await (await a.get('/recommendations', cookie)).text()).replace(/\s+/g, ' ');
+    const page = async () => (await (await a.visit('/recommendations', cookie)).text()).replace(/\s+/g, ' ');
 
     // none waiting: nothing to explain
     expect(await page()).not.toContain(EXPLAINER);
@@ -660,7 +674,7 @@ describe('the Recommended list', () => {
   it('asks for a shelf when there’s more than one, and won’t add without one', async () => {
     const id = await received();
     const cookie = await sessionCookie('member');
-    const html = await (await a.get('/recommendations', cookie)).text();
+    const html = await (await a.visit('/recommendations', cookie)).text();
     expect(html).toContain(`<label for="want-shelf-${id}" class="muted">Shelf<span class="sr-only"> for The Left Hand of Darkness</span></label>`);
     expect((await a.postForm(`/recommendations/${id}/want`, { libraryId: '999' }, cookie)).headers.get('location')).toBe(
       '/recommendations?done=shelf',
@@ -672,14 +686,14 @@ describe('the Recommended list', () => {
     peerSide(peer);
     const asha = await member('asha-login');
     await recommendForm({ connectionId: String(connectionId) }, asha.cookie);
-    const html = await (await a.get('/recommendations', asha.cookie)).text();
+    const html = await (await a.visit('/recommendations', asha.cookie)).text();
     expect(html).toContain('Recommended from here');
     expect(html).toMatch(/The Dispossessed<\/a><\/td><td>Riverbank library<\/td><td class="hide-sm">asha-login<\/td>/);
   });
 
   it('is not there without a federation key', async () => {
     const cookie = await sessionCookie('member');
-    expect((await disabled.get('/recommendations', cookie)).status).toBe(404);
+    expect((await disabled.visit('/recommendations', cookie)).status).toBe(404);
     expect((await disabled.postForm('/recommendations/1/dismiss', {}, cookie)).status).toBe(404);
     expect((await disabled.postForm('/recommendations/1/want', {}, cookie)).status).toBe(404);
     expect(await (await disabled.get('/', cookie)).text()).not.toContain('href="/recommendations"');
@@ -738,7 +752,7 @@ describe('D1 calls', () => {
     const receive = await calls((app) => app.signedPost('/federation/inbox', peer, theirRecommendation(peer)));
     for (let i = 0; i < 30; i++) await inbox(peer, theirRecommendation(peer, { id: 200 + i }));
     await env.DB.prepare("UPDATE recommendations SET created_at = datetime('now', '-1 day')").run();
-    const list = await calls((app) => app.get('/recommendations', cookie));
+    const list = await calls((app) => app.visit('/recommendations', cookie));
     console.info(`recommendation D1 calls: ${JSON.stringify({ withSection, withoutHouseholds, connectionsOff, send, receive, list })}`);
     // the section's households and signing name ride in the reading log's batch: the item page costs what it did on
     // main before recommendations — 14 with connections on, form or no form, and 11 with them off; one fewer each since
@@ -755,7 +769,7 @@ describe('D1 calls', () => {
     const logged = vi.spyOn(console, 'error');
     for (let load = 0; load < 8; load++) {
       await env.DB.prepare("UPDATE connections SET outbox_pulled_at = NULL").run();
-      expect(await calls((app) => app.get('/recommendations', cookie))).toBeLessThanOrEqual(50);
+      expect(await calls((app) => app.visit('/recommendations', cookie))).toBeLessThanOrEqual(50);
     }
     expect(logged.mock.calls).toEqual([]);
     // a day's worth taken, the rest refused for today — and the pull still moves past them

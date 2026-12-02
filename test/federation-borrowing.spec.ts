@@ -131,7 +131,7 @@ describe('lending: what a connection sees and asks for', () => {
     await connectPeer(waiting, 'awaiting_us');
     expect((await ask(twoCopies, null, waiting)).status).toBe(409);
 
-    const html = await (await a.get('/loans', await sessionCookie('member'))).text();
+    const html = await (await a.visit('/loans', await sessionCookie('member'))).text();
     expect(html).toContain('Requests from connections');
     expect(html).toContain('narain');
     expect(html).toContain('Riverbank library');
@@ -145,7 +145,7 @@ describe('lending: what a connection sees and asks for', () => {
     expect(await rows('SELECT requester_name FROM borrow_requests')).toEqual([{ requester_name: 'nar ain' }]);
     expect(JSON.stringify(await rows('SELECT * FROM notifications'))).not.toContain(RLO);
     const member = await sessionCookie('member');
-    const html = await (await a.get('/loans', member)).text();
+    const html = await (await a.visit('/loans', member)).text();
     expect(html).toContain('nar ain');
     expect(html).not.toContain(RLO);
     const [row] = await rows<{ id: number }>('SELECT id FROM borrow_requests');
@@ -209,7 +209,7 @@ describe('lending: what a connection sees and asks for', () => {
     await onlyRetries();
     await retryDue();
     answerInbox(() => new Response('unauthorized', { status: 401 }));
-    await a.get('/loans', member);
+    await a.visit('/loans', member);
     expect(await undelivered()).toEqual([{ type: 'BorrowAccept' }]);
     // back, their inbox takes it on the next retry
     await retryDue();
@@ -219,7 +219,7 @@ describe('lending: what a connection sees and asks for', () => {
       pushes.push(decode(req.body));
       return json({ status: 'accepted' });
     });
-    await a.get('/loans', member);
+    await a.visit('/loans', member);
     expect(pushes).toEqual([expect.objectContaining({ type: 'BorrowAccept', dueOn: '2026-10-01' })]);
     expect(await undelivered()).toEqual([]);
 
@@ -230,7 +230,7 @@ describe('lending: what a connection sees and asks for', () => {
     await a.postForm(`/borrow-requests/${second!.id}/accept`, {}, member);
     expect(await undelivered()).toEqual([{ type: 'BorrowAccept' }]); // a queued push leaves the verdict to the retry
     await retryDue();
-    await a.get('/loans', member);
+    await a.visit('/loans', member);
     expect(await undelivered()).toEqual([]);
     expect(await rows('SELECT * FROM outbox')).toHaveLength(1); // the first, delivered; the second, dropped
   });
@@ -318,7 +318,7 @@ describe('lending: what a connection sees and asks for', () => {
 
     expect((await a.signedPost('/federation/inbox', peer, borrowWithdraw(peer.url, second.id))).status).toBe(200);
     expect(await rows('SELECT status FROM borrow_requests ORDER BY id')).toEqual([{ status: 'declined' }, { status: 'withdrawn' }]);
-    expect(await (await a.get('/loans', member)).text()).not.toContain('Requests from connections');
+    expect(await (await a.visit('/loans', member)).text()).not.toContain('Requests from connections');
   });
 
   it('keeps the loan, but not the link or the requests, when the connection ends', async () => {
@@ -447,7 +447,7 @@ describe('borrowing: this household asks', () => {
     expect(await rows('SELECT incoming, their_item_id, their_item_stamp, item_title, status FROM borrow_requests')).toEqual([
       { incoming: 0, their_item_id: 70, their_item_stamp: THEIRS, item_title: 'Free one', status: 'pending' },
     ]);
-    expect(await (await a.get('/borrowed', member)).text()).toContain('Waiting');
+    expect(await (await a.visit('/borrowed', member)).text()).toContain('Waiting');
 
     const requestId = pushes[0]!.id as string;
     const accept = borrowAccept(peer.url, requestId, '2026-09-15', '2026-10-01');
@@ -455,7 +455,7 @@ describe('borrowing: this household asks', () => {
     expect(await rows('SELECT their_item_id, title, due_on, returned_on FROM borrowed_items')).toEqual([
       { their_item_id: 70, title: 'Free one', due_on: '2026-10-01', returned_on: null },
     ]);
-    expect(await (await a.get('/borrowed', member)).text()).toContain('2026-10-01');
+    expect(await (await a.visit('/borrowed', member)).text()).toContain('2026-10-01');
 
     // A book still out can't be removed from the list.
     const [borrowed] = await rows<{ id: number }>('SELECT id FROM borrowed_items');
@@ -612,7 +612,7 @@ describe('borrowing: this household asks', () => {
     expect(await rows('SELECT status FROM borrow_requests')).toEqual([{ status: 'pending' }]);
     await retryDue();
     answerOutbound((req) => (new URL(req.url).pathname === '/federation/inbox' ? json({ error: 'not available' }, 409) : json({}, 404)));
-    await a.get('/borrowed', member);
+    await a.visit('/borrowed', member);
     expect(await rows('SELECT status FROM borrow_requests')).toEqual([{ status: 'declined' }]);
     expect(await rows('SELECT * FROM outbox')).toHaveLength(0);
 
@@ -624,7 +624,7 @@ describe('borrowing: this household asks', () => {
     const pushes = capturePushes();
     for (let load = 0; load < 2; load++) {
       await retryDue();
-      await a.get('/borrowed', member);
+      await a.visit('/borrowed', member);
     }
     expect(pushes.map((p) => p.type)).not.toContain('BorrowRequest');
   });
@@ -646,9 +646,9 @@ describe('without a federation key', () => {
   it('leaves Loans as it was, and Borrowed is the people-only page — the connections sections and pages are gone', async () => {
     await ask(lendable);
     const member = await sessionCookie('member');
-    expect(await (await disabled.get('/loans', member)).text()).not.toContain('Requests from connections');
+    expect(await (await disabled.visit('/loans', member)).text()).not.toContain('Requests from connections');
     // Borrowed is every household's since ARCH.md §16 #82: what is borrowed from people, and nothing of connections
-    const borrowed = await disabled.get('/borrowed', member);
+    const borrowed = await disabled.visit('/borrowed', member);
     expect(borrowed.status).toBe(200);
     const page = await borrowed.text();
     expect(page).toContain('From people');

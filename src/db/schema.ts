@@ -378,6 +378,74 @@ export const apiTokens = sqliteTable(
 export type ApiToken = typeof apiTokens.$inferSelect;
 
 /**
+ * A member's KOReader devices (ARCH.md §16 #116): made on the Account page, where the sync username and the generated
+ * password are shown once. What is kept is the SHA-256 of what the device will send — the MD5 of that password, as the
+ * kosync protocol has it — never the password or its MD5. Bound to the account by its id and key (#56), not its
+ * generation: a new password or "Sign out other devices" leaves an e-reader syncing, since all it can do is move its
+ * owner's page; Revoke, or removing the member, ends it.
+ */
+export const kosyncDevices = sqliteTable(
+  'kosync_devices',
+  {
+    // AUTOINCREMENT: a device's id is in its revoke route, so it never names another device
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    sessionKey: text('session_key').notNull(),
+    name: text('name').notNull(), // what the member called it ("Kobo")
+    username: text('username').notNull().unique(), // the sync username: generated, lower case, never the member's own
+    keyHash: text('key_hash').notNull(), // SHA-256, hex, of the MD5 hex the device sends
+    createdAt: text('created_at').notNull().default(now),
+    lastSeenAt: text('last_seen_at'), // moved by a PUT alone, at most daily: a GET never writes (#120)
+  },
+  (t) => [index('idx_kosync_devices_user').on(t.userId)],
+);
+
+/**
+ * The books a member's KOReader has reported (ARCH.md §16 #116): one row per member and document — KOReader's name for
+ * a file is a hash of it, with no title — holding what was last sent, so a second device gets it back, and the item
+ * the member linked it to, if any. Private: nothing outside the Account page and the device's own requests reads it.
+ */
+export const kosyncDocuments = sqliteTable(
+  'kosync_documents',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    sessionKey: text('session_key').notNull(),
+    document: text('document').notNull(), // the hash KOReader names the file by
+    itemId: integer('item_id').references(() => items.id, { onDelete: 'set null' }),
+    dismissed: integer('dismissed', { mode: 'boolean' }).notNull().default(false), // not this library's: kept, unlisted
+    progress: text('progress').notNull(), // KOReader's own position, opaque: handed back as it came
+    percentage: real('percentage').notNull(),
+    device: text('device').notNull(), // the model name the device gave, cleaned
+    deviceId: text('device_id').notNull().default(''),
+    syncedAt: integer('synced_at').notNull(), // unix seconds: the `timestamp` the protocol answers with
+    // the page this document's syncing last recorded: today's is moved, not added to (one entry a book a day)
+    progressId: integer('progress_id'),
+    firstSeenAt: text('first_seen_at').notNull().default(now),
+  },
+  (t) => [uniqueIndex('idx_kosync_documents_user_document').on(t.userId, t.document), index('idx_kosync_documents_item').on(t.itemId)],
+);
+
+/**
+ * Failed kosync authentications (ARCH.md §16 #116): the login throttle's twin, in a table of its own so a reader
+ * with a stale password can neither fill login's ceiling (#121) nor be counted against its owner's account. A row is
+ * a PUT that failed; one index, read as a range, as `login_attempts` is.
+ */
+export const kosyncAttempts = sqliteTable(
+  'kosync_attempts',
+  {
+    address: text('address').notNull(), // `addressKey()`: an IPv4 address, or an IPv6 address's /64
+    username: text('username').notNull().default(''), // the sync username as sent, cut to a length
+    attemptedAt: text('attempted_at').notNull().default(now),
+  },
+  (t) => [index('idx_kosync_attempts_at').on(t.attemptedAt, t.address, t.username)],
+);
+
+/**
  * One-time links to an account (ARCH.md §16 #97): how an admin lets a member in — an invite for a new account, a reset
  * for a forgotten password — without ever seeing a password. Kept only as a SHA-256 hash of the secret in the link,
  * bound to the account as a session is (its id and key, #56), good for LINK_DAYS and once: setting a password through
@@ -428,8 +496,9 @@ export type DeviceSession = typeof sessions.$inferSelect;
  * Signing in a device from another one (ARCH.md §16 #99), either way round, for a few minutes:
  * - `code`: a signed-in device shows a short code (and its QR); the new device enters it. The row names the account
  *   from the start, bound to its key and generation as a session is (#56, #70).
- * - `scan`: the new device shows a QR and two digits; a signed-in phone scans it, sees which device is asking, picks
- *   the same two digits and approves — only then does the row name an account. The new device, which holds the
+ * - `scan`: the new device shows a QR and two digits; a signed-in phone scans it, sees which device is asking — its
+ *   browser and system, roughly where it is, and when it asked (§16 #122) — ticks that it is theirs, types the same two
+ *   digits and approves — only then does the row name an account. The new device, which holds the
  *   poll secret in a cookie, claims its session.
  * Every secret is kept only as a SHA-256; a row is used once, by the batch that starts the new device's session.
  */
@@ -444,6 +513,10 @@ export const devicePairings = sqliteTable('device_pairings', {
   approveHash: text('approve_hash').unique(), // `scan`: the secret in the QR the phone scans
   matchDigits: text('match_digits'), // `scan`: the two digits the new device shows and the phone must pick
   device: text('device').notNull().default(''), // `scan`: the asking device's name, as Account names devices (§16 #98)
+  // `scan`: roughly where the asking device was when it asked, from Cloudflare's lookup on that request (§16 #122) —
+  // "City, Region" and the country's two letters, either null when unknown. For the approve page alone; gone with the row.
+  place: text('place'),
+  country: text('country'),
   approvedAt: text('approved_at'),
   expiresAt: text('expires_at').notNull(),
   createdAt: text('created_at').notNull().default(now),
@@ -474,12 +547,19 @@ export const recoveryCodes = sqliteTable('recovery_codes', {
  * statement that also refuses it once the IP or the account has ten in ten minutes (`recordLoginAttempt()`), and
  * taken back when the password turns out right. `username` is as typed — the account guessed at — so guesses spread
  * over many addresses are still counted together, and one address's guesses lock out only the accounts they named.
+ * The same statement refuses once the whole table has `LOGIN_ATTEMPT_CEILING` rows in the window (§16 #121).
  */
-export const loginAttempts = sqliteTable('login_attempts', {
-  ip: text('ip').notNull(),
-  username: text('username').notNull().default(''),
-  attemptedAt: text('attempted_at').notNull().default(now),
-});
+export const loginAttempts = sqliteTable(
+  'login_attempts',
+  {
+    ip: text('ip').notNull(), // the address's key (`addressKey()`): an IPv4 address, or an IPv6 address's /64
+    username: text('username').notNull().default(''),
+    attemptedAt: text('attempted_at').notNull().default(now),
+  },
+  // the one index every statement on this table reads (§16 #121): the window's rows are a range of it, with what is
+  // counted in them — the address, the name — in the index itself, and the prune is the range before it
+  (t) => [index('idx_login_attempts_at').on(t.attemptedAt, t.ip, t.username)],
+);
 
 // ---------- connections between instances (docs/proposals/connections.md) ----------
 // Phase 1: identity, invites and connections. Inert unless FEDERATION_PRIVATE_KEY is set.
@@ -511,6 +591,21 @@ export const siteSettings = sqliteTable('site_settings', {
   // Members' reading goals — set, halfway, reached — reach connections as per-person entries (§16 #49). Takes effect
   // only while namesToConnections is on: a goal entry is always signed, never "A member".
   goalsToConnections: integer('goals_to_connections', { mode: 'boolean' }).notNull().default(false),
+  // A share link's Ratings and reviews page and its feeds (§16 #113): each member's rating and review of an item
+  // inside the link, dated by the day it was written — signed only while namesOnShares is on. Off for every instance,
+  // new or upgraded; off, the routes don't exist and every share page is byte for byte what it was.
+  reviewsOnShares: integer('reviews_on_shares', { mode: 'boolean' }).notNull().default(false),
+  // A share link's Reading now page (§16 #114): the books inside the link someone is reading at the moment — which
+  // no share page says otherwise — and its games and records in the order last played, no dates. Off for every
+  // instance, new or upgraded; progress on it only while progressOnShares is on, readers only while namesOnShares is.
+  nowOnShares: integer('now_on_shares', { mode: 'boolean' }).notNull().default(false),
+  // A share link's Year in review pages (§16 #115): the household's year counted over the link's items alone, with
+  // how many books were finished in each month — the one thing about when reading happened a share page says. Off
+  // for every instance, new or upgraded.
+  yearOnShares: integer('year_on_shares', { mode: 'boolean' }).notNull().default(false),
+  // Members' reading goals on those pages (§16 #115) — "Asha: 14 of 24", by display name only. Takes effect only
+  // while yearOnShares and namesOnShares are both on; never for a member without a display name. Off likewise.
+  goalsOnShares: integer('goals_on_shares', { mode: 'boolean' }).notNull().default(false),
   // The household's currency (§16 #61), an ISO 4217 code an admin sets: what purchase prices are entered in. NULL
   // until one is set — the item form then asks for it rather than guessing. Never leaves the app.
   currency: text('currency'),
@@ -536,7 +631,7 @@ export const translations = sqliteTable('translations', {
  * The household's own display font (§16 #96), at most one per shipped locale: the face titles and the brand take in
  * that language, ahead of Eczar and Tiro Tamil. Uploaded by an admin under Members; the file is an R2 object under a
  * random UUID (`key`), public at /fonts/<key> like a cover. `name` is the file's name as uploaded, cleaned, shown on
- * Members alone; `bytes` its size. Pages read only `key` and `format`, each checked before it reaches a <style>.
+ * Members alone; `bytes` its size. Pages read only `key` and `format`, each checked before it reaches a page's font stylesheet link.
  */
 export const displayFonts = sqliteTable('display_fonts', {
   locale: text('locale').primaryKey(),

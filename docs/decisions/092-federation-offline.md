@@ -23,7 +23,9 @@ change the data being inspected.
   page writes is queued in the outbox as always and never pushed), `notifyPeer()` (a decline or a
   disconnect is applied here and not sent), the connect handshake (`/connections/redeem` and
   `/connections/:id/confirm` refuse with the notice), a recommendation's descriptor check (every
-  household is out of reach to the form), and the live reads of a connection's shelves, items and
+  household is out of reach to the form), a wanted recommendation's cover (the item joins without
+  one rather than copy it from their `/covers/` — missed at first, found by the 2026-12-02 security
+  review), and the live reads of a connection's shelves, items and
   shared views, which render the notice instead. The Connections page shows the notice at the top.
 - **What peers sign to this instance is answered as before** — the descriptor, views, feeds, shelves,
   the inbox. The switch is about what leaves, not what arrives; a copy that should take nothing in

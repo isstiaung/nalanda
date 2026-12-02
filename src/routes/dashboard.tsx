@@ -8,6 +8,7 @@ import { GoalMeter, ItemGrid, ReadNextCard, Stat } from '../views/components';
 import { Fill, mediaCount, visibilityLabel } from '../views/i18n';
 import { page, partial, todayOf } from '../views/layout';
 import { ledgerDate } from '../lib/dates';
+import { MAX_SHELF_NAME } from './libraries';
 
 const dashboard = new Hono<AppEnv>();
 
@@ -202,7 +203,7 @@ dashboard.get('/', async (c) => {
         <details>
           <summary>{t('overview.new_shelf')}</summary>
           <form method="post" action="/libraries" class="inline-form">
-            <input name="name" placeholder={t('overview.shelf_name_placeholder')} aria-label={t('overview.shelf_name')} required />
+            <input name="name" placeholder={t('overview.shelf_name_placeholder')} aria-label={t('overview.shelf_name')} maxlength={MAX_SHELF_NAME} required />
             <button type="submit">{t('overview.create_shelf')}</button>
           </form>
         </details>

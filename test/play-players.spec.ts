@@ -18,6 +18,7 @@ import {
   playLog,
   restoreFromTrash,
   setPlayPlayers,
+  TRASH_SEATS_BYTES,
   trashItems,
   type TrashPayload,
 } from '../src/db/queries';
@@ -233,7 +234,8 @@ describe('a play’s players page', () => {
 
     const form = await html(mira, `/items/${game.id}/plays/${playId}/players`);
     expect(form).toContain('<h1>Who played</h1>');
-    expect(form).toContain('<legend>Who played</legend>');
+    // the page's heading already says it: the fields' legend is a screen reader's alone here, and in sight on the log form
+    expect(form).toContain('<legend class="sr-only">Who played</legend>');
     expect(form).toContain(`name="player" value="${asha.id}" checked="" aria-label="asha played"`);
     expect(form).toContain(`name="winner" value="${asha.id}" checked="" aria-label="asha won"`);
     expect(form).toContain(`name="player" value="${ravi.id}" aria-label="ravi played"`);
@@ -343,6 +345,42 @@ describe('a game’s tally', () => {
     const quiet = await thing(asha, 'boardgame', { libraryId: game.libraryId, title: 'Quiet game' });
     await logPlay(env.DB, quiet.id, daysAgo(5), asha.id);
     expect(await html(mira, `/items/${quiet.id}`)).not.toContain('play-tally');
+  });
+
+  it('counts a guest once whatever the case in any script, as a play seats them — and a removed member’s seats together', async () => {
+    const { asha, ravi, game } = await household();
+    // within one play the two spellings are one seat (normalizePlayers); across plays they were two rows of the tally
+    expect(normalizePlayers([guest('Élan'), guest('élan', true)])).toEqual([guest('Élan', true)]);
+    await logPlay(env.DB, game.id, daysAgo(30), asha.id, [guest('élan', true), m(ravi)]);
+    await logPlay(env.DB, game.id, daysAgo(20), asha.id, [guest('Élan'), m(ravi)]);
+    await logPlay(env.DB, game.id, daysAgo(10), asha.id, [guest('ÉLAN', true), guest('Ωmega')]);
+    await logPlay(env.DB, game.id, daysAgo(5), asha.id, [guest('ωmega', true)]);
+    expect((await playLog(env.DB, game.id, 5, 0, true)).tally).toEqual([
+      { userId: null, name: 'ÉLAN', plays: 3, wins: 2 }, // the first spelling in code-point order, as before
+      { userId: null, name: 'Ωmega', plays: 2, wins: 1 },
+      { userId: ravi.id, name: null, plays: 2, wins: 0 },
+    ]);
+    expect(await deleteUser(env.DB, ravi.id, asha.id)).toBe(true);
+    expect((await playLog(env.DB, game.id, 5, 0, true)).tally).toContainEqual({ userId: null, name: null, plays: 2, wins: 0 });
+  });
+
+  it('is a board game’s only, on the page and in the swaps alike: a game turned record shows none, one handler, two renders', async () => {
+    const { asha, ravi, game } = await household();
+    await logPlay(env.DB, game.id, daysAgo(10), asha.id, [m(asha, true), m(ravi)]);
+    expect(await html(asha, `/items/${game.id}`)).toContain('play-tally');
+    // its type changed by an edit: the seats stay in the database, and the record's page shows no tally of them
+    await env.DB.prepare(`UPDATE items SET media_type = 'vinyl' WHERE id = ?1`).bind(game.id).run();
+    expect(await html(asha, `/items/${game.id}`)).not.toContain('play-tally');
+    // "Played" and "Remove", swapped in by htmx, render the section the page does
+    const played = await post(asha, `/items/${game.id}/plays`, [], true);
+    expect(played.status).toBe(200);
+    const swapped = await played.text();
+    expect(swapped).toContain('id="plays"');
+    expect(swapped).not.toContain('play-tally');
+    const [newest] = (await playIds(game.id)).slice(-1);
+    const removed = await post(asha, `/items/${game.id}/plays/${newest}/delete`, [], true);
+    expect(removed.status).toBe(200);
+    expect(await removed.text()).not.toContain('play-tally');
   });
 
   it('costs the item page and the Played swap no D1 call more', async () => {
@@ -582,6 +620,76 @@ describe('the trash', () => {
     if ('refused' in outcome) throw new Error(outcome.refused);
     expect(strip(await seatsOf(outcome.id))).toEqual(before);
   });
+
+  it('deletes a game at the app’s own caps: every play in the snapshot, the newest plays’ players while they fit', async () => {
+    const { asha, game } = await household();
+    // The most the app lets a game hold: 5,000 plays, 20 players each, every name 40 characters of four bytes — some
+    // 19 MB of seats, where D1 takes 2 MB a value. Its snapshot was one value: the delete failed, whole (SQLITE_TOOBIG).
+    await env.DB.prepare(
+      `WITH RECURSIVE n(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM n WHERE k < ${MAX_PLAYS_PER_ITEM})
+       INSERT INTO plays (item_id, played_on, logged_by) SELECT ?1, date(?2, '-' || (${MAX_PLAYS_PER_ITEM} - k) || ' days'), ?3 FROM n`,
+    )
+      .bind(game.id, daysAgo(0), asha.id)
+      .run();
+    await env.DB.prepare(
+      `WITH RECURSIVE s(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM s WHERE k < ${MAX_PLAYERS_PER_PLAY})
+       INSERT INTO play_players (play_id, user_id, name, won)
+       SELECT p.id, NULL, substr(replace(hex(zeroblob(20)), '0', '😀'), 1, ${MAX_GUEST_NAME - 2}) || printf('%02d', s.k), s.k = 1
+       FROM plays p, s WHERE p.item_id = ?1 ORDER BY p.id, s.k`,
+    )
+      .bind(game.id)
+      .run();
+    expect(await rows('SELECT count(*) AS n FROM play_players')).toEqual([{ n: MAX_PLAYS_PER_ITEM * MAX_PLAYERS_PER_PLAY }]);
+
+    expect(await trashItems(env.DB, [game.id], { id: asha.id, sessionKey: asha.sessionKey })).toMatchObject({ trashed: 1 });
+    const [trashed] = await listTrash(env.DB);
+    const raw = (await getTrash(env.DB, trashed!.id))!.payload;
+    const bytes = (text: string) => new TextEncoder().encode(text).length;
+    expect(bytes(raw)).toBeLessThan(2_000_000);
+    const payload = JSON.parse(raw) as TrashPayload;
+    expect(payload.plays).toHaveLength(MAX_PLAYS_PER_ITEM); // every play, oldest first
+    const seated = payload.plays.filter((p) => p.players!.length);
+    const perPlay = bytes(JSON.stringify(seated[0]!.players));
+    expect(seated.every((p) => p.players!.length === MAX_PLAYERS_PER_PLAY)).toBe(true); // a play's players whole, or none
+    expect(seated).toHaveLength(Math.floor(TRASH_SEATS_BYTES / perPlay)); // as many as fit the bound
+    expect(seated.length).toBeGreaterThan(200);
+    expect(payload.plays.slice(-seated.length)).toEqual(seated); // and they are the newest plays'
+    expect(payload.plays.at(-1)!.playedOn).toBe(daysAgo(0));
+
+    // the restore is what the snapshot says: every play back, the newest with their tables
+    const outcome = await restoreFromTrash(env.DB, trashed!.id, memberKeys(await listMembersWithKeys(env.DB)));
+    if ('refused' in outcome) throw new Error(outcome.refused);
+    expect(await rows('SELECT count(*) AS n FROM plays WHERE item_id = ?1', outcome.id)).toEqual([{ n: MAX_PLAYS_PER_ITEM }]);
+    expect(
+      await rows(
+        `SELECT count(DISTINCT pp.play_id) AS plays, count(*) AS seats, min(p.played_on) AS oldest, sum(pp.won) AS wins
+         FROM play_players pp JOIN plays p ON p.id = pp.play_id WHERE p.item_id = ?1`,
+        outcome.id,
+      ),
+    ).toEqual([{ plays: seated.length, seats: seated.length * MAX_PLAYERS_PER_PLAY, oldest: daysAgo(seated.length - 1), wins: seated.length }]);
+  }, 120_000);
+
+  it('keeps every player of a much-played game of an ordinary household: 5,000 plays of five', async () => {
+    const { asha, ravi, mira, game } = await household();
+    await env.DB.prepare(
+      `WITH RECURSIVE n(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM n WHERE k < ${MAX_PLAYS_PER_ITEM})
+       INSERT INTO plays (item_id, played_on, logged_by) SELECT ?1, date(?2, '-' || k || ' days'), ?3 FROM n`,
+    )
+      .bind(game.id, daysAgo(0), asha.id)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO play_players (play_id, user_id, name, won)
+       SELECT p.id, s.u, s.n, 0 FROM plays p
+       JOIN (SELECT 0 AS k, ?2 AS u, NULL AS n UNION ALL SELECT 1, ?3, NULL UNION ALL SELECT 2, ?4, NULL UNION ALL SELECT 3, NULL, 'Meera' UNION ALL SELECT 4, NULL, 'Arun') s
+       WHERE p.item_id = ?1 ORDER BY p.id, s.k`,
+    )
+      .bind(game.id, asha.id, ravi.id, mira.id)
+      .run();
+    await trashItems(env.DB, [game.id], { id: asha.id, sessionKey: asha.sessionKey });
+    const [trashed] = await listTrash(env.DB);
+    const payload = JSON.parse((await getTrash(env.DB, trashed!.id))!.payload) as TrashPayload;
+    expect(payload.plays.filter((p) => p.players!.length === 5)).toHaveLength(MAX_PLAYS_PER_ITEM);
+  }, 120_000);
 
   it('restores a snapshot from before players as it always did', async () => {
     const { asha, game } = await household();

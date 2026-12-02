@@ -1,8 +1,8 @@
 // "What should we spin tonight?" (ARCH.md §16 #107): what the household may ask of its records, each from something the
 // catalogue already holds — the form a record is held in (`items.formats`, §16 #75), a tag (genre lives in tags), the
 // decade of `published`, and how long since it was last put on (`plays`, §16 #54). Pure functions: the filters from a
-// URL and back. src/db/queries/plays.ts filters, src/routes/spin.tsx renders.
-import { FORMATS, formatLabel } from './formats';
+// URL and back. src/db/queries/plays.ts filters, src/routes/spin.tsx renders — and says what was asked, in the page's language.
+import { FORMATS } from './formats';
 
 /** The forms a record is held in, as the item form offers them. */
 export const SPIN_FORMATS = FORMATS.vinyl;
@@ -33,7 +33,7 @@ export function parseSpinFilters(q: Record<string, string | undefined>): SpinFil
   };
 }
 
-/** The filters as a query string, for links and the "Not this one" form: only what's set, in a fixed order. */
+/** The filters as a query string, for links and the "Pick another" form: only what's set, in a fixed order. */
 export function spinFilterParams(f: SpinFilters): URLSearchParams {
   const p = new URLSearchParams();
   if (f.format !== null) p.set('format', f.format);
@@ -44,21 +44,3 @@ export function spinFilterParams(f: SpinFilters): URLSearchParams {
 }
 
 export const anySpinFilter = (f: SpinFilters): boolean => f.format !== null || f.tag !== null || f.decade !== null || f.rest !== null;
-
-/** "the last month", "the last 6 months", "the last year", "the last 2 years". */
-export function restLabel(months: number): string {
-  if (months === 1) return 'the last month';
-  if (months % 12 === 0) return months === 12 ? 'the last year' : `the last ${months / 12} years`;
-  return `the last ${months} months`;
-}
-
-/** "on LP, tagged jazz, from the 1970s, not played in the last 6 months" — what was asked, as the status line says it. */
-export function describeSpinFilters(f: SpinFilters): string {
-  const parts: string[] = [];
-  if (f.format !== null) parts.push(`on ${formatLabel(f.format)}`);
-  if (f.tag !== null) parts.push(`tagged ${f.tag}`);
-  if (f.decade !== null) parts.push(`from the ${f.decade}s`);
-  if (f.rest === 'never') parts.push('never played');
-  else if (f.rest !== null) parts.push(`not played in ${restLabel(f.rest)}`);
-  return parts.join(', ');
-}

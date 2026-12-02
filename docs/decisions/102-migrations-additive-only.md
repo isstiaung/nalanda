@@ -14,8 +14,8 @@ only from a terminal. A side agent raised this, and **the owner decided: migrati
   - add columns, nullable or with a default;
   - insert rows (seeding, or copying into a new table with `INSERT … SELECT`);
   - drop and re-create an index, a trigger or a view, which hold no data of their own;
-  - drop and re-create the full-text index (`*_fts`), a copy of the items' text rebuilt in the same
-    migration (`'rebuild'`).
+  - drop and re-create the full-text index (`items_fts`, by name), a copy of the items' text rebuilt
+    in the same migration (`'rebuild'`, the only full-text command a migration may run).
 - **It may never remove or rewrite.** No dropping a table or a column, no renaming, no `UPDATE`,
   `DELETE` or `REPLACE` of rows. That includes Drizzle's table rebuild for a changed column type or
   constraint, which drops and renames. A change that seems to need one is made another way:
@@ -27,9 +27,17 @@ only from a terminal. A side agent raised this, and **the owner decided: migrati
 - **An exception** would be named in the test with a decision of its own, and called out in that
   release's Upgrading notes, so a household exports first. There are none.
 - **Enforced by `test/migrations-additive.spec.ts`.** It checks every statement of every migration
-  from `0063` on, skipping a trigger's body, which is code for later, not a change now. A test of the
-  rule itself holds what passes and what doesn't, a Drizzle rebuild included. Checked against the old
-  migrations with the cutoff lowered, it finds their backfills, rebuild and rename.
+  but the 63 from before the rule, which it knows by their whole names: a new file is checked whatever
+  number it takes. The rule is a list of what a statement may be, so one it doesn't know (`WITH …
+  DELETE`, `PRAGMA`, an upsert's `DO UPDATE`, `ALTER TABLE … DROP` without `COLUMN`) is refused for
+  being unknown; as a list of forbidden openings, which it first was, each of those passed. A trigger's
+  body is skipped, as code for later, not a change now, unless the same migration then inserts into the
+  table it watches and it removes or rewrites. A test of the rule itself holds what passes and what
+  doesn't, a Drizzle rebuild included.
+- **A guard against accidents, not a boundary.** The test runs in this repository's CI, never in a
+  fork's build. A fork that syncs runs whatever the synced commit holds — its build script, its
+  dependencies' install scripts, then the Worker itself — with the household's Cloudflare token and its
+  data. Syncing is trusting this repository's `deploy-site` branch in full (SECURITY.md).
 
 **What it rules out:**
 - Schema "cleanups": dropping a column no code reads any more costs nothing to leave.

@@ -1,5 +1,8 @@
 // PUBLIC routes — no session. Every field rendered here must come through
 // toPublicItem() (src/lib/share.ts). See ARCH.md §9 and CLAUDE.md privacy invariants.
+// The pages a link has only by a household switch, each off until an admin says (§16 #113–#115) — its ratings and
+// reviews, what is being read now, its year in review — show an item through that same whitelist, and beyond it
+// exactly what their decision lists: nothing joins one of them without its decision and docs/privacy.md saying so.
 import { Hono, type Context } from 'hono';
 import type { Child, FC, PropsWithChildren } from 'hono/jsx';
 import {
@@ -15,12 +18,22 @@ import {
   wantedAmong,
   feedItems,
   wantFeedItems,
+  shareReviews,
+  shareNow,
+  shareYear,
+  shareYears,
+  type ShareReview,
+  type SiteSettings,
 } from '../db/queries';
 import type { Item, Share } from '../db/schema';
 import type { AppEnv } from '../env';
-import { atomFeed, entryHtml, FEED_ENTRIES, rfc3339, rssFeed, type FeedEntry } from '../lib/feeds';
+import { ledgerDate } from '../lib/dates';
+import { atomFeed, entryHtml, FEED_ENTRIES, rfc3339, rssFeed, xmlEscape, type FeedEntry } from '../lib/feeds';
 import { formatSeriesNumber } from '../lib/series';
 import { isRecord } from '../lib/condition';
+import { progressPercent } from '../lib/progress';
+import { parseYear } from '../lib/yearreview';
+import { ShareYearBody, YearLinks } from '../views/share-year';
 import {
   isWantListShare,
   itemMatchesShare,
@@ -34,8 +47,8 @@ import {
 } from '../lib/share';
 import { BggCredit, fromBgg } from '../views/attribution';
 import { languageName } from '../lib/language';
-import { BuyLinks, CustomProps, DetailsList, FormatPills, MEDIA_ICON, NotOwnedPill, Pagination, RecordDetails, stars, WantedPill } from '../views/components';
-import { I18n, lengthUnit, mediaLabel, useI18n } from '../views/i18n';
+import { BuyLinks, CustomProps, DetailsList, FormatPills, MEDIA_ICON, NotOwnedPill, Pagination, ProgressFill, RecordDetails, stars, WantedPill } from '../views/components';
+import { I18n, lengthUnit, mediaCount, mediaLabel, useI18n } from '../views/i18n';
 import { HouseholdFace, i18nOf } from '../views/layout';
 import { resolveLocale, translator, type Translator } from '../i18n';
 
@@ -58,43 +71,142 @@ const PAGE_TTL_MS = 60 * 60_000; // 1 hour
 const PAGE_CACHE_MAX = 200;
 const pageCache = new Map<string, { body: string; headers: [string, string][]; expires: number }>();
 
-/** Called after any successful mutation — the "force cache update" hook. */
+/**
+ * How many pages each listing has, as its last render in this isolate counted them — learnt for nothing, since every
+ * listing render counts. A page number past it is then answered here, with a redirect to the last page and no D1 call:
+ * `?page=2`, `?page=3`… to no end used to be a fresh render each — a count over the whole view, 200 OK, a slot of its
+ * own — so anyone holding one link could spend the household's D1 reads at will and evict every real page. Now a
+ * listing costs at most one render per real page, and one more to learn the count. Bounded and aged like the cache,
+ * and emptied with it: a count is as fresh as the pages beside it.
+ */
+const pageCounts = new Map<string, { pages: number; expires: number }>();
+
+/**
+ * The years each link's Year in review has (§16 #115), by token, as its last render in this isolate found them —
+ * learnt for nothing, since every count of a year reads the list too. A year outside it is then answered with the 404
+ * any unknown path gets, before D1 is asked to count anything: a 404 is never cached, and `/year/<any year>` used to run
+ * the whole year's batch over the link's items each time, so anyone holding one link could spend the household's D1
+ * reads at will. Bounded, aged and emptied as the page counts are: a list is as fresh as the pages beside it.
+ */
+const yearLists = new Map<string, { years: number[]; expires: number }>();
+
+/** Called after a signed-in mutation (src/index.ts) — the "force cache update" hook. */
 export function clearSharePageCache(): void {
   pageCache.clear();
+  pageCounts.clear();
+  yearLists.clear();
 }
 
-/** The listing's page number from its query string — the one query parameter any share route reads. */
-const pageOf = (c: Context<AppEnv>) => Number.parseInt(c.req.query('page') ?? '1', 10) || 1;
+/** A page number as this app's own links write it: digits, no leading zero. Anything else is the first page. */
+const PAGE_NUMBER = /^[1-9]\d{0,8}$/;
 
-/** A listing: `/share/<token>` alone — the item pages and feeds hang below it, and none of them reads a query. */
-const LISTING = /^\/share\/[^/]+\/?$/;
+/**
+ * The listing's page number from its query string — the one query parameter any share route reads. Normalised before
+ * anything keys on it: `?page=0`, `?page=-7`, `?page=02` and `?page=x` are all the first page, one cache entry.
+ */
+const pageOf = (c: Context<AppEnv>) => {
+  const raw = c.req.query('page') ?? '';
+  return PAGE_NUMBER.test(raw) ? Number(raw) : 1;
+};
+
+/**
+ * The paged pages: `/share/<token>` alone, and its Ratings and reviews page (§16 #113) — the item pages and feeds hang
+ * below the listing, and none of them reads a query.
+ */
+const LISTING = /^\/share\/[^/]+(?:\/reviews)?\/?$/;
+
+/** An item's id as this app's own links write it. Any other spelling is no item: the item route's constant-work miss. */
+const ITEM_ID = /^[1-9]\d{0,14}$/;
 
 /**
  * The link's row, and the page's language with it (§16 #93): the household's, with its own translation and display
  * font (§16 #96), read in the same call as the token and kept on the context, so renderShare() and the feed pay
- * nothing more for it.
+ * nothing more for it. The household's switches come in that call too (§16 #113).
  */
-async function shareFor(c: Context<AppEnv>, token: string): Promise<Share | null> {
-  const { share, language, translation, font } = await shareWithLocale(c.env.DB, token);
+async function linkFor(c: Context<AppEnv>, token: string): Promise<{ view: Share | null; settings: SiteSettings }> {
+  const { share, language, translation, font, settings } = await shareWithLocale(c.env.DB, token);
   c.set('i18n', translator(resolveLocale(null, { language }), translation, font));
-  return share;
+  return { view: share, settings };
+}
+
+const shareFor = async (c: Context<AppEnv>, token: string): Promise<Share | null> => (await linkFor(c, token)).view;
+
+/**
+ * The pages a household switched on for its share links, beyond the listing and its items (§16 #113): none unless an
+ * admin said so, and never on a gift list, which is one member's want list and nothing else (§16 #53). With none, the
+ * listing carries no link and no `rel="alternate"` to any of them — its bytes are what they were — and each route
+ * answers as an unknown path under the token does.
+ */
+type Extras = { reviews: boolean; now: boolean; year: boolean };
+const extrasOf = (view: Share, settings: SiteSettings): Extras => {
+  const shelf = !isWantListShare(view);
+  return { reviews: shelf && settings.reviewsOnShares, now: shelf && settings.nowOnShares, year: shelf && settings.yearOnShares };
+};
+
+/**
+ * The page's canonical address: the host — feeds and link previews write absolute URLs — and the path as the router
+ * read it, percent-escapes decoded. Keyed by the path as sent, `/share/%61bc…` was a second copy of `/share/abc…`,
+ * and every character of a token could be spelt two ways.
+ */
+const canonical = (c: Context<AppEnv>) => `${new URL(c.req.url).origin}${c.req.path}`;
+
+/**
+ * The cache key: the canonical address plus the page number on a listing, and nothing else. The routes read no other
+ * query parameter, so `?junk=1` is the same page, not a slot of its own: keyed by the whole URL, two hundred variants
+ * of one token's address evicted every real page in the isolate.
+ */
+function cacheKey(c: Context<AppEnv>): string {
+  return LISTING.test(c.req.path) ? `${canonical(c)}?page=${pageOf(c)}` : canonical(c);
+}
+
+/** A listing render says how many pages it found. */
+function rememberPages(c: Context<AppEnv>, pages: number): void {
+  const key = canonical(c);
+  pageCounts.delete(key); // re-inserted last, so the oldest entry is the listing longest unrendered
+  if (pageCounts.size >= PAGE_CACHE_MAX) {
+    const oldest = pageCounts.keys().next().value;
+    if (oldest !== undefined) pageCounts.delete(oldest);
+  }
+  pageCounts.set(key, { pages, expires: Date.now() + PAGE_TTL_MS });
+}
+
+/** A link's years, as a count of them just read them; kept as rememberPages() keeps a count. */
+function rememberYears(token: string, years: number[]): void {
+  yearLists.delete(token); // re-inserted last, so the oldest entry is the link longest uncounted
+  if (yearLists.size >= PAGE_CACHE_MAX) {
+    const oldest = yearLists.keys().next().value;
+    if (oldest !== undefined) yearLists.delete(oldest);
+  }
+  yearLists.set(token, { years, expires: Date.now() + PAGE_TTL_MS });
+}
+
+/** A link's years as this isolate last read them, or null when it hasn't (or not within the hour). */
+function knownYears(token: string): number[] | null {
+  const known = yearLists.get(token);
+  return known && known.expires > Date.now() ? known.years : null;
 }
 
 /**
- * The cache key: the canonical path — with the host, since feeds and link previews write absolute URLs — plus the
- * page number on a listing, and nothing else. The routes read no other query parameter, so `?junk=1` is the same
- * page, not a slot of its own: keyed by the whole URL, two hundred variants of one token's address evicted every
- * real page in the isolate.
+ * A listing asked for a page past its last: sent to the last page — one of the real ones, cached as such — and never
+ * rendered under the number asked for. The first page lives at the bare address, as the pagination links write it.
+ * Null when the page asked for is a real one.
  */
-function cacheKey(c: Context<AppEnv>): string {
-  const url = new URL(c.req.url);
-  return LISTING.test(url.pathname) ? `${url.origin}${url.pathname}?page=${pageOf(c)}` : `${url.origin}${url.pathname}`;
+function pastLastPage(c: Context<AppEnv>, pages: number): Response | null {
+  if (pageOf(c) <= pages) return null;
+  return c.redirect(pages > 1 ? `${c.req.path}?page=${pages}` : c.req.path);
 }
 
 share.use('*', async (c, next) => {
   // search engines never index a share page or its feeds: the header says so where a feed has no <head> for the meta
   c.header('X-Robots-Tag', 'noindex');
-  if (c.req.method !== 'GET') return next();
+  // HEAD is answered as GET is — the router runs GET's handler for it and drops the body on the way out — so it is
+  // served from the cache too, and what it renders on a miss is kept for the next reader: never a render of its own.
+  if (c.req.method !== 'GET' && c.req.method !== 'HEAD') return next();
+  if (LISTING.test(c.req.path)) {
+    const known = pageCounts.get(canonical(c));
+    const away = known && known.expires > Date.now() ? pastLastPage(c, known.pages) : null;
+    if (away) return away;
+  }
   const key = cacheKey(c);
   const hit = pageCache.get(key);
   if (hit && hit.expires > Date.now()) {
@@ -118,15 +230,9 @@ share.use('*', async (c, next) => {
  * kind of page it is, above its name — a gift list says so (§16 #53). The page is in the household's language (§16
  * #93): its own few strings translated, the item's data as it is, never a member's choice.
  */
-const ShareLayout: FC<PropsWithChildren<{ title: string; shelf: string; bgg?: boolean; mark?: string; preview?: LinkPreview; feeds?: string }>> = ({
-  title,
-  shelf,
-  bgg,
-  mark,
-  preview,
-  feeds,
-  children,
-}) => {
+const ShareLayout: FC<
+  PropsWithChildren<{ title: string; shelf: string; bgg?: boolean; mark?: string; preview?: LinkPreview; feeds?: string; reviewFeeds?: string }>
+> = ({ title, shelf, bgg, mark, preview, feeds, reviewFeeds, children }) => {
   const i18n = useI18n();
   const { t } = i18n;
   return (
@@ -157,6 +263,13 @@ const ShareLayout: FC<PropsWithChildren<{ title: string; shelf: string; bgg?: bo
         <>
           <link rel="alternate" type="application/atom+xml" title={`${title} — Atom`} href={`${feeds}/feed.atom`} />
           <link rel="alternate" type="application/rss+xml" title={`${title} — RSS`} href={`${feeds}/feed.rss`} />
+        </>
+      ) : null}
+      {/* its ratings and reviews as feeds (§16 #113): only while an admin has that page switched on */}
+      {reviewFeeds ? (
+        <>
+          <link rel="alternate" type="application/atom+xml" title={`${shelf} — ${t('share.ratings_reviews')} — Atom`} href={`${reviewFeeds}/reviews.atom`} />
+          <link rel="alternate" type="application/rss+xml" title={`${shelf} — ${t('share.ratings_reviews')} — RSS`} href={`${reviewFeeds}/reviews.rss`} />
         </>
       ) : null}
       <link rel="stylesheet" href="/app.css" />
@@ -227,13 +340,13 @@ async function renderShare(
   title: string,
   shelf: string,
   body: Child,
-  opts: { bgg?: boolean; mark?: string; preview?: LinkPreview; feeds?: string } = {},
+  opts: { bgg?: boolean; mark?: string; preview?: LinkPreview; feeds?: string; reviewFeeds?: string } = {},
 ) {
   const i18n = await i18nOf(c);
   return c.html(
     `<!doctype html>${(
       <I18n.Provider value={i18n}>
-        <ShareLayout title={title} shelf={shelf} bgg={opts.bgg} mark={opts.mark} preview={opts.preview} feeds={opts.feeds}>
+        <ShareLayout title={title} shelf={shelf} bgg={opts.bgg} mark={opts.mark} preview={opts.preview} feeds={opts.feeds} reviewFeeds={opts.reviewFeeds}>
           {body}
         </ShareLayout>
       </I18n.Provider>
@@ -303,6 +416,9 @@ const GiftCard: FC<{ item: GiftItem; token: string }> = ({ item, token }) => (
 /** A gift list: every item its member wants now, on any shelf, with the household's purchase links, and nothing else. */
 async function giftListPage(c: Context<AppEnv>, view: Share & { wantUserId: number }, token: string, pageNum: number) {
   const { items, total, page: current, pages } = await listItems(c.env.DB, view.libraryId, { ...shareFilters(view), page: pageNum });
+  rememberPages(c, pages);
+  const away = pastLastPage(c, pages);
+  if (away) return away;
   // the page's links and the member's public name, in one call
   const { owner, links } = await giftExtras(
     c.env.DB,
@@ -434,16 +550,35 @@ export async function shareNotFound(c: Context<AppEnv>) {
   return renderShare(c, t('share.not_found'), t('share.not_found'), <p class="muted">{t('share.not_found_text')}</p>);
 }
 
+/** The listing's links to the pages switched on for it (§16 #113); nothing at all — not an empty element — with none. */
+const MoreLinks: FC<{ token: string; extras: Extras }> = ({ token, extras }) => {
+  const { t } = useI18n();
+  if (!extras.reviews && !extras.now && !extras.year) return null;
+  return (
+    <nav class="share-more" aria-label={t('share.more')}>
+      {extras.reviews ? <a href={`/share/${token}/reviews`}>{t('share.ratings_reviews')}</a> : null}
+      {extras.now ? <a href={`/share/${token}/now`}>{t('share.now')}</a> : null}
+      {extras.year ? <a href={`/share/${token}/year`}>{t('share.year')}</a> : null}
+    </nav>
+  );
+};
+
 share.get('/:token', async (c) => {
   const token = c.req.param('token');
-  const view = await shareFor(c, token);
+  const { view, settings } = await linkFor(c, token);
   if (!view) return c.notFound();
+  const extras = extrasOf(view, settings);
   const pageNum = pageOf(c);
   if (isWantListShare(view)) return giftListPage(c, view, token, pageNum);
   const { items, total, page: current, pages } = await listItems(c.env.DB, view.libraryId, {
     ...shareFilters(view),
     page: pageNum,
   });
+  // the count this render made is kept, and a page past the last is sent to the last rather than rendered under the
+  // number asked for: the next such request is answered before D1 is asked anything
+  rememberPages(c, pages);
+  const away = pastLastPage(c, pages);
+  if (away) return away;
   // §16 #53: the "Wanted" badge — someone here wants it and it isn't owned; a boolean, never whose
   const wanted = await wantedAmong(
     c.env.DB,
@@ -464,6 +599,7 @@ share.get('/:token', async (c) => {
     view.name,
     <>
       <p class="eyebrow">{i18n.n('share.items', total)}</p>
+      <MoreLinks token={token} extras={extras} />
       <div class="item-grid">
         {publicItems.map((item) => (
           <PublicCard item={item} token={token} />
@@ -471,7 +607,7 @@ share.get('/:token', async (c) => {
       </div>
       <Pagination page={current} pages={pages} makeHref={(p) => `/share/${token}?page=${p}`} />
     </>,
-    { bgg: publicItems.some(fromBgg), mark: shareMark(i18n, view), preview, feeds: `/share/${token}` },
+    { bgg: publicItems.some(fromBgg), mark: shareMark(i18n, view), preview, feeds: `/share/${token}`, reviewFeeds: extras.reviews ? `/share/${token}` : undefined },
   );
 });
 
@@ -518,15 +654,330 @@ async function feed(c: Context<AppEnv>, token: string, kind: 'atom' | 'rss') {
 share.get('/:token/feed.atom', (c) => feed(c, c.req.param('token'), 'atom'));
 share.get('/:token/feed.rss', (c) => feed(c, c.req.param('token'), 'rss'));
 
+// ---------- a link's ratings and reviews, as a page and two feeds (ARCH.md §16 #113) ----------
+
+/** How many entries the Ratings and reviews page shows at a time: as many as its feeds carry. */
+const REVIEWS_PER_PAGE = FEED_ENTRIES;
+
+/**
+ * One entry as the page and the feeds show it: the item through the whitelist (toPublicItem() — its title, creators,
+ * cover and "Not owned", nothing else of it), the member's rating and words, the DAY it is dated by, and a name only
+ * while names are on for share pages — the display name, or "A member" as a shared item's page signs someone without
+ * one (§16 #45). With names off `by` is null and the entry is unsigned: no name was read at all.
+ */
+function reviewEntry(i18n: Translator, r: ShareReview, names: boolean) {
+  const item = toPublicItem(r.item);
+  return { id: r.id, item, rating: r.rating, review: r.review, day: ledgerDate(r.at), by: names ? (r.by ?? i18n.t('share.a_member')) : null };
+}
+
+/** The link, if it has a Ratings and reviews page: a shelf's or a tag's, with the switch on. Else null — a 404. */
+async function reviewsLink(c: Context<AppEnv>, token: string): Promise<{ view: Share; settings: SiteSettings } | null> {
+  const { view, settings } = await linkFor(c, token);
+  return view && extrasOf(view, settings).reviews ? { view, settings } : null;
+}
+
+share.get('/:token/reviews', async (c) => {
+  const token = c.req.param('token');
+  const found = await reviewsLink(c, token);
+  if (!found) return c.notFound();
+  const { view, settings } = found;
+  const names = settings.namesOnShares;
+  const asked = Math.min(Math.max(1, pageOf(c)), 100_000);
+  const filters = shareFilters(view);
+  const { reviews, total } = await shareReviews(c.env.DB, view.libraryId, filters, { names, limit: REVIEWS_PER_PAGE, offset: (asked - 1) * REVIEWS_PER_PAGE });
+  const pages = Math.max(1, Math.ceil(total / REVIEWS_PER_PAGE));
+  const current = Math.min(asked, pages);
+  // as the listing does (§16 #19): the count is kept, and a page past the last is sent to the last rather than
+  // rendered under the number asked for — the next such request is answered before D1 is asked anything
+  rememberPages(c, pages);
+  const away = pastLastPage(c, pages);
+  if (away) return away;
+  const i18n = await i18nOf(c);
+  const { t, n } = i18n;
+  const entries = reviews.map((r) => reviewEntry(i18n, r, names));
+  const title = `${t('share.ratings_reviews')} · ${view.name}`;
+  const preview: LinkPreview = {
+    title,
+    description: `${n('share.reviews_count', total)} · ${t('share.footer')}`,
+    ...firstCover(c, entries.map((e) => e.item)),
+    url: absolute(c, `/share/${token}/reviews`),
+  };
+  return renderShare(
+    c,
+    title,
+    view.name,
+    <>
+      <h2 class="eyebrow">
+        {t('share.ratings_reviews')} · {n('share.reviews_count', total)}
+      </h2>
+      {entries.length ? (
+        <ol class="member-reviews share-reviews">
+          {entries.map((e) => (
+            <li id={`review-${e.id}`}>
+              <p class="share-review-item">
+                <a href={`/share/${token}/items/${e.item.id}`}>{e.item.title}</a>
+                {e.item.creators ? <small class="muted">{e.item.creators}</small> : null}
+                {!e.item.inCollection ? <NotOwnedPill /> : null}
+              </p>
+              <p class="review-by">
+                {/* a display name or "A member" while names are on; unsigned otherwise — never a username */}
+                {e.by !== null ? <span class="reviewer">{e.by}</span> : null}
+                {e.rating ? <span class="rating">{stars(e.rating)}</span> : null}
+                {/* the day it was written — never the time of day, never when anything was read */}
+                <time class="mono muted" datetime={e.day}>
+                  {e.day}
+                </time>
+              </p>
+              {e.review ? <p class="prewrap">{e.review}</p> : null}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p class="muted">{t('share.reviews_none')}</p>
+      )}
+      <Pagination page={current} pages={pages} makeHref={(p) => `/share/${token}/reviews?page=${p}`} />
+      <p class="back-link">
+        <a href={`/share/${token}`}>{t('share.back_to', { name: view.name })}</a>
+      </p>
+    </>,
+    { bgg: entries.some((e) => fromBgg(e.item)), mark: shareMark(i18n, view), preview, reviewFeeds: `/share/${token}` },
+  );
+});
+
+/**
+ * The same entries as a feed, the twenty newest (§16 #113), built as the additions feed is (§16 #86). An entry's id is
+ * the review's own — the page's address and the review's number — so it stays the same when a display name changes,
+ * names are switched, or the review is edited; it links to the item's share page.
+ */
+async function reviewsFeed(c: Context<AppEnv>, token: string, kind: 'atom' | 'rss') {
+  const found = await reviewsLink(c, token);
+  if (!found) return c.notFound();
+  const { view, settings } = found;
+  const { reviews } = await shareReviews(c.env.DB, view.libraryId, shareFilters(view), { names: settings.namesOnShares, limit: FEED_ENTRIES });
+  const i18n = await i18nOf(c);
+  const entries: FeedEntry[] = reviews.map((r) => {
+    const e = reviewEntry(i18n, r, settings.namesOnShares);
+    const link = absolute(c, `/share/${token}/items/${e.item.id}`);
+    const image = e.item.coverKey ? absolute(c, `/covers/${e.item.coverKey}`) : null;
+    const summary = [e.by, e.item.creators, e.rating !== null ? i18n.t('feed.rated', { rating: e.rating }) : null].filter(Boolean).join(' · ');
+    const html = entryHtml({ image, title: e.item.title, creators: e.item.creators, rating: e.rating, review: e.review }) + (e.by !== null ? `<p>${xmlEscape(e.by)}</p>` : '');
+    return { id: absolute(c, `/share/${token}/reviews#review-${e.id}`), title: e.item.title, link, updated: rfc3339(e.day), summary, html, image };
+  });
+  const meta = {
+    title: `${view.name} — ${i18n.t('share.ratings_reviews')}`,
+    link: absolute(c, `/share/${token}/reviews`),
+    self: absolute(c, `/share/${token}/reviews.${kind}`),
+    updated: entries[0]?.updated ?? rfc3339(view.createdAt),
+    description: i18n.t('feed.reviews'),
+  };
+  return c.body(kind === 'atom' ? atomFeed(meta, entries) : rssFeed(meta, entries), 200, {
+    'content-type': kind === 'atom' ? 'application/atom+xml; charset=utf-8' : 'application/rss+xml; charset=utf-8',
+  });
+}
+
+share.get('/:token/reviews.atom', (c) => reviewsFeed(c, c.req.param('token'), 'atom'));
+share.get('/:token/reviews.rss', (c) => reviewsFeed(c, c.req.param('token'), 'rss'));
+
+// ---------- what a link's household is reading now, and played last (ARCH.md §16 #114) ----------
+
+/**
+ * A link's Reading now page: the books inside it that someone is reading at the moment — owned or not, a Not owned one
+ * badged as a listing badges it — and its games and records in the order last played. Only while an admin has the page switched on; a gift list never has one. A book's page and
+ * bar only while reading progress is on for share pages too, a reader's name only while names are — the display name,
+ * or "A member" as a shared item's page signs someone without one. Never a start date or how long, never a play's
+ * date or who played: the second list is titles, in order.
+ */
+share.get('/:token/now', async (c) => {
+  const token = c.req.param('token');
+  const { view, settings } = await linkFor(c, token);
+  if (!view || !extrasOf(view, settings).now) return c.notFound();
+  const names = settings.namesOnShares;
+  const { reading, played } = await shareNow(c.env.DB, view.libraryId, shareFilters(view), { names, progress: settings.progressOnShares });
+  const i18n = await i18nOf(c);
+  const { t } = i18n;
+  const lines = reading.map((r) => {
+    const item = toPublicItem(r.item);
+    // the whitelist's own rule for progress (owned, a book, a page recorded), for this line's page: a book the household
+    // doesn't own is listed, with its Not owned badge, and shows no page here — its own share page shows none (§16 #13)
+    const page = settings.progressOnShares && item.inCollection && item.mediaType === 'book' && r.page ? r.page : null;
+    return { item, by: names ? (r.by ?? t('share.a_member')) : null, progress: page ? { page, length: item.length, percent: progressPercent(page, item.length) } : null };
+  });
+  const games = played.map((item) => toPublicItem(item));
+  const books = new Set(lines.map((l) => l.item.id)).size;
+  const title = `${t('share.now')} · ${view.name}`;
+  const preview: LinkPreview = {
+    title,
+    description: `${mediaCount(i18n, 'book', books)} · ${t('share.footer')}`,
+    ...firstCover(c, [...lines.map((l) => l.item), ...games]),
+    url: absolute(c, `/share/${token}/now`),
+  };
+  return renderShare(
+    c,
+    title,
+    view.name,
+    <>
+      <section aria-labelledby="now-reading">
+        <h2 class="eyebrow" id="now-reading">
+          {t('share.now')} · {mediaCount(i18n, 'book', books)}
+        </h2>
+        {lines.length ? (
+          <ul class="share-now">
+            {lines.map((l) => (
+              <li>
+                <p class="share-review-item">
+                  <a href={`/share/${token}/items/${l.item.id}`}>{l.item.title}</a>
+                  {l.item.creators ? <small class="muted">{l.item.creators}</small> : null}
+                  {!l.item.inCollection ? <NotOwnedPill /> : null}
+                </p>
+                {l.by !== null || l.progress ? (
+                  <p class="review-by">
+                    {/* a display name or "A member" while names are on; nobody otherwise — never a username */}
+                    {l.by !== null ? <span class="reviewer">{l.by}</span> : null}
+                    {l.progress ? (
+                      <span>
+                        <span class="mono">{t('share.page', { page: l.progress.page })}</span>
+                        {l.progress.length ? (
+                          <>
+                            {` ${t('share.of')} `}
+                            <span class="mono">{l.progress.length}</span>
+                          </>
+                        ) : null}
+                        {l.progress.percent !== null ? (
+                          <>
+                            {' · '}
+                            <span class="mono">{l.progress.percent}%</span>
+                          </>
+                        ) : null}
+                      </span>
+                    ) : null}
+                  </p>
+                ) : null}
+                {l.progress && l.progress.percent !== null ? (
+                  <div class="progress-track" aria-hidden="true">
+                    <ProgressFill percent={l.progress.percent} />
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p class="muted">{t('share.now_reading_none')}</p>
+        )}
+      </section>
+      {games.length ? (
+        <section aria-labelledby="now-played">
+          <h2 class="eyebrow" id="now-played">
+            {t('share.now_played')}
+          </h2>
+          {/* the order is all it says: most recently played first — no date, no count, nobody (§16 #54) */}
+          <ol class="share-now share-played">
+            {games.map((g) => (
+              <li>
+                <p class="share-review-item">
+                  <a href={`/share/${token}/items/${g.id}`}>{g.title}</a>
+                  <small class="muted">{mediaLabel(i18n, g.mediaType)}</small>
+                </p>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
+      <p class="back-link">
+        <a href={`/share/${token}`}>{t('share.back_to', { name: view.name })}</a>
+      </p>
+    </>,
+    { bgg: games.some(fromBgg), mark: shareMark(i18n, view), preview },
+  );
+});
+
+// ---------- a link's year in review, and its members' goals (ARCH.md §16 #115) ----------
+
+/**
+ * A link's Year in review: the household's year counted over the items inside the link alone. `/year` is the newest
+ * year the link has anything for; `/year/<year>` that year — and only a year with a dated finish or a play inside the
+ * link exists at all, so a year with nothing (next year; this year on 1 January) answers as any unknown path does and
+ * the cache never holds a page per number someone tried. Nothing here knows what today is.
+ * Reading goals join it only while `goals_on_shares` and `names_on_shares` are both on, and only on a link that can
+ * hold books — as a goal goes only to a connection's views that can (§16 #49).
+ */
+async function yearPage(c: Context<AppEnv>, token: string, raw?: string) {
+  const { view, settings } = await linkFor(c, token);
+  if (!view || !extrasOf(view, settings).year) return c.notFound();
+  const filters = shareFilters(view);
+  const i18n = await i18nOf(c);
+  const { t, n } = i18n;
+  let year = raw === undefined ? null : parseYear(raw);
+  if (raw !== undefined && year === null) return c.notFound();
+  // a year this link is known not to have: the same 404, before D1 counts anything (see yearLists)
+  const known = knownYears(token);
+  if (year !== null && known && !known.includes(year)) return c.notFound();
+  if (year === null) {
+    let years = known;
+    if (!years) {
+      years = await shareYears(c.env.DB, view.libraryId, filters);
+      rememberYears(token, years);
+    }
+    year = years[0] ?? null;
+    // nothing dated inside the link at all: the page the listing links to still exists, and says so
+    if (year === null) {
+      const title = `${t('share.year')} · ${view.name}`;
+      return renderShare(
+        c,
+        title,
+        view.name,
+        <>
+          <p class="muted">{t('share.year_nothing')}</p>
+          <p class="back-link">
+            <a href={`/share/${token}`}>{t('share.back_to', { name: view.name })}</a>
+          </p>
+        </>,
+        { mark: shareMark(i18n, view) },
+      );
+    }
+  }
+  const goals = settings.goalsOnShares && settings.namesOnShares && (view.mediaType === null || view.mediaType === 'book');
+  const review = await shareYear(c.env.DB, view.libraryId, filters, year, { goals });
+  rememberYears(token, review.years);
+  if (!review.years.includes(year)) return c.notFound();
+  // the card a pasted link draws (§16 #71): the year and how many books — what the page's first figure says
+  const headline = review.stats.books ? n('share.year_preview', review.stats.books, { year }) : t('share.year_preview_plays', { year });
+  const preview: LinkPreview = {
+    title: headline,
+    description: `${view.name} · ${t('share.footer')}`,
+    image: null,
+    imageAlt: null,
+    url: absolute(c, `/share/${token}/year/${year}`),
+  };
+  const games = review.plays.boardgame.plays > 0;
+  return renderShare(
+    c,
+    `${year} · ${t('share.year')} · ${view.name}`,
+    view.name,
+    <>
+      <ShareYearBody review={review} token={token} />
+      <p class="back-link">
+        <a href={`/share/${token}`}>{t('share.back_to', { name: view.name })}</a>
+      </p>
+    </>,
+    { bgg: games, mark: shareMark(i18n, view), preview },
+  );
+}
+
+share.get('/:token/year', (c) => yearPage(c, c.req.param('token')));
+share.get('/:token/year/:year', (c) => yearPage(c, c.req.param('token'), c.req.param('year')));
+
 share.get('/:token/items/:id', async (c) => {
   const token = c.req.param('token');
   const view = await shareFor(c, token);
   if (!view) return c.notFound();
   // Past a live token, every answer does the same work — the item, its tags, its play count and the settings, all at
   // once — and only then decides. Stopping early on a missing item made "no such item" measurably faster than "an item
-  // outside this view", so a link's holder could time which ids exist. A non-numeric id looks up 0, which never does.
-  const raw = Number(c.req.param('id'));
-  const id = Number.isSafeInteger(raw) && raw > 0 ? raw : 0;
+  // outside this view", so a link's holder could time which ids exist. An id is the digits this app's links
+  // write and nothing else: `01`, `1.0`, `1e0`, `0x1` and ` 1` all read as 1 through Number(), each a 200 at an address
+  // of its own — a cache entry apiece for one page. They look up 0 now, which never exists: the same work, a 404, and
+  // a 404 is never cached.
+  const param = c.req.param('id');
+  const id = ITEM_ID.test(param) ? Number(param) : 0;
   // Members' reviews are fetched here too, whatever the switch says, so a hit does no more work than a miss with names
   // on — the default for a new instance since §16 #49 — and are used only once the item is known to be in the view.
   // Its tags and who wants it (a gift list's guard, §16 #53) come in one call, for every id alike.
@@ -622,7 +1073,7 @@ share.get('/:token/items/:id', async (c) => {
                     {' · '}
                     <span class="mono">{pub.progress.percent}%</span>
                     <div class="progress-track" aria-hidden="true">
-                      <div class="progress-fill" style={`width:${pub.progress.percent}%`} />
+                      <ProgressFill percent={pub.progress.percent} />
                     </div>
                   </>
                 ) : null}

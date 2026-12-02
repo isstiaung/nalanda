@@ -6,6 +6,7 @@ import { createLibrary, createUser, getItem, listShares, tagsForItem } from '../
 import type { Bindings } from '../src/env';
 import { budgeted } from '../src/federation/budget';
 import { expectOnlyBudgetErrors } from './console';
+import { jpegBytes } from './fetch-mock';
 import { createSessionToken, SESSION_COOKIE } from '../src/lib/auth';
 import app from '../src/index';
 
@@ -246,7 +247,7 @@ describe('the form’s tags', () => {
     const base = { title: 'Tagged', libraryId: String(lib.id), mediaType: 'book', status: 'not_started' };
     const added = await post('/items', { ...base, tags: Array.from({ length: 51 }, (_, i) => `t${i}`).join(',') }, cookie);
     expect(added.status).toBe(400);
-    expect(await added.text()).toContain('An item takes up to 50 tags, each up to 100 characters.');
+    expect(await added.text()).toContain('An item takes up to 50 tags.');
     expect((await env.DB.prepare('SELECT count(*) AS n FROM items').first<{ n: number }>())!.n).toBe(0);
     const ok = await post('/items', { ...base, tags: Array.from({ length: 50 }, (_, i) => `t${i}`).join(',') }, cookie);
     expect(ok.status).toBe(302);
@@ -326,7 +327,7 @@ describe('saving an item: all of it, or none of it', () => {
   // a second try saved it twice), stranded a new cover in the bucket, or — on an edit — had already deleted the
   // old cover the item still pointed at.
   afterEach(() => vi.unstubAllGlobals());
-  const image = () => new Response(new Uint8Array(2000), { headers: { 'content-type': 'image/jpeg' } });
+  const image = () => new Response(jpegBytes(2000), { headers: { 'content-type': 'image/jpeg' } });
   const covers = async () => new Set((await env.COVERS.list()).objects.map((o) => o.key));
   const added = async (before: Set<string>) => [...(await covers())].filter((k) => !before.has(k)).sort();
   const withBudget = (left: number) => ({ ...env, DB: budgeted(env.DB, { left }) }) as Bindings;

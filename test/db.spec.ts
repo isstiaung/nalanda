@@ -254,7 +254,8 @@ describe('bulk import', () => {
     const lib = await seedLibrary();
     const budget = { left: 100 };
     const many = Array.from({ length: 300 }, (_, i) => `tag-${i}`);
-    const ids = await importItems(budgeted(env.DB, budget), [{ item: { libraryId: lib.id, mediaType: 'book', title: 'Tagged', details: '{}' }, tags: many }]);
+    // a file's row takes at most 50 (§16 #123); a restore from the trash brings back however many were stored
+    const ids = await importItems(budgeted(env.DB, budget), [{ item: { libraryId: lib.id, mediaType: 'book', title: 'Tagged', details: '{}' }, tags: many }], [], [], { stored: true });
     expect(100 - budget.left).toBe(1);
     expect(await tagsForItem(env.DB, ids[0]!)).toHaveLength(300);
     await env.DB.prepare("CREATE TRIGGER fail_tags BEFORE INSERT ON item_tags BEGIN SELECT RAISE(ABORT, 'no tags today'); END").run();
@@ -354,6 +355,13 @@ describe('goodreads match-and-merge import', () => {
     // the ASCII-only stem reduced every Cyrillic or Devanagari title to "", so two books by one author met on the surname alone
     expect(titleKey('Война и мир', 'Лев Толстой')).not.toBe(titleKey('Анна Каренина', 'Лев Толстой'));
     expect(titleKey('गोदान', 'Premchand')).not.toBe(titleKey('निर्मला', 'Premchand'));
+    // A title is read only as far as any real one goes: the bracket pattern reads to the end from every "(" nothing
+    // closes, and a stored title of twenty thousand of them cost each import, Kindle file and "Add all" after it its
+    // CPU. At this length the unbounded pattern took seconds here; bounded, it takes well under a millisecond.
+    const started = Date.now();
+    expect(titleKey('('.repeat(40_000), 'Frank Herbert')).toBe('|herbert');
+    expect(titleKey(`Dune (Dune, #1)${'('.repeat(40_000)}`, 'Frank Herbert')).toBe(titleKey('Dune', 'Frank Herbert'));
+    expect(Date.now() - started).toBeLessThan(500);
     const anna = await createItem(env.DB, { libraryId: lib.id, mediaType: 'book', title: 'Анна Каренина', creators: 'Лев Толстой', copies: 1, details: '{}' });
     const dune = await createItem(env.DB, { libraryId: lib.id, mediaType: 'book', title: 'Dune', creators: 'Frank Herbert', copies: 1, details: '{}' });
     const dots = await createItem(env.DB, { libraryId: lib.id, mediaType: 'book', title: '...', creators: 'Someone', copies: 1, details: '{}' });

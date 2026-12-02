@@ -39,7 +39,6 @@ import {
 } from '../db/queries';
 import type { FederationSettings, Item, RecommendationStatus } from '../db/schema';
 import type { AppEnv } from '../env';
-import { refreshInBackground } from '../federation/background';
 import { MAX_RECOMMEND_NOTE_CHARS, MAX_RECOMMENDATIONS_PER_DAY, MAX_SENT_PER_DAY, RECOMMENDATIONS_SHOWN } from '../federation/config';
 import { fetchDescriptor, peerAccepts } from '../federation/http';
 import { coverUrl, itemStamp, toRecommendedItem } from '../federation/items';
@@ -48,12 +47,14 @@ import { recommend, RECOMMEND_ID_KEYS, recommendId, type RecommendIds } from '..
 import { federationOffline } from '../federation/offline';
 import { pushNow } from '../federation/outbox';
 import { isRecord } from '../lib/condition';
-import { deleteCover, storeCover } from '../lib/covers';
+import { deleteCover, isLocalInstance, storeCover } from '../lib/covers';
 import { recordCover } from '../metadata';
 import { MEDIA_LABEL } from '../views/components';
-import { page } from '../views/layout';
+import { cspAllowImages } from '../lib/csp';
+import { page, PullNews } from '../views/layout';
 import { TheirCover } from './borrowing';
 import { ledgerDate } from '../lib/dates';
+import { fitItemText } from '../lib/limits';
 
 const recommendations = new Hono<AppEnv>();
 
@@ -289,16 +290,19 @@ recommendations.get('/recommendations', async (c) => {
     sentRecommendations(c.env.DB, RECOMMENDATIONS_SHOWN),
     listLibraries(c.env.DB),
   ]);
-  // opening the list pulls connections' outboxes too, after the response — where a recommendation that missed its push waits
-  refreshInBackground(c, ctx.identity, ctx.settings, false);
+  // opening the list no longer pulls connections' outboxes itself — a GET writes nothing (§16 #120): the page asks for
+  // the pull once it is shown (PullNews below) — where a recommendation that missed its push waits
   const code = c.req.query('done');
   const done = code && Object.hasOwn(DONE, code) ? DONE[code]! : null;
   const added = code === 'wanted' ? digits(c.req.query('item')) : null;
+  // a recommended item's cover is on the household's instance that sent it: this page's policy names those (§16 #118)
+  cspAllowImages(c, received.map((r) => r.baseUrl));
 
   return page(
     c,
     'Recommended to you',
     <>
+      {federationOffline(c.env) ? null : <PullNews back="/recommendations" />}
       <div class="page-head">
         <div>
           <h1>Recommended to you</h1>
@@ -485,19 +489,22 @@ recommendations.post('/recommendations/:id/want', async (c) => {
   if (!connection) return c.redirect('/recommendations?done=gone');
   // Only ever <their origin>/covers/<uuid> (coverUrl), fetched and kept here as any added item's cover is. Not for a
   // record: theirs may be the Discogs image an older Nalanda stored, so a record's cover is the Cover Art Archive's,
-  // found by its artist and title, or none (§16 #67).
+  // found by its artist and title, or none (§16 #67). Their /covers/ is their Worker: a copy that is offline (§16 #92)
+  // asks it nothing, and the item joins without a cover — the Cover Art Archive is no household, and is asked as ever.
   const coverKey = isRecord(rec.mediaType)
     ? (await recordCover({ title: rec.title, creators: rec.creators }, (url) => storeCover(c.env.COVERS, url))).key
-    : await storeCover(c.env.COVERS, coverUrl(connection.baseUrl, rec.coverKey), { followRedirects: false });
+    : federationOffline(c.env)
+      ? null
+      : await storeCover(c.env.COVERS, coverUrl(connection.baseUrl, rec.coverKey), { followRedirects: false, local: isLocalInstance(c.req.url) });
   try {
     const itemId = await createItemWithTags(
       c.env.DB,
       {
         libraryId: shelf.id,
         mediaType: rec.mediaType,
-        title: rec.title,
-        creators: rec.creators,
-        published: rec.published,
+        // another household's text, which may be up to twice as long as a title here: shortened at a word to fit,
+        // as a provider's is — nobody here typed it (§16 #123)
+        ...fitItemText({ title: rec.title, creators: rec.creators, published: rec.published }),
         coverKey,
         copies: 0, // Not owned, as a Want from a scan is
         details: JSON.stringify(ids),

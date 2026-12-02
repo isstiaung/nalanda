@@ -21,9 +21,8 @@ trash.use('/trash', async (c, next) => {
 });
 
 trash.get('/trash', async (c) => {
-  // what is past its time goes first, its covers with it: the free tier has no cron, so a visit does the sweep
-  const expired = await purgeTrash(c.env.DB);
-  if (expired.length) c.executionCtx.waitUntil(Promise.all(expired.map((k) => deleteCover(c.env.COVERS, k))));
+  // A GET writes nothing (§16 #120): what is past its time is simply not listed (listTrash), and is purged — its
+  // cover's object with it — by the next delete anywhere, or by either button below. The free tier has no cron.
   const [rows, shelves, people] = await Promise.all([listTrash(c.env.DB), listLibraries(c.env.DB), listMembersWithKeys(c.env.DB)]);
   const shelfName = new Map(shelves.map((l) => [l.id, l.name]));
   // who deleted it, only while that id still has the key it had (§16 #56): a member given the id since is not named
@@ -130,6 +129,14 @@ trash.post('/trash/:id/restore', async (c) => {
   const id = idOf(c.req.param('id'));
   if (id === null) return c.notFound();
   const outcome = await restoreFromTrash(c.env.DB, id, memberKeys(await listMembersWithKeys(c.env.DB)));
+  // …and what is past its time goes, its covers with it, as a visit to the page once saw to (§16 #120). After the
+  // restore's own batch, and never able to fail the request (§16 #39): a sweep that fails is the next one's to do.
+  try {
+    const expired = await purgeTrash(c.env.DB);
+    if (expired.length) c.executionCtx.waitUntil(Promise.all(expired.map((k) => deleteCover(c.env.COVERS, k))));
+  } catch (err) {
+    console.error('trash purge failed', err);
+  }
   if ('refused' in outcome) {
     if (outcome.refused === 'gone') return c.notFound();
     return c.redirect(outcome.refused === 'expired' ? '/trash?expired=1' : `/trash?noshelf=${id}`);
@@ -140,8 +147,9 @@ trash.post('/trash/:id/restore', async (c) => {
 trash.post('/trash/:id/discard', async (c) => {
   const id = idOf(c.req.param('id'));
   if (id === null) return c.notFound();
-  const coverKey = await discardTrash(c.env.DB, id);
-  c.executionCtx.waitUntil(deleteCover(c.env.COVERS, coverKey));
+  // the row, and every row past its thirty days with it, in one batch: their covers' objects go after the response
+  const covers = await discardTrash(c.env.DB, id);
+  if (covers.length) c.executionCtx.waitUntil(Promise.all(covers.map((k) => deleteCover(c.env.COVERS, k))));
   return c.redirect('/trash?gone=1');
 });
 

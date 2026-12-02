@@ -25,7 +25,7 @@ export const CSS_FORMATS: Record<FontFormat, string> = { woff2: 'woff2', woff: '
 
 export const isFontFormat = (value: unknown): value is FontFormat => typeof value === 'string' && (FONT_FORMATS as readonly string[]).includes(value);
 
-/** A font's key as storeFont() makes it: a UUID, and nothing else ever goes into a /fonts/ URL or a page's <style>. */
+/** A font's key as storeFont() makes it: a UUID, and nothing else ever goes into a /fonts/ URL or the stylesheet that names it. */
 export const FONT_KEY = /^[0-9a-f-]{36}$/;
 
 /**

@@ -7,6 +7,7 @@ import { MAX_AUTHOR_NAME, MAX_BORROW_NOTE_CHARS, MAX_COMMENT_CHARS, MAX_FEED_TEX
 import { cleanHouseholdName, isHouseholdName, normaliseBaseUrl } from './http';
 import { isCoverKey, isId, isSqlDatetime, isStamp } from './items';
 import { isPublicJwk, type PublicJwk } from './keys';
+import { cutUnits } from '../lib/limits';
 
 export const AS2_CONTEXT = 'https://www.w3.org/ns/activitystreams';
 
@@ -114,7 +115,7 @@ export function commentCreate(
     id: newActivityId(),
     actor,
     inReplyTo,
-    author: author.slice(0, MAX_AUTHOR_NAME),
+    author: cutUnits(author, MAX_AUTHOR_NAME),
     content,
     published: sqlNow(),
   };
@@ -132,7 +133,7 @@ export function borrowRequest(actor: string, item: number, stamp: string, reques
     actor,
     item,
     stamp,
-    requester: requester.slice(0, MAX_AUTHOR_NAME),
+    requester: cutUnits(requester, MAX_AUTHOR_NAME),
     note,
   };
 }

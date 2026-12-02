@@ -5,17 +5,31 @@ the project, not a feature of a release ([CLAUDE.md](../../CLAUDE.md)). Four oth
 
 ## The Import / export page
 
-Drop a CSV and the format is auto-detected: libib, Goodreads, StoryGraph, LibraryThing, or a Nalanda
+Drop a CSV and the format is auto-detected: libib, Goodreads, StoryGraph, LibraryThing, Calibre, or a Nalanda
 export. The file is parsed in your browser and posted 200 rows a batch (the server takes up to 250
 a request) — the Worker's 10 ms of CPU can't parse a file
 ([#38](../decisions/038-csv-export-fetched-page-time.md)) — and **Preview
 (dry run)** says how the rows map before anything is written: how many match, how many are new,
 whose the reads become. The options are the shelf new items go on, a default type for a file
 without one, whether libib's "music" means vinyl, and **Also set the date added of books already
-here from the file**. A column no mapper recognises is kept in the item's details — except a
-private one: `Location` and `Notes` land in those fields in every format, and anything else private
-a file might carry (reads and their dates, reviews, loans, plays, grades, prices, who added it) is
-dropped rather than published through details.
+here from the file**. A format's own catalogue columns (libib's `ensemble`, Goodreads'
+`Binding`) are kept in the item's details, which share pages show. **A column nobody recognises
+becomes a private custom field of that name**
+([#119](../decisions/119-unrecognised-csv-columns-are-private.md)): a text field, shown on the
+item's page and in the export's `custom` column, never on a share page unless an admin switches
+that field on under Members. The preview names the fields it would make and every column it would
+leave out, with why — the household already has its ten fields; you are a member (only an admin's
+import adds a field: it fills the ones already here); the header is longer than a field's name; a
+value is longer than 500 characters. A reading-site row that matches a book already here brings
+none of them. **A row with a value longer than its field takes is left out whole**
+([#123](../decisions/123-field-length-limits.md)) — a title over 500 characters, a description,
+notes or a review over 10,000, a tag over 100 — and counted by what was too long, in the preview
+and the result; an import never cuts a value to fit. An export of an item stored before the limits
+existed, with such a value, is left out the same way when it is imported: shorten it on the item's
+edit form first. `Location` and `Notes` land in those fields in every format, and anything else
+private a file might carry (reads and their dates, reviews, loans, plays, grades, prices, who added
+it) goes to its own place or is dropped — never details, never a field. A spreadsheet's `Author`
+and `ISBN` columns are read as the creators and the ISBN.
 
 ## From a reading site
 
@@ -40,6 +54,22 @@ instead of duplicating.
   and Private Comment, Collections, Series and Volume, Languages; Other Call Number the location;
   money and condition dropped. [runbooks/import-from-librarything.md](../../runbooks/import-from-librarything.md).
 
+## From Calibre
+
+A Calibre catalogue — the CSV from *Convert books → Create a catalog*, or `calibredb list
+--for-machine`'s JSON — brings the household's e-books ([#124](../decisions/124-calibre-import.md)).
+Each row is a book **held as an e-book** (an audiobook when every file is audio). A row that matches
+a book already here — by ISBN, then title and first author — **only adds** to it: the e-book format
+beside the paperback, an ISBN it lacked (or the file's as an "also held as" edition), its series, the
+file's tags, the importer's rating where they had given none. Nothing typed is changed, and a second
+import changes nothing. The rest are added, **owned** unless the page's choice says "Catalogue them as
+not owned"; a matched book keeps whatever it says now. No file path, Calibre id or library name is
+stored; a Kindle ASIN and Calibre's `#custom` columns become private custom fields; Calibre keeps no
+reading, so none is made. A row over a field's limit is left out whole, as any importer's is (its
+`comments` too: the member's text, measured with its HTML gone, never shortened). The column names were
+taken from Calibre's documentation, not a real export.
+[runbooks/import-from-calibre.md](../../runbooks/import-from-calibre.md).
+
 **Date added, from the file** ([#90](../decisions/090-import-date-added.md)): a new book is dated by
 the file's Date Added or Entry Date (libib's `added` likewise), so newest-first and "Unread for
 years" mean what they say. A book already here keeps its date unless the box is ticked; then
@@ -57,7 +87,10 @@ column the location. Imported items start coverless: run the backfill afterwards
 
 A separate form on the same page takes `My Clippings.txt` or a notebook export and makes each
 highlight a quote ([reading.md](reading.md#quotes-and-highlights),
-[runbooks/import-from-kindle.md](../../runbooks/import-from-kindle.md)).
+[runbooks/import-from-kindle.md](../../runbooks/import-from-kindle.md)). Its preview also suggests, for a book
+already here, a read started on the first clipping's day and the furthest page a clipping names — ticked boxes,
+written only when ticked, in the importer's own reads, forwards only, never a finish, never on a feed
+([#125](../decisions/125-progress-from-kindle-clippings.md)).
 
 ## The Nalanda export
 

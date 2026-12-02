@@ -8,7 +8,8 @@ wherever a book is filtered or published.
 **Now reading & playing**, pinned in the sidebar under Overview, is what the household has open
 ([#104](../decisions/104-now-reading-and-playing.md)). It lists every book being read, your own
 first, each with its reader (once there is more than one of you), when it was started, and how far
-it has got. Your own read takes a page right there. It also lists the board games and records played
+it has got. Your own read takes a page right there — or a percentage, such as `47%`, recorded as that page of
+the book's page count ([#126](../decisions/126-one-tap-progress.md)). It also lists the board games and records played
 in the last 60 days, the latest first, with how many plays and a **Played today** button. Both
 actions bring you back to the page.
 
@@ -49,7 +50,9 @@ status.
 Record the page you're on and the book keeps the log of how you got there, with how far through
 you are ([#34](../decisions/034-reading-progress-log-number.md)). Recording a page starts a book that
 wasn't started; pages aren't capped at the book's length, since providers' page counts are often
-wrong. A finished book takes no page until you read it again. The latest page and the whole log
+wrong. The field also takes a percentage (`47%`, `47.5 %`), recorded as the page it is of the book's
+length, a half rounded up; 100% is the last page, not a finish, and a book with no length takes pages
+only ([#126](../decisions/126-one-tap-progress.md)). A finished book takes no page until you read it again. The latest page and the whole log
 leave through the CSV. Connected households follow it page by page in their feed
 ([#35](../decisions/035-progress-reaches-connections-timeline-every.md)); it stays off public share
 links unless an admin switches **Reading progress on share pages** on, and then shows only for a

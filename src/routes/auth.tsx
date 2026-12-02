@@ -38,13 +38,16 @@ import {
   verifySessionToken,
   type SessionRef,
 } from '../lib/auth';
+import { addressKey } from '../lib/client-address';
 import { deviceName } from '../lib/devices';
 import { formatPairCode, newMatchDigits, normalizePairCode, PAIR_MINUTES } from '../lib/pairing';
+import { placeOf } from '../lib/place';
 import { formatRecoveryCode, newRecoveryCode, normalizeRecoveryCode } from '../lib/recovery';
 import { QR_BLANK } from './shares';
 import { invalid } from '../views/components';
 import { useI18n } from '../views/i18n';
 import { Brand, i18nOf, page, partial } from '../views/layout';
+import { longerThan, MAX_USERNAME } from '../lib/limits';
 
 const auth = new Hono<AppEnv>();
 
@@ -174,8 +177,9 @@ auth.get('/login', async (c) => {
 /** The lockout, as the login page and Account both answer it: the sentence, and 429 so a script can tell it from a wrong guess. */
 export const TOO_MANY_ATTEMPTS = `Too many attempts — try again in ${LOGIN_ATTEMPT_WINDOW_MINUTES} minutes.`;
 
-/** Where a request comes from, for throttling: Cloudflare's header, or "local" under `wrangler dev`. */
-export const clientIp = (c: Context<AppEnv>): string => c.req.header('cf-connecting-ip') ?? 'local';
+/** Where a request comes from, for throttling: Cloudflare's header as the key it counts under — an IPv4 address, an
+ *  IPv6 address's /64 (§16 #121) — or "local" under `wrangler dev`. */
+export const clientIp = (c: Context<AppEnv>): string => addressKey(c.req.header('cf-connecting-ip'));
 
 auth.post('/auth/login', async (c) => {
   const secret = c.env.SESSION_SECRET;
@@ -392,19 +396,25 @@ auth.post('/pair', async (c) => {
 });
 
 /**
- * What the new device shows while it waits: htmx asks every two seconds, and the answer is nothing (204, which htmx
- * leaves alone) until the request is approved — a redirect into the app — or over, when this is swapped for saying so.
+ * What the new device shows while it waits: htmx asks every two seconds — a POST, since the answer that finds the
+ * request approved claims it and starts this device's session, and a GET writes nothing (§16 #120) — and the answer
+ * is nothing (204, which htmx leaves alone) until the request is approved — a redirect into the app — or over, when
+ * this is swapped for saying so. Without JavaScript the same form has a Continue button: approve on the phone, press it.
  * Nothing in it takes focus, and the live region isn't made anew on every poll. `request` is the start of the request's
  * poll hash, nothing secret: a newer request in another tab replaced the cookie, and this one then says it's over.
  */
 const PairWaiting = ({ request }: { request: string }) => {
   const { t } = useI18n();
   return (
-    <form hx-get={`/pair/scan/status?r=${request}`} hx-trigger="every 2s" hx-swap="outerHTML" class="pair-waiting">
+    <form method="post" action={`/pair/scan/status?r=${request}`} hx-post={`/pair/scan/status?r=${request}`} hx-trigger="every 2s" hx-swap="outerHTML" class="pair-waiting">
       <output aria-live="polite">{t('pair.waiting')}</output>
       <noscript>
+        <p>{t('pair.no_script')}</p>
         <p>
-          {t('pair.needs_script')} <a href="/pair">{t('login.with_code')}</a>
+          <button type="submit" class="btn-primary">
+            {t('pair.continue')}
+          </button>{' '}
+          <a href="/pair">{t('login.with_code')}</a>
         </p>
       </noscript>
     </form>
@@ -467,7 +477,10 @@ auth.post('/pair/scan', async (c) => {
   const pollHash = await hashLinkToken(poll);
   const approve = newLinkToken();
   const digits = newMatchDigits();
-  await createPairScan(c.env.DB, { pollHash, approveHash: await hashLinkToken(approve), matchDigits: digits, device: deviceName(c.req.header('user-agent')) }, PAIR_MINUTES);
+  // what the phone will be shown of this device (§16 #122): its browser and system, as a session is named, and roughly
+  // where Cloudflare's lookup puts this request — short strings on the pairing row, gone with it, never logged
+  const asking = { device: deviceName(c.req.header('user-agent')), ...placeOf(c.req.raw.cf) };
+  await createPairScan(c.env.DB, { pollHash, approveHash: await hashLinkToken(approve), matchDigits: digits, ...asking }, PAIR_MINUTES);
   setCookie(c, PAIR_COOKIE, poll, {
     path: '/pair',
     httpOnly: true,
@@ -478,7 +491,17 @@ auth.post('/pair/scan', async (c) => {
   return page(c, t('pair.scan_title'), <ScanPage approveUrl={`${new URL(c.req.url).origin}/pair/approve/${approve}`} digits={digits} request={requestTag(pollHash)} />);
 });
 
-auth.get('/pair/scan/status', async (c) => {
+/**
+ * The new device asks whether its request was approved (§16 #99) — and, when it was, claims it: the session is made
+ * and the request deleted in one batch. That is a write, so this is a POST (§16 #120; it was a GET until then), sent
+ * by htmx every two seconds or by the form's Continue button. It is public — no session exists yet — and what
+ * guards it is what guarded the GET, plus the Origin check every POST passes (the middleware in src/index.ts runs
+ * before any route, public ones included): only the device holding the request's poll secret in its httpOnly,
+ * SameSite=Lax, /pair-scoped cookie is answered at all; the secret is 256 random bits kept as a hash, so there is
+ * nothing to guess and no counter to keep; the claim happens once (the batch deletes the row it reads); and making
+ * a request in the first place is what the scan throttle counts (POST /pair/scan).
+ */
+auth.post('/pair/scan/status', async (c) => {
   c.header('cache-control', 'no-store');
   const htmx = !!c.req.header('HX-Request');
   const poll = getCookie(c, PAIR_COOKIE);
@@ -501,7 +524,7 @@ auth.get('/pair/scan/status', async (c) => {
       return c.body(null);
     }
   }
-  // still waiting: nothing to swap
+  // still waiting: nothing to swap — and Continue pressed too soon shows the number again, to press once more
   if (status.state === 'waiting') return htmx ? c.body(null, 204) : page(c, t('pair.scan_title'), <ScanPage approveUrl={null} digits={status.matchDigits} request={requestTag(pollHash!)} />);
   deleteCookie(c, PAIR_COOKIE, { path: '/pair' });
   return over();
@@ -617,15 +640,17 @@ auth.post('/recover', async (c) => {
   // and what can't be a code at all — the wrong length, a character no code has: a typo guesses nothing
   const code = normalizeRecoveryCode(body['code']);
   if (!code) return form(t('recover.wrong'), ['username', 'code']);
-  // then login's throttle (ARCH.md §8), by address and by the account named, counted before the code is checked
-  const attempt = await recordLoginAttempt(c.env.DB, clientIp(c), username);
+  // then login's throttle (ARCH.md §8), by address and by the account named, counted before the code is checked. The
+  // right code passes the ceiling across every address (§16 #121) — in the statement that counts, so a wrong one is
+  // answered as any attempt past it is, whoever it named — and so signs its admin in while strangers have login shut
+  const codeHash = await hashLinkToken(code);
+  const attempt = await recordLoginAttempt(c.env.DB, clientIp(c), username, { recoveryHash: codeHash });
   if (!attempt) {
     c.status(429);
     return form(t('login.too_many', { minutes: LOGIN_ATTEMPT_WINDOW_MINUTES }), []);
   }
   // the code before the password is hashed: a wrong one costs a lookup, never a PBKDF2. One used minutes ago — the
   // second click of a double-click, the page reloaded — is told so: it worked, and its new code was on a closed page
-  const codeHash = await hashLinkToken(code);
   const state = await recoveryCodeState(c.env.DB, username, codeHash);
   if (state === 'used') return form(t('recover.just_used'), []);
   if (!state) return form(t('recover.wrong'), ['username', 'code']);
@@ -667,7 +692,7 @@ const SetupForm = ({ error, wrong = [], username }: { error?: string; wrong?: Se
         </label>
         <label>
           {t('login.username')}
-          <input name="username" value={username ?? ''} required autocomplete="username" {...invalid(wrong.includes('username') && error, 'setup-error')} />
+          <input name="username" value={username ?? ''} required autocomplete="username" maxlength={MAX_USERNAME} {...invalid(wrong.includes('username') && error, 'setup-error')} />
         </label>
         <label>
           {t('login.password')} <small>{t('setup.password_hint')}</small>
@@ -704,6 +729,7 @@ auth.post('/setup', async (c) => {
   const { t } = await i18nOf(c);
   const form = (error: string, wrong: SetupField[]) => page(c, t('setup.title'), <SetupForm error={error} wrong={wrong} username={username} />);
   if (!username || password.length < 8) return form(t('setup.invalid'), ['username', 'password']);
+  if (longerThan(username, MAX_USERNAME)) return form(t('members.username_long', { max: MAX_USERNAME }), ['username']); // §16 #123
   if (password !== confirm) return form(t('setup.mismatch'), ['confirm']);
   // then the session secret (§16 #101): a guess at it is counted first, ten an address in ten minutes, on a counter of
   // its own; the right one takes its try back

@@ -42,8 +42,19 @@ export function splitCreators(creators: string | null | undefined): string[] {
     .filter((n) => n !== '' && !NOBODY.has(n.toLowerCase()));
 }
 
-/** SQLite's trim(): spaces only — not tabs, newlines or no-break spaces, which JS's trim() would take and the SQL twin keeps. */
-const sqlTrim = (s: string): string => s.replace(/^ +| +$/g, '');
+/**
+ * SQLite's trim(): spaces only — not tabs, newlines or no-break spaces, which JS's trim() would take and the SQL twin
+ * keeps. Two walks in from the ends, never `/^ +| +$/g`: unanchored, ` +$` starts over at every space of a run that
+ * doesn't reach the end, so "a", forty thousand spaces and "b" — which the column takes, having no length of its own —
+ * cost seconds on every page that splits it (the creators index, the item's page, each import's title matching).
+ */
+const sqlTrim = (s: string): string => {
+  let from = 0;
+  let to = s.length;
+  while (from < to && s.charCodeAt(from) === 32) from++;
+  while (to > from && s.charCodeAt(to - 1) === 32) to--;
+  return s.slice(from, to);
+};
 
 const SUFFIXES = new Set(['jr', 'jr.', 'sr', 'sr.', 'ii', 'iii', 'iv']);
 const NOBODY = new Set(['jr', 'jr.', 'sr', 'sr.']);

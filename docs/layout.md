@@ -14,7 +14,11 @@ src/routes/        pages + htmx partials + /api/lookup, /api/import; share.tsx (
                    trash.tsx (what was deleted in the last 30 days, admin-only; the snapshot and
                    restore are trashItems()/restoreFromTrash() in db/queries.ts, ARCH.md §16 #74);
                    now.tsx (Now reading & playing: every open read and the games and records played
-                   lately, pinned in the sidebar; its one call is nowReadingAndPlaying() — ARCH.md §16 #104)
+                   lately, pinned in the sidebar; its one call is nowReadingAndPlaying() — ARCH.md §16 #104);
+                   kosync.ts (KOReader's progress sync, /kosync/…, mounted before the session middleware and
+                   skipped by the Origin check — a device's username and key, never a cookie — §16 #116) and
+                   koreader.tsx (the member's side under /account: devices, linking a reported book; the panel
+                   and the picker are views/koreader.tsx, the statements db/queries/kosync.ts)
 src/views/         hono/jsx layout + components (page() helper wraps Layout + doctype)
 src/routes/        pages + htmx partials + /api/lookup, /api/import + discover.tsx (new from your
                    api.tsx is the read-only token API (/api/v1/…, ARCH.md §16 #88), mounted before the session
@@ -35,19 +39,23 @@ src/i18n/          the interface strings (ARCH.md §16 #93): strings.ts the Engl
                    sessionAccount(), householdLocale(), shareWithLocale() in db/queries.ts
 src/db/            schema.ts (Drizzle) + queries.ts — the ONLY code touching D1. queries.ts is the public face of
                    queries/, one module per domain (core, settings, accounts, libraries, shares, items, series,
-                   bulk, loans, reads, quotes, reviews, wants, plays, yearreview, importexport, trash, custom):
-                   import from queries.ts, never from a module (ARCH.md §16 #106)
+                   bulk, loans, reads, quotes, reviews, wants, plays, yearreview, importexport, trash, custom, kosync):
+                   import from queries.ts, never from a module (ARCH.md §16 #106); a new query goes in its
+                   module and, if the app calls it, in queries.ts's list; a constant read at load time lives
+                   in core.ts. src/db/federation.ts holds the connections' queries
 src/metadata/      provider.ts + index.ts (chain/merge) + openlibrary, googlebooks, bgg,
                    discogs, itunes, musicbrainz — nothing else calls external APIs
 src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's device name from its User-Agent —
                    ARCH.md §16 #98), codes.ts (codes read off one screen and typed on another: the alphabet,
                    making one, reading it back — §16 #99, #100), pairing.ts (signing in from another device:
                    the code, the digits the phone types — §16 #99; the pages in routes/auth.tsx
-                   and routes/account.tsx), recovery.ts (an admin's recovery code — §16 #100), share.ts (public whitelist), csv.ts
+                   and routes/account.tsx), recovery.ts (an admin's recovery code — §16 #100), kosync.ts (KOReader's protocol fields: a report
+                   parsed, a fraction as a page, the generated username and password, the key's hash, the
+                   throttle's limits — §16 #116), share.ts (public whitelist), csv.ts
                    (export + libib, Goodreads, StoryGraph and LibraryThing mappings, whose reads an import brings), covers.ts (with
                    fonts.ts, the only R2 code), fonts.ts (a household's display fonts: the sniffer, the
-                   1 KB–2 MB caps, store, delete, serve, the checked face a page's <style> takes — ARCH.md
-                   §16 #96; the upload in routes/settings.tsx, the <style> in views/layout.tsx), reads.ts (each read: how reads decide status, the legacy mapping, the
+                   1 KB–2 MB caps, store, delete, serve, the checked face a page's font stylesheet takes — ARCH.md
+                   §16 #96; the upload in routes/settings.tsx, the stylesheet (/fonts/<key>.<format>.css, §16 #118) in views/layout.tsx), reads.ts (each read: how reads decide status, the legacy mapping, the
                    export cell, Goodreads), reviews.ts (each member's review: the household
                    summary, the export's reviews cell), loans.ts (the export's loans cell),
                    names.ts (display names, and names peers send), plays.ts (the household's play
@@ -59,7 +67,8 @@ src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's devi
                    language.ts (every ISO 639-1 language by name, the household default, what a provider's
                    or a file's code means — ARCH.md §16 #76),
                    feeds.ts (a share link's Atom and RSS: the XML, the dates, an entry's HTML — ARCH.md §16 #86;
-                   the route is in routes/share.tsx, the queries in db/queries.ts),
+                   the route is in routes/share.tsx, the queries in db/queries.ts; a link's ratings-and-reviews
+                   feeds are written by it too — §16 #113),
                    quotes.ts (a quote's shape and tidying, the `quotes` CSV cell, what the Kindle import posts —
                    ARCH.md §16 #77; its pages are routes/quotes.tsx and views/quotes.tsx, the file's parsing
                    public/kindle.js),
@@ -71,15 +80,24 @@ src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's devi
                    condition.ts (a record's grades and their fixed scale), pressing.ts (what an add
                    and "Refresh from Discogs" may write into a record's details, and reading it back),
                    goals.ts (a reading goal's pace and limits; what counts is goalCountSql in queries.ts),
+                   csp.ts (the Content-Security-Policy every page carries, and the two named ways a route adds to
+                   its own — cspAllowWasm, cspAllowImages; the middleware in src/index.ts is the only place the
+                   header is set — ARCH.md §16 #118),
                    lifecycles.ts (every status column that moves, as data: its states and each move's from and to —
                    borrow requests, recommendations, connections; src/db takes them from here, docs/state-machines.md
                    draws them, ARCH.md §16 #105),
+                   limits.ts (every free-text field's length limit, in characters, and the three things done about
+                   one: the form's refusal, the import's skipped row, the writing functions' last guard — and fitText,
+                   for a provider's or a peer's text alone — ARCH.md §16 #123),
+                   body.ts (how much of a POST's body is read: readLimited, the public forms' 16 KB and the signed-in
+                   ceilings, as the two middlewares src/index.ts registers — §16 #123),
                    links.ts (purchase links: the http(s) check, the export's want and link cells — §16 #53),
                    dates.ts (how every page writes a date: 2026-09-28, and 2026-09-28 18:28 with a time —
                    display only; public/scan-review.js writes a scan's time the same way — and today
                    where the device is, from its `tz` cookie: `todayOf(c)` in views/layout.tsx, ARCH.md §16 #69),
                    yearreview.ts (the Year in review page's shapes and arithmetic; its one batch is
-                   yearInReview() in queries.ts, its page routes/yearreview.tsx — ARCH.md §16 #59)
+                   yearInReview() in queries.ts, its page routes/yearreview.tsx — ARCH.md §16 #59; a share
+                   link's twin is shareYear(), drawn by views/share-year.tsx from routes/share.tsx — §16 #115)
                    games.ts (a board game's weight bands, the play-tonight filters, and what "Refresh
                    from BGG" may fill; the filtering SQL is gamesForTonight in queries.ts, the page
                    routes/play.tsx, ARCH.md §16 #60),
@@ -105,9 +123,14 @@ src/federation/    connections between instances (docs/proposals/connections.md)
 src/routes/print.tsx  what is printed on paper (ARCH.md §16 #110): an item's catalogue card, a shelf page's cards
                    (the shelf's own listing, shelfListing() in routes/libraries.tsx) and bookplates; what a card
                    may carry is toCatalogueCard() in src/lib/cards.ts, a whitelist; the print rules are app.css's
-public/            app.css, palette.js (the command palette's opening, closing and keyboard — ARCH.md §16 #111; its
+public/            app.css, boot.js (what runs before the first paint — <html class="js">, the table's hidden columns,
+                   the data-confirm listener: the one script loaded without `defer`, where the layout's inline
+                   scripts went; no page has inline code, ARCH.md §16 #118),
+                   shown.js (posts the form a page carries for what it used to do as it was opened — mark Feed or
+                   Notifications seen, pull connections' news — once the page is visible, and sets the unread badges
+                   from the answer: a GET writes nothing, ARCH.md §16 #120), palette.js (the command palette's opening, closing and keyboard — ARCH.md §16 #111; its
                    dialog is views/palette.tsx, rendered by views/layout.tsx on every signed-in page, its answers
-                   routes/palette.tsx, its one batch paletteMatches() in db/queries/items.ts), scanner.js, import.js, translations.js (the Members page reads a translation file in the
+                   routes/palette.tsx, its one batch paletteMatches() in db/queries/items.ts), scanner.js, import.js, calibre.js (`calibredb`'s JSON as the rows a catalogue CSV gives, and the file's largest rating — ARCH.md §16 #124; the mapping is acceptCalibreRow() in lib/csv.ts, the matching mergeCalibreItems() in db/queries/importexport.ts), translations.js (the Members page reads a translation file in the
                    browser and posts it as JSON — ARCH.md §16 #93), qr.js (each share link's QR code, drawn on the Shared links
                    page from the vendored qrcode.js — ARCH.md §16 #85), app.js (also shrinks a chosen cover photo before the form
                    sends it, ARCH.md §16 #73), covers.js (swaps a cover that fails to
@@ -116,7 +139,7 @@ public/            app.css, palette.js (the command palette's opening, closing a
                    shapes are src/lib/spines.ts, the markup src/views/spines.tsx) + vendor/ (htmx, zxing, the Eczar and Tiro Tamil fonts)
                    + the installed app (ARCH.md §16 #48): manifest.webmanifest, icons/, sw.js (keeps
                    only static files — never a page or API answer, never touches /share), offline.html
-                   (static scan-only page), scan-queue.js (the device's IndexedDB queue of offline
+                   (static scan-only page; offline.js is its script), scan-queue.js (the device's IndexedDB queue of offline
                    scans: barcode + time only — offline, or with "Keep scanning" on, ARCH.md §16 #94) and
                    scan-review.js (the Add page's review list, and the "Add all" loop that posts
                    held barcodes to POST /api/scans/add twenty a request), stocktake.js (a stocktake's walk —
@@ -127,7 +150,9 @@ public/            app.css, palette.js (the command palette's opening, closing a
                    require them beside its data; src/views/attribution.tsx, ARCH.md §16 #44 —
                    Discogs' credit, text only, lives there too, §16 #63)
                    + _headers (Cloudflare serves these files before the Worker runs, so
-                   secureHeaders() never sees them: X-Frame-Options and nosniff for every one,
+                   secureHeaders() never sees them: X-Frame-Options and nosniff for every one, and for
+                   offline.html — the one page among them — the Content-Security-Policy and
+                   Permissions-Policy the Worker's pages carry (§16 #118; test/csp.spec.ts holds the words),
                    Cache-Control left at the asset server's revalidate-always default; never served
                    itself; honoured by wrangler dev and the tests' ASSETS binding alike)
 migrations/        append-only: drizzle-generated + custom SQL (FTS5/triggers)
@@ -143,7 +168,8 @@ scripts/           demo-build.mjs + demo-static.mjs (+ its .d.mts, for the test 
                    .d.mts) (which id: D1_DATABASE_ID, the config's own, or a fork's database found by name; the
                    library's branch — §16 #101), workers-build.mjs (wrangler.jsonc's custom build: a fork's build
                    finds or creates its database and migrates it) + fork-database.mjs (that, shared with deploy.mjs),
-                   seed-demo.mjs, hash-password.mjs, federation-keygen.mjs,
+                   seed-demo.mjs + seed-rows.mjs (+ its .d.mts) (the demo's rows, which a test holds to the
+                   import's columns), hash-password.mjs, federation-keygen.mjs,
                    reset-admin.mjs + reset-link.mjs (+ its .d.mts) (a locked-out admin's reset link — the
                    SQL in reset-link.mjs, which a test runs; ARCH.md §16 #100),
                    backfill-remote.mjs + ts-resolve.mjs (runs src/metadata under Node),

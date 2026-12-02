@@ -17,6 +17,7 @@ import { isIsoDate } from '../lib/reads';
 import { page, todayOf } from '../views/layout';
 import { formatLabel, formatsOf } from '../lib/formats';
 import { loanRequestsSection } from './borrowing';
+import { MAX_LOAN_CONTACT, MAX_LOAN_NAME, MAX_LOAN_NOTE, textProblem, tooLongSentence } from '../lib/limits';
 
 const loans = new Hono<AppEnv>();
 
@@ -149,6 +150,10 @@ loans.post('/items/:id/loan', async (c) => {
   if (item.copies === 0) return c.text('Not in the physical collection — nothing to lend.', 400);
   const body = await c.req.parseBody();
   const borrower = String(body['borrower'] ?? '').trim();
+  const contact = String(body['contact'] ?? '').trim();
+  // who has it and how to reach them: each refused over its length, never cut (§16 #123)
+  const long = textProblem('borrower', 'borrower’s name', borrower, MAX_LOAN_NAME) ?? textProblem('contact', 'contact', contact, MAX_LOAN_CONTACT);
+  if (long) return c.text(tooLongSentence(long), 400);
   if (borrower) {
     // which copy went out (§16 #75): only one of the item's own formats
     const edition = String(body['edition'] ?? '').trim();
@@ -157,7 +162,7 @@ loans.post('/items/:id/loan', async (c) => {
       borrower,
       edition: formatsOf(item).includes(edition) ? edition : null,
       loanedOn: todayOf(c), // the device's day, not the server's (§16 #69)
-      contact: String(body['contact'] ?? '').trim() || null,
+      contact: contact || null,
       // a calendar date or none, as a connection's lend takes it: anything else couldn't round-trip through the export
       dueOn: isIsoDate(String(body['dueOn'] ?? '').trim()) ? String(body['dueOn']).trim() : null,
     });
@@ -173,15 +178,23 @@ loans.post('/items/:id/borrow', async (c) => {
   if (!item) return c.notFound();
   if (item.copies > 0) return c.text('This is your own copy — nothing to record as borrowed.', 400);
   const body = await c.req.parseBody();
-  const lender = String(body['lender'] ?? '').trim().slice(0, 200);
+  const lender = String(body['lender'] ?? '').trim();
+  const contact = String(body['contact'] ?? '').trim();
+  const note = String(body['note'] ?? '').trim();
+  // refused over its length (§16 #123): each used to be cut, in UTF-16 units — through an emoji, now and then
+  const long =
+    textProblem('lender', 'lender’s name', lender, MAX_LOAN_NAME) ??
+    textProblem('contact', 'contact', contact, MAX_LOAN_CONTACT) ??
+    textProblem('note', 'note', note, MAX_LOAN_NOTE);
+  if (long) return c.text(tooLongSentence(long), 400);
   if (lender) {
     const recorded = await borrowIfNotOwned(c.env.DB, {
       itemId,
       lender,
       borrowedOn: todayOf(c), // the device's day (§16 #69)
-      contact: String(body['contact'] ?? '').trim().slice(0, 200) || null,
+      contact: contact || null,
       dueOn: isIsoDate(String(body['dueOn'] ?? '').trim()) ? String(body['dueOn']).trim() : null,
-      note: String(body['note'] ?? '').trim().slice(0, 500) || null,
+      note: note || null,
     });
     if (!recorded) {
       // never lent and borrowed at once: a copy out on loan is ours, whatever the count says meanwhile

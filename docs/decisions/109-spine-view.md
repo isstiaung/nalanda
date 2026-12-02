@@ -12,8 +12,11 @@ spine; nothing new is served to anyone outside.
 **The markup is a list of links.** `SpineShelf` (src/views/spines.tsx) renders a `<ul>` whose every item is one
 `<a>` to its item: the title is its text, and a visually hidden run after it says who made it and everything a
 listing's pills say — reading status, Re-reading, Lent, Not owned, Wanted, Borrowed. Each of those is also a small
-mark at the spine's foot (◐ ● × ↻ ↗ ○ ♡ ↙, hidden from assistive technology, explained in a legend under the
-shelf that lists only the marks on the page), and a not-owned spine has a dashed edge: never colour alone. Tab
+mark standing on top of the spine, in the room every row keeps above its tallest book (◐ ● × ↻ ↗ ○ ♡ ↙, hidden from
+assistive technology, explained in a legend under the shelf that lists only the marks on the page), and a not-owned
+spine has a dashed edge: never colour alone. The marks were first set at the spine's foot, where each cost the title
+a letter or two — on a phone "Ledger volume 70" read "Ledger volume …" — so they moved off the spine: its whole
+length is the title's. A title still too long is cut with an ellipsis; the link's name carries all of it. Tab
 order is reading order; focus draws a two-colour ring that shows against any spine. There is no checkbox on a
 spine, so bulk edit stays with the table and the covers.
 

@@ -31,17 +31,16 @@ import {
   ColumnsMenu,
   ItemGrid,
   ItemTable,
-  MEDIA_LABEL,
   PaidTotals,
   Pagination,
   shareScopeLabel,
-  STATUS_LABEL,
 } from '../views/components';
 import { BulkBar, BulkNotice } from '../views/bulk';
 import { SpineShelf } from '../views/spines';
 import { Fill, mediaLabel, statusLabel, useI18n, visibilityLabel } from '../views/i18n';
 import { page, todayOf } from '../views/layout';
 import { ALL_FORMATS, FORMATS } from '../lib/formats';
+import { MAX_SHARE_NAME, textProblem, tooLongSentence } from '../lib/limits';
 
 /** One of a shelf's filters inside its Filters panel: its name, and its any-of checkboxes in sight as a row of choices. */
 const FilterGroup: FC<{
@@ -252,10 +251,19 @@ const ViewsBar: FC<{ libraryId: number; views: SavedView[]; active: SavedView | 
 
 const libraries = new Hono<AppEnv>();
 
+/**
+ * The longest name a shelf takes. Every signed-in page lists the shelves in its sidebar, and most again in a select:
+ * a name of a million characters, which any member could save, made each page megabytes and many times a request's
+ * CPU for everyone, the page that renames it included.
+ */
+export const MAX_SHELF_NAME = 100;
+const SHELF_NAME_TOO_LONG = `A shelf’s name takes up to ${MAX_SHELF_NAME} characters.`;
+
 libraries.post('/libraries', async (c) => {
   const body = await c.req.parseBody();
   const name = String(body['name'] ?? '').trim();
   if (!name) return c.redirect('/');
+  if (name.length > MAX_SHELF_NAME) return c.text(SHELF_NAME_TOO_LONG, 400);
   const lib = await createLibrary(c.env.DB, name);
   return c.redirect(`/libraries/${lib.id}`);
 });
@@ -386,9 +394,10 @@ libraries.get('/libraries/:id', async (c) => {
               {t('shelf.spin_tonight')}
             </a>
           ) : null}
-          {/* this page's items as catalogue cards on a sheet (§16 #110): the same filters, sort and page */}
+          {/* this page's items as catalogue cards on a sheet (§16 #110): the same filters, sort and page — and the view,
+              which the cards don't use but "Back to the shelf" returns to */}
           {items.length ? (
-            <a href={makeHref(current, 'table').replace(`/libraries/${id}`, `/libraries/${id}/cards`)} class="btn">
+            <a href={makeHref(current, view).replace(`/libraries/${id}`, `/libraries/${id}/cards`)} class="btn">
               {t('shelf.print_cards')}
             </a>
           ) : null}
@@ -541,7 +550,7 @@ libraries.get('/libraries/:id', async (c) => {
       <details>
         <summary>{t('shelf.settings')}</summary>
         <form method="post" action={`/libraries/${id}`} class="inline-form">
-          <input name="name" value={lib.name} aria-label={t('shelf.name')} required />
+          <input name="name" value={lib.name} aria-label={t('shelf.name')} maxlength={MAX_SHELF_NAME} required />
           <button type="submit">{t('shelf.rename')}</button>
         </form>
         {user.role === 'admin' ? (
@@ -550,7 +559,7 @@ libraries.get('/libraries/:id', async (c) => {
             {shares.map((v) => (
               <div class="share-row">
                 <span>
-                  <strong>{v.name}</strong> <small class="muted">{shareScopeLabel(v)}</small>
+                  <strong>{v.name}</strong> <small class="muted">{shareScopeLabel(v, null, i18n)}</small>
                   <br />
                   <a href={`${origin}/share/${v.token}`} class="mono break-anywhere">
                     {origin}/share/{v.token}
@@ -574,42 +583,36 @@ libraries.get('/libraries/:id', async (c) => {
               {statuses.length === 1 ? <input type="hidden" name="status" value={statuses[0]} /> : null}
               {owned !== undefined ? <input type="hidden" name="owned" value={owned ? '1' : '0'} /> : null}
               <input type="hidden" name="sort" value={sort} />
-              <input name="name" class="share-name" placeholder={t('shelf.link_name_placeholder')} aria-label={t('shelf.link_name')} required />
+              <input name="name" class="share-name" placeholder={t('shelf.link_name_placeholder')} aria-label={t('shelf.link_name')} maxlength={MAX_SHARE_NAME} required />
               <button type="submit">{t('shelf.publish')}</button>
             </form>
             <small class="muted">
-              "Current view" captures the filters applied above
               {(() => {
                 const captured = [
-                  mediaTypes.length === 1 ? MEDIA_LABEL[mediaTypes[0]!] : null,
-                  statuses.length === 1 ? STATUS_LABEL[statuses[0]!] : null,
-                  owned !== undefined ? (owned ? 'Owned' : 'Not owned') : null,
+                  mediaTypes.length === 1 ? mediaLabel(i18n, mediaTypes[0]!) : null,
+                  statuses.length === 1 ? statusLabel(i18n, statuses[0]!) : null,
+                  owned !== undefined ? (owned ? t('pill.owned') : t('pill.not_owned')) : null,
                 ].filter(Boolean);
-                return captured.length ? ` (${captured.join(' · ')})` : ' (none — the whole shelf)';
+                return t('shelf.share_note', { captured: captured.length ? captured.join(' · ') : t('shelf.share_note_none') });
               })()}
-              .
-              {mediaTypes.length > 1 || statuses.length > 1
-                ? ' Share links hold one value per filter, so a multi-selection publishes as "all".'
-                : ''}
+              {mediaTypes.length > 1 || statuses.length > 1 ? ` ${t('shelf.share_note_multi')}` : ''}
               {/* every filter the form above has no field for, named, so the link never silently shows more than the screen:
                   who read what (§16 #43), the Format filter (§16 #75), the Holding filter's Borrowed choice (§16 #82), the
                   decluttering filters (§16 #81) and the search box, which matches where things are kept (§16 #51) */}
               {(() => {
                 const dropped = [
-                  reader ? '"Read by"' : null,
-                  formatsSel.length ? 'Format' : null,
-                  q.holding !== undefined ? 'Borrowed from someone' : null,
-                  q.addedYears !== undefined ? 'Unread for years' : null,
-                  q.unplayedMonths !== undefined ? 'Not played lately' : null,
-                  name ? 'the search box' : null,
+                  reader ? t('shelf.dropped_read_by') : null,
+                  formatsSel.length ? t('filter.format') : null,
+                  q.holding !== undefined ? t('filter.borrowed') : null,
+                  q.addedYears !== undefined ? t('shelf.preset.unread_for_years') : null,
+                  q.unplayedMonths !== undefined ? t('shelf.preset.not_played_lately') : null,
+                  name ? t('shelf.dropped_search') : null,
                 ].filter((f): f is string => f !== null);
                 if (!dropped.length) return '';
-                const list = dropped.length === 1 ? dropped[0] : `${dropped.slice(0, -1).join(', ')} and ${dropped[dropped.length - 1]}`;
-                return dropped.length === 1
-                  ? ` ${list} is never published: the link shows this view without it.`
-                  : ` ${list} are never published: the link shows this view without them.`;
+                const list = dropped.length === 1 ? dropped[0]! : t('shelf.dropped_and', { list: dropped.slice(0, -1).join(', '), last: dropped[dropped.length - 1]! });
+                return ` ${dropped.length === 1 ? t('shelf.dropped_single', { list }) : t('shelf.dropped_several', { list })}`;
               })()}{' '}
-              Public pages show only whitelisted fields — never notes, loans, or copy counts.
+              {t('shelf.share_whitelist')}
             </small>
           </div>
         ) : null}
@@ -642,8 +645,11 @@ libraries.get('/libraries/:id', async (c) => {
 libraries.post('/libraries/:id/views', async (c) => {
   const id = Number(c.req.param('id'));
   const body = await c.req.parseBody();
-  const name = String(body['name'] ?? '').trim().slice(0, MAX_VIEW_NAME);
+  const name = String(body['name'] ?? '').trim();
   if (!name) return c.text('A view needs a name', 400);
+  // refused over its length, as a shelf's name is (§16 #123): it used to be cut, in UTF-16 units — through an emoji
+  const long = textProblem('name', 'view’s name', name, MAX_VIEW_NAME);
+  if (long) return c.text(tooLongSentence(long), 400);
   const user = c.get('user');
   const people = await listPeople(c.env.DB);
   // stored as the bar would write it: only the keys the bar knows, each value checked — never the page or the display
@@ -663,6 +669,7 @@ libraries.post('/libraries/:id', async (c) => {
   const id = Number(c.req.param('id'));
   const body = await c.req.parseBody();
   const name = String(body['name'] ?? '').trim();
+  if (name.length > MAX_SHELF_NAME) return c.text(SHELF_NAME_TOO_LONG, 400);
   if (name) await renameLibrary(c.env.DB, id, name);
   return c.redirect(`/libraries/${id}`);
 });

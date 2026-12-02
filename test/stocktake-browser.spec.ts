@@ -119,6 +119,31 @@ describe('"Show the report", run against the app', () => {
     expect(result.parts[2]).toContain('Book 5');
   });
 
+  it('names an item to the last part once, however many parts found it — and two entries under one barcode both', async () => {
+    const ravi = await member('ravi');
+    const shelf = await createLibrary(env.DB, 'Fiction');
+    const book = (title: string, values: Record<string, unknown>) => createItem(env.DB, { libraryId: shelf.id, mediaType: 'book', title, details: '{}', ...values });
+    // one book under its EAN-13 and its ISBN-10, scanned by each in different parts; two entries sharing a barcode
+    const both = await book('Scanned twice', { isbn13: '9780306406157', isbn10Upc: '0306406152' });
+    const twinA = await book('Twin A', { isbn13: isbn(7) });
+    const twinB = await book('Twin B', { isbn13: isbn(7) });
+    await book('Never scanned', { isbn13: isbn(8) });
+    const posted: Posted[] = [];
+    const result = await stocktake.run({
+      url: `/libraries/${shelf.id}/stocktake/report`,
+      codes: ['9780306406157', '0306406152', isbn(7), isbn(91)],
+      location: '',
+      scanOwner: await scanQueueOwner(env.SESSION_SECRET, ravi),
+      size: 1,
+      fetch: toApp(ravi, posted),
+    });
+    expect(result.failed).toBeNull();
+    expect(posted).toHaveLength(4);
+    expect(posted[3]!.seen).toEqual([both.id, twinA.id, twinB.id]); // `both` once, though parts one and two each found it
+    expect(rowsOf(result.parts[3]!, 'missing')).toBe(1);
+    expect(result.parts[3]).toContain('Never scanned');
+  });
+
   it('stops at a part the server refuses, with its sentence — a report is every part or none', async () => {
     const ravi = await member('ravi');
     const priya = await member('priya');

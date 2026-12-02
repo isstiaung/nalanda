@@ -2,6 +2,13 @@
 
 **Decided:** 2026-10-02. Cited as `ARCH.md §16 #99`; "§N" is a section of [ARCH.md](../../ARCH.md), "#N" another decision here.
 
+**Amended 2026-12-02 (#122):** the phone's page now shows the asking device as a list — browser and system, roughly
+where Cloudflare's lookup put it, when it asked — beside the phone's own, says in words what differs, and takes a
+required tick, "This is my device, and I started this just now", checked on the server; a POST without it is
+refused without looking at the number, which neither approves nor ends the request. Everything below still holds.
+**Amended 2026-12-02 (#121):** an IPv6 address's counters go by its /64, and a code typed or a request opened is
+also refused while the instance holds thirty failed attempts in the window.
+
 Signing in on a television, a family tablet or a borrowed laptop meant typing a password on it: slow
 with a remote, and a password left in a browser nobody watches. In the auth relook **the owner
 decided** on signing in from a device that is already signed in, in **both directions**: the

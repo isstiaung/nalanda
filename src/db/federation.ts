@@ -1133,14 +1133,19 @@ export async function feedPage(
   return { entries: results, next };
 }
 
-/** How many entries owners removed since the Feed page last said so — and resets the count. */
-export async function takeRemovedCount(d1: D1Database): Promise<number> {
-  const [row] = await db(d1)
-    .select({ n: sql`coalesce(sum(${s.feedSubscriptions.removedUnseen}), 0)`.mapWith(Number) })
-    .from(s.feedSubscriptions);
-  const n = row?.n ?? 0;
-  if (n > 0) await d1.prepare('UPDATE feed_subscriptions SET removed_unseen = 0 WHERE removed_unseen > 0').run();
-  return n;
+/**
+ * Where the feed stands as a page is rendered (§16 #120): the newest entry stored (`head` — what the page's "seen"
+ * POST marks up to, so an entry that arrives afterwards stays unread) and how many entries were removed since anyone
+ * was told (`removed`). One statement, and it writes nothing: the Feed page is a GET.
+ */
+export async function feedHead(d1: D1Database): Promise<{ head: number; removed: number }> {
+  const row = await d1
+    .prepare(
+      `SELECT (SELECT coalesce(max(id), 0) FROM remote_activities) AS head,
+              (SELECT coalesce(sum(removed_unseen), 0) FROM feed_subscriptions) AS removed`,
+    )
+    .first<{ head: number; removed: number }>();
+  return { head: row?.head ?? 0, removed: row?.removed ?? 0 };
 }
 
 // ---------- comments (phase 3) ----------
@@ -2208,8 +2213,8 @@ const visibleTo = (userId: number) =>
  * instance with connections renders. Both compare ids against the person's watermarks, so each count is an
  * index range, not a scan.
  */
-export async function unreadCounts(d1: D1Database, userId: number): Promise<{ notifications: number; feed: number }> {
-  const row = await d1
+const unreadCountsStatement = (d1: D1Database, userId: number) =>
+  d1
     .prepare(
       `SELECT
          (SELECT count(*) FROM notifications n
@@ -2219,47 +2224,86 @@ export async function unreadCounts(d1: D1Database, userId: number): Promise<{ no
          (SELECT count(*) FROM remote_activities
             WHERE id > coalesce((SELECT feed_seen_id FROM users WHERE id = ?1), 0)) AS feed`,
     )
-    .bind(userId, JSON.stringify(ADMIN_NOTIFICATIONS))
-    .first<{ notifications: number; feed: number }>();
-  return { notifications: row?.notifications ?? 0, feed: row?.feed ?? 0 };
+    .bind(userId, JSON.stringify(ADMIN_NOTIFICATIONS));
+
+export type UnreadCounts = { notifications: number; feed: number };
+
+const unreadOf = (row: UnreadCounts | null | undefined): UnreadCounts => ({ notifications: row?.notifications ?? 0, feed: row?.feed ?? 0 });
+
+export async function unreadCounts(d1: D1Database, userId: number): Promise<UnreadCounts> {
+  return unreadOf(await unreadCountsStatement(d1, userId).first<UnreadCounts>());
 }
 
 export async function listNotifications(d1: D1Database, userId: number, limit = 100): Promise<Notification[]> {
   return db(d1).select().from(s.notifications).where(visibleTo(userId)).orderBy(desc(s.notifications.id)).limit(limit);
 }
 
-/** Up to the newest one this person was shown — not "now", so anything that lands meanwhile stays unread. */
-export async function markNotificationsSeen(d1: D1Database, userId: number, upToId: number): Promise<void> {
-  await d1
-    .prepare('UPDATE users SET notifications_seen_id = max(coalesce(notifications_seen_id, 0), ?2) WHERE id = ?1')
-    .bind(userId, upToId)
-    .run();
+/**
+ * Marks this person's notifications seen, as the Notifications page asks once it has been shown (§16 #120): up to
+ * the newest one the page was rendered with (`upTo`) — not "now", so one that lands meanwhile stays unread — and
+ * never past the newest there is, whatever was posted. The half-year prune rides along, and the counts the badges
+ * now show come back from the same batch: one D1 call.
+ */
+export async function seeNotifications(d1: D1Database, userId: number, upTo: number): Promise<UnreadCounts> {
+  const results = await d1.batch([
+    d1
+      .prepare(
+        `UPDATE users SET notifications_seen_id = max(coalesce(notifications_seen_id, 0), min(?2, (SELECT coalesce(max(id), 0) FROM notifications)))
+         WHERE id = ?1`,
+      )
+      .bind(userId, upTo),
+    pruneNotificationsStatement(d1),
+    unreadCountsStatement(d1, userId),
+  ]);
+  return unreadOf(results[2]?.results[0] as UnreadCounts | undefined);
 }
 
 /**
- * Marks the feed seen up to the newest entry stored right now, in one statement. The Feed page calls it before
- * starting its own pull, so entries that pull brings in land above the mark and stay unread until shown.
+ * Marks the feed seen up to the entry the Feed page was rendered with (`upTo`, feedHead's — never past the newest
+ * stored), as the page asks once it has been shown (§16 #120); the pull that POST then starts brings entries in
+ * above the mark, and they stay unread until a visit shows them. `removed` is the count of removed entries that
+ * page said: the counter is cleared only if it still says that, so removals that landed since are told next time.
+ * One batch, with the badges' counts and whether anything is followed (what the pull needs to know).
  */
-export async function markFeedSeen(d1: D1Database, userId: number): Promise<void> {
-  await d1
-    .prepare(
-      `UPDATE users SET feed_seen_id = max(coalesce(feed_seen_id, 0), (SELECT coalesce(max(id), 0) FROM remote_activities))
-       WHERE id = ?1`,
-    )
-    .bind(userId)
-    .run();
+export async function seeFeed(d1: D1Database, userId: number, upTo: number, removed: number): Promise<{ unread: UnreadCounts; subscriptions: number }> {
+  const results = await d1.batch([
+    d1
+      .prepare(
+        `UPDATE users SET feed_seen_id = max(coalesce(feed_seen_id, 0), min(?2, (SELECT coalesce(max(id), 0) FROM remote_activities)))
+         WHERE id = ?1`,
+      )
+      .bind(userId, upTo),
+    d1
+      .prepare(
+        `UPDATE feed_subscriptions SET removed_unseen = 0
+         WHERE removed_unseen > 0 AND ?1 > 0 AND (SELECT coalesce(sum(removed_unseen), 0) FROM feed_subscriptions) = ?1`,
+      )
+      .bind(removed),
+    unreadCountsStatement(d1, userId),
+    d1.prepare('SELECT count(*) AS n FROM feed_subscriptions'),
+  ]);
+  return {
+    unread: unreadOf(results[2]?.results[0] as UnreadCounts | undefined),
+    subscriptions: (results[3]?.results[0] as { n: number } | undefined)?.n ?? 0,
+  };
 }
 
-/** Where this person's notifications were read up to, so the page can tell the new ones from the rest. */
-export async function notificationsWatermark(d1: D1Database, userId: number): Promise<number> {
-  const row = await d1.prepare('SELECT coalesce(notifications_seen_id, 0) AS id FROM users WHERE id = ?1').bind(userId).first<{ id: number }>();
-  return row?.id ?? 0;
+/**
+ * Where this person's notifications were read up to, so the page can tell the new ones from the rest — and, in the
+ * same statement, whether any notification is past its half year, so the page can ask for the prune even when
+ * nothing is unread (§16 #120): a GET prunes nothing, and a quiet household would otherwise keep them for ever.
+ */
+export async function notificationsWatermark(d1: D1Database, userId: number): Promise<{ readUpTo: number; stale: boolean }> {
+  const row = await d1
+    .prepare(`SELECT coalesce(notifications_seen_id, 0) AS id, EXISTS (SELECT 1 FROM notifications WHERE ${NOTIFICATION_STALE}) AS stale FROM users WHERE id = ?1`)
+    .bind(userId)
+    .first<{ id: number; stale: number }>();
+  return { readUpTo: row?.id ?? 0, stale: !!row?.stale };
 }
 
 /** Kept for half a year; they're a prompt to look, not a record — the record is the connection, loan or thread. */
-export async function pruneNotifications(d1: D1Database): Promise<void> {
-  await d1.prepare("DELETE FROM notifications WHERE at < datetime('now', '-180 days')").run();
-}
+const NOTIFICATION_STALE = "at < datetime('now', '-180 days')";
+const pruneNotificationsStatement = (d1: D1Database) => d1.prepare(`DELETE FROM notifications WHERE ${NOTIFICATION_STALE}`);
 
 /** One of their books' titles, as last stored from their feed — what a notification about a thread names. */
 export async function theirItemTitle(d1: D1Database, connectionId: number, itemRemoteId: number, stamp: string): Promise<string | null> {

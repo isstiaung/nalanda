@@ -54,6 +54,10 @@ run and merge instead of duplicating.
 | `Location`, `Notes`, if you added them — or any column of a Nalanda export (`loans`, `reads`, the dates, grades, prices…) | the private location and notes; everything else private is dropped — nothing of it ever lands in details, which share pages show |
 | List Price, Value, Condition, Acquired, From Where, Source, Lending columns | Dropped — money, the copy's state and provenance are never published, and a loan here is the household's |
 
+Rows without a title are skipped and counted, and so is a row with a value longer than its field takes (a title
+over 500 characters, a review over 10,000, a tag over 100, a series' name over 200): left out whole, with the field
+named in the preview and the result, never cut to fit (ARCH.md §16 #123).
+
 ## Matching and merge rules
 
 The same as Goodreads': a row is matched by **ISBN-13 → ISBN-10 → normalized title +

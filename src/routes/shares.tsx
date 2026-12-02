@@ -22,6 +22,21 @@ import { isWantListShare, newShareToken, shareFilters } from '../lib/share';
 import { shareScopeLabel } from '../views/components';
 import { page } from '../views/layout';
 import { ledgerDate } from '../lib/dates';
+import type { SiteSettings } from '../db/queries';
+import { MAX_SHARE_NAME, MAX_TAG, textProblem, tooLongSentence } from '../lib/limits';
+
+/**
+ * The switches Shared links saves, by the name its form posts as `setting`: each form holds one checkbox, named as the
+ * setting's key. Every one is about what a share link publishes; all but names start off (§16 #34, #45, #113).
+ */
+const SHARE_SWITCHES = {
+  progress: 'progressOnShares',
+  names: 'namesOnShares',
+  reviews: 'reviewsOnShares',
+  now: 'nowOnShares',
+  year: 'yearOnShares',
+  goals: 'goalsOnShares',
+} as const satisfies Record<string, keyof SiteSettings>;
 
 /** What a share link's QR image shows until /qr.js draws it: a blank palm-leaf square, nothing fetched. */
 export const QR_BLANK = "data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'%3E%3Crect width='1' height='1' fill='%23f6f2e7'/%3E%3C/svg%3E";
@@ -122,7 +137,7 @@ shares.get('/shares', async (c) => {
                       {ledgerDate(v.createdAt)}
                     </td>
                     <td class="actions-cell">
-                      {/* onclick, not onsubmit: two buttons in one form, each with its own warning */}
+                      {/* data-confirm on each button, not on the form: two buttons in one form, each with its own warning */}
                       <form method="post" action={`/shares/${v.id}`} class="inline-form">
                         <button
                           name="action"
@@ -150,7 +165,8 @@ shares.get('/shares', async (c) => {
           <p class="muted">
             Public pages show only whitelisted fields — never private notes, loans and borrowers, copy
             counts, or when you read a book, and never a link back into this app. A book finished more
-            than once says how many times. Reading progress stays off them unless you turn it on below. A gift
+            than once says how many times. Reading progress stays off them unless you turn it on below, and so do each
+            link's Ratings and reviews, Reading now and Year in review pages. A gift
             list shows only what its member wants now — titles, covers and the links pasted under “Where to buy” —
             and is titled “A want list” unless names are on below. Rotating a link issues a new token and kills the old URL; an already-cached
             page can survive up to an hour.
@@ -195,6 +211,93 @@ shares.get('/shares', async (c) => {
           <button type="submit">Save</button>
         </form>
       </section>
+      <section class="settings-section" id="reviews-on-shares">
+        <p class="eyebrow">Ratings and reviews on share links</p>
+        <form method="post" action="/shares/settings" class="switch-form">
+          <input type="hidden" name="setting" value="reviews" />
+          <label>
+            <input type="checkbox" name="reviewsOnShares" value="on" checked={settings.reviewsOnShares} /> Give each shared link
+            a Ratings and reviews page, with an Atom and an RSS feed
+          </label>
+          <p class="muted">
+            Off by default. When on, every shelf and tag link gets a page and two feeds, linked from its share page, listing
+            each member's rating and review of the items inside that link — one entry per member and item, a rating alone
+            included, newest first — each with <strong>the day it was written</strong>. That day is published nowhere else.
+            Entries are unsigned unless names are on above; then each carries its writer's display name, or “A member”.
+            Never a login username, a time of day, or when a book was read. Gift lists get neither page nor feed. Turning it
+            off removes the page and the feeds; a copy someone already loaded can take up to an hour to catch up, and a feed
+            reader keeps what it has fetched.
+          </p>
+          <button type="submit">Save</button>
+        </form>
+      </section>
+      <section class="settings-section" id="now-on-shares">
+        <p class="eyebrow">Reading now on share links</p>
+        <form method="post" action="/shares/settings" class="switch-form">
+          <input type="hidden" name="setting" value="now" />
+          <label>
+            <input type="checkbox" name="nowOnShares" value="on" checked={settings.nowOnShares} /> Give each shared link a
+            Reading now page
+          </label>
+          <p class="muted">
+            Off by default. When on, every shelf and tag link gets a page, linked from its share page, listing the books
+            inside that link that <strong>someone in the household is reading right now</strong> — which share pages
+            otherwise never say — and, below it, up to twelve of the link's games and records in the order they were last
+            played, most recent first: titles only, never a date or who played. A book shows how far along it is only
+            while reading progress is on above. With names on above, each reader has a line of their own, by display name
+            or “A member”; with names off there is one line per book and nobody is named. Never when a book was started
+            or how long it has taken, never a login username. A book the household doesn't own is listed too when it is
+            inside the link, marked “Not owned” and without how far along it is: its own share page shows no progress, and
+            this page follows it. Gift lists get no such page. Turning it off removes the page; a copy someone already loaded can take up to an hour to catch up.
+          </p>
+          <button type="submit">Save</button>
+        </form>
+      </section>
+      <section class="settings-section" id="year-on-shares">
+        <p class="eyebrow">Year in review on share links</p>
+        <form method="post" action="/shares/settings" class="switch-form">
+          <input type="hidden" name="setting" value="year" />
+          <label>
+            <input type="checkbox" name="yearOnShares" value="on" checked={settings.yearOnShares} /> Give each shared link a
+            Year in review page
+          </label>
+          <p class="muted">
+            Off by default. When on, every shelf and tag link gets a page for each year it has something for, linked from
+            its share page: the household's year <strong>counted over the items inside that link only</strong> — books
+            finished and pages read, most-read authors, most-used tags, the average rating and the highest rated, the
+            longest and shortest book, and records spun and games played with the most played. Its chart shows{' '}
+            <strong>how many books were finished in each month</strong>: that is what this switch publishes that nothing
+            else does. Never a day, and never which book in which month — though a book named as highest rated, longest or
+            shortest was finished in that year. The household's figures only: nobody is named and no figure is one
+            member's. Books the household doesn't own are counted too when they are inside the link. A pasted link previews as “Our 2026 in books — 42
+            finished”. Gift lists get no such page. Turning it off removes the pages; a copy someone already loaded can
+            take up to an hour to catch up.
+          </p>
+          <button type="submit">Save</button>
+        </form>
+        <form method="post" action="/shares/settings" class={settings.namesOnShares ? 'switch-form' : 'switch-form switch-off'} id="goals-on-shares">
+          <input type="hidden" name="setting" value="goals" />
+          <label>
+            <input type="checkbox" name="goalsOnShares" value="on" checked={settings.goalsOnShares} disabled={!settings.namesOnShares} /> Show
+            members' reading goals on the Year in review page
+          </label>
+          <p class="muted">
+            {settings.namesOnShares ? null : (
+              <>
+                <strong>Takes effect only while names are on for share pages</strong> — switch that on first.{' '}
+              </>
+            )}
+            Off by default, and only with the Year in review page on. When on, a link's page for a year lists each reading
+            goal set for that year by a member who has a <strong>display name</strong> — “Asha: 14 of 24” — and nobody
+            else's. <strong>This is the one figure not limited to the link:</strong> a goal counts every book its reader
+            finished that year, on any shelf, exactly as their own Reading goal page counts it. Never which books or when,
+            never a login username, never a member without a display name, and only on links that can hold books.
+          </p>
+          <button type="submit" disabled={!settings.namesOnShares}>
+            Save
+          </button>
+        </form>
+      </section>
       <script src="/vendor/qrcode.js" defer></script>
       <script src="/qr.js" defer></script>
     </>,
@@ -205,11 +308,11 @@ shares.get('/shares', async (c) => {
 shares.post('/shares/settings', async (c) => {
   if (c.get('user').role !== 'admin') return c.text('Admins only', 403);
   const body = await c.req.parseBody();
-  // an unchecked checkbox sends nothing at all, so absence means off — for the setting its form names, and only that
-  await updateSiteSettings(
-    c.env.DB,
-    body['setting'] === 'names' ? { namesOnShares: body['namesOnShares'] === 'on' } : { progressOnShares: body['progressOnShares'] === 'on' },
-  );
+  // an unchecked checkbox sends nothing at all, so absence means off — for the setting its form names, and only that;
+  // a form naming none of them is the progress form, as it was before there were others
+  const named = String(body['setting'] ?? '');
+  const key = Object.hasOwn(SHARE_SWITCHES, named) ? SHARE_SWITCHES[named as keyof typeof SHARE_SWITCHES] : SHARE_SWITCHES.progress;
+  await updateSiteSettings(c.env.DB, { [key]: body[key] === 'on' });
   return c.redirect('/shares'); // a successful POST also clears this isolate's share-page cache (index.ts)
 });
 
@@ -240,6 +343,10 @@ shares.post('/shares', async (c) => {
   const lib = Number.isInteger(libraryId) ? await getLibrary(c.env.DB, libraryId) : null;
   if (!lib && !tag) return c.text('No such shelf.', 400);
   const name = str('name') || lib?.name || tag;
+  // the link's name is the public page's title, and the tag one a tag could be (§16 #123): refused over its length,
+  // as a shelf's name is, never cut
+  const long = textProblem('name', 'link’s name', name, MAX_SHARE_NAME) ?? textProblem('tag', 'tag', tag, MAX_TAG);
+  if (long) return c.text(tooLongSentence(long), 400);
   await createShare(c.env.DB, {
     token: newShareToken(),
     name,
