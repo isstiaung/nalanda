@@ -14,6 +14,7 @@ import {
 import { cleanVisibleText } from '../lib/names';
 import { isPublicJwk, type Identity, type PublicJwk } from './keys';
 import { signRequest } from './signatures';
+import { readLimited } from '../lib/body';
 
 export type Descriptor = {
   protocol: typeof PROTOCOL;
@@ -78,37 +79,8 @@ export function parseInviteLink(raw: string): { baseUrl: string; token: string }
   return baseUrl ? { baseUrl, token } : null;
 }
 
-/** Reads at most `maxBytes` of a body, abandoning the stream past that. Null when too large. */
-export async function readLimited(
-  message: { headers: Headers; body: ReadableStream<Uint8Array> | null },
-  maxBytes: number,
-): Promise<Uint8Array | null> {
-  if (Number(message.headers.get('content-length') ?? '0') > maxBytes) {
-    await message.body?.cancel();
-    return null;
-  }
-  if (!message.body) return new Uint8Array();
-  const reader = message.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
-}
+// readLimited — a body read up to a ceiling and abandoned past it — lives with the app's own body limits (§16 #123).
+export { readLimited };
 
 export function parseJson(bytes: Uint8Array | null): unknown {
   if (!bytes || bytes.length === 0) return null;

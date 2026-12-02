@@ -5,8 +5,9 @@
 // shown publicly — are ARCH.md §7 and §16 #44; the rules are at boardgamegeek.com/using_the_xml_api.
 // No barcode endpoint exists; board games are added via name search.
 import { XMLParser } from 'fast-xml-parser';
+import { ITEM_TEXT_LIMITS, longerThan } from '../lib/limits';
 import { fetchWithTimeout, USER_AGENT } from '../env';
-import { PAGE_SIZE, type Candidate, type MetadataProvider, type SearchPage } from './provider';
+import { fitCandidate, PAGE_SIZE, type Candidate, type MetadataProvider, type SearchPage } from './provider';
 
 // The documented root. BGG asks that the www. subdomain not be used, as it can interfere with authorization.
 const API = 'https://boardgamegeek.com/xmlapi2';
@@ -119,13 +120,15 @@ function toCandidate(item: ThingItem): Candidate | null {
   const description = item.description
     ? decodeReferences(item.description).replace(/(?<![ \t])[ \t]+\n/g, '\n').trim() // a run from its first blank only: linear
     : undefined;
-  return {
+  return fitCandidate({
     mediaType: 'boardgame',
     title,
     creators: designers.length ? designers.join(', ') : undefined,
     publisher,
     published: year,
-    description,
+    // whole, or not at all (§16 #44, #123): one longer than a description may be is left out rather than shortened —
+    // the game's page still links to BGG's own
+    description: longerThan(description, ITEM_TEXT_LIMITS.description) ? undefined : description,
     length: num(item.playingtime?.['@_value']),
     coverUrl: item.image,
     details: {
@@ -138,7 +141,7 @@ function toCandidate(item: ThingItem): Candidate | null {
       year: num(year),
     },
     provider: 'bgg',
-  };
+  });
 }
 
 /**

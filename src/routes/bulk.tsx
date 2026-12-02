@@ -20,6 +20,7 @@ import type { AppEnv } from '../env';
 import { deleteCover } from '../lib/covers';
 import { DeleteConfirmation } from '../views/bulk';
 import { page } from '../views/layout';
+import { ITEM_TEXT_LIMITS, longerThan, MAX_TAG } from '../lib/limits';
 
 const bulk = new Hono<AppEnv>();
 
@@ -105,7 +106,7 @@ bulk.post('/bulk', async (c) => {
     case 'tag-remove': {
       const names = normalizeTags(one(body['tag']).split(','));
       if (!names.length) return refuse(c, 400, 'Type the tag to add or remove.', back);
-      if (names.length > 20 || names.some((n) => n.length > 100)) return refuse(c, 400, 'That is too many tags, or too long a tag, for one action.', back);
+      if (names.length > 20 || names.some((n) => longerThan(n, MAX_TAG))) return refuse(c, 400, 'That is too many tags, or too long a tag, for one action.', back);
       result = act === 'tag-add' ? await bulkAddTags(c.env.DB, ids, names) : await bulkRemoveTags(c.env.DB, ids, names);
       break;
     }
@@ -116,7 +117,7 @@ bulk.post('/bulk', async (c) => {
       // a stocktake narrowed to one location (§16 #112) also puts them there: the location as that shelf already
       // spells it, taken as sent — tidied, it would no longer be the one the stocktake is of
       const location = typeof body['location'] === 'string' ? body['location'] : '';
-      if (location.length > 500) return refuse(c, 400, 'That location is too long.', back);
+      if (longerThan(location, ITEM_TEXT_LIMITS.location)) return refuse(c, 400, 'That location is too long.', back);
       result = await bulkMove(c.env.DB, ids, lib.id, writerOf(c), location || undefined);
       to = lib.id;
       break;

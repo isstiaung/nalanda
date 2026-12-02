@@ -121,6 +121,17 @@ instance served at a loopback address — `wrangler dev` — may fetch from loop
 deployed is one.) A way to make the Worker fetch from a host that rule refuses, or to have
 `/covers/` serve bytes that are not a raster image, is a vulnerability.
 
+**Lengths and bodies** (ARCH.md §16 #123). Every free-text field a member can type or a file can carry has a length
+limit, counted in characters, from one module (`src/lib/limits.ts`; the decision's table lists every one): a title
+500, a description, notes or a review 10,000, a tag 100. A form refuses a value over its limit, an import leaves the
+row out and says so, and the function that writes checks again — nothing is cut, and nothing over a limit is stored.
+Values stored before the limits existed are left as they are and still render. And every POST's body is read by the
+app up to a ceiling, counted as the bytes arrive rather than by what `Content-Length` claims: 16 KB for the forms
+anyone can post (login, setup, pairing, a one-time link, recovery), answered 413 before any database call or
+password hash; 1 MB for a signed-in form; 8 MB for an upload or an import's JSON batch. A signed-out request to a
+signed-in route has no body read at all. A way to store a value over its limit, to make a public POST read more
+than its ceiling, or to reach PBKDF2 with an oversized body, is a vulnerability.
+
 ## Already known, and intended
 
 Please don't file these:

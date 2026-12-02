@@ -6,7 +6,7 @@
 // formats with quantities and descriptions, the tracklist). Authenticated, Discogs allows 60 requests a minute.
 import { fetchWithTimeout, USER_AGENT } from '../env';
 import type { Pressing, Track } from '../lib/pressing';
-import { PAGE_SIZE, type Candidate, type MetadataProvider, type SearchPage } from './provider';
+import { fitCandidate, PAGE_SIZE, type Candidate, type MetadataProvider, type SearchPage } from './provider';
 
 type DiscogsResult = {
   id?: number;
@@ -232,7 +232,7 @@ export function discogs(token: string | undefined): MetadataProvider & {
           },
           provider: 'discogs',
         };
-        return candidate;
+        return fitCandidate(candidate);
       })
       .filter((c): c is Candidate => !!c);
   }

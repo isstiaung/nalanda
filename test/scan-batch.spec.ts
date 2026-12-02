@@ -366,21 +366,21 @@ describe('the Add page, for a run of scans', () => {
     expect(page).toContain('<button type="button" class="tab" data-tab="scan" aria-pressed="false">');
     expect(page).toContain('<section id="tab-scan" class="tab-panel" hidden="">');
     expect(page).toContain('<section id="tab-manual" class="tab-panel active">');
-    expect(page).toContain('<input name="isbn13" value="9780306406157" inputmode="numeric"/>');
-    expect(page).toContain('<input name="isbn10Upc" value=""/>');
+    expect(page).toContain('<input name="isbn13" value="9780306406157" inputmode="numeric" maxlength="100"/>');
+    expect(page).toContain('<input name="isbn10Upc" value="" maxlength="100"/>');
     expect(page).toContain('<option value="book" selected="">Book</option>');
     // an ISBN-10 goes in its own field, as a book; a record's barcode as vinyl
     page = await html(ravi, '/add?barcode=0060512750');
-    expect(page).toContain('<input name="isbn13" value="" inputmode="numeric"/>');
-    expect(page).toContain('<input name="isbn10Upc" value="0060512750"/>');
+    expect(page).toContain('<input name="isbn13" value="" inputmode="numeric" maxlength="100"/>');
+    expect(page).toContain('<input name="isbn10Upc" value="0060512750" maxlength="100"/>');
     expect(page).toContain('<option value="book" selected="">Book</option>');
     page = await html(ravi, '/add?barcode=0724384260910');
-    expect(page).toContain('<input name="isbn10Upc" value="0724384260910"/>');
+    expect(page).toContain('<input name="isbn10Upc" value="0724384260910" maxlength="100"/>');
     expect(page).toContain('<option value="vinyl" selected="">Vinyl</option>');
     // what isn't a barcode fills nothing and leaves the scan tab open
     page = await html(ravi, `/add?barcode=${encodeURIComponent('<b>9780306406157')}`);
     expect(page).toContain('<button type="button" class="tab active" data-tab="scan" aria-pressed="true">');
-    expect(page).toContain('<input name="isbn13" value="" inputmode="numeric"/>');
+    expect(page).toContain('<input name="isbn13" value="" inputmode="numeric" maxlength="100"/>');
     expect(page).not.toContain('<b>');
   });
 });

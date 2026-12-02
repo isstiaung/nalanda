@@ -28,7 +28,7 @@ import { formatCustomCell, parseCustomCell } from './custom';
 import { formatLoansCell, parseLoansCell, type LoanDraft } from './loans';
 import { formatPlaysCell, normalizePlayers, parsePlaysCell, type CellPlay, type PersonPlay, type PlayerDraft } from './plays';
 import { formatReviewsCell, parseReviewsCell, summarizeReviews, type CellReview, type PersonReview } from './reviews';
-import { cleanSeriesName, formatSeriesNumber, parseSeriesNumber, parseSeriesTotal, parseTitleSeries, type SeriesDraft } from './series';
+import { formatSeriesNumber, parseSeriesNumber, parseSeriesTotal, parseTitleSeries, wholeSeriesName, type SeriesDraft } from './series';
 import { languageCode } from './search';
 
 export const EXPORT_COLUMNS = [
@@ -562,7 +562,7 @@ export function mapLibibRow(row: Record<string, string>, opts: ImportOptions): M
   tags.push(...(r['group'] ?? '').split(',').map((t) => t.trim()).filter(Boolean));
   // …and, since libib documents it as "what series an item belongs to", the item's series (§16 #52). libib keeps no
   // number; a file with a series column of its own is taken at its word first.
-  const seriesName = cleanSeriesName(r['series'] || r['group']);
+  const seriesName = wholeSeriesName(r['series'] || r['group']); // whole: the import refuses a row whose name is too long (§16 #123)
   const series = seriesName ? { name: seriesName, number: parseSeriesNumber(r['series_number']) ?? null } : null;
 
   const mediaType = mapMediaType(r['item_type'] ?? r['type'] ?? r['media_type'], opts);
@@ -678,7 +678,7 @@ export function mapNalandaRow(
   // The play log (§16 #54). An export from before plays has no such column, and its games and records arrive unplayed.
   const plays = parsePlaysCell(r['plays']);
   // Its series (§16 #52). A number or total that isn't one — someone edited the spreadsheet — is dropped, not guessed.
-  const seriesName = cleanSeriesName(r['series']);
+  const seriesName = wholeSeriesName(r['series']); // whole, as above
   const series = seriesName
     ? { name: seriesName, number: parseSeriesNumber(r['series_number']) ?? null, total: parseSeriesTotal(r['series_total']) ?? null }
     : null;

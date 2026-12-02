@@ -2,6 +2,7 @@
 // is (src/lib/reads.ts): one token per loan, semicolon-separated, free text percent-encoded. Pure functions —
 // loansForIdRange() in src/db/queries.ts reads a page's loans, and importItems() writes a row's back.
 import { isIsoDate } from './reads';
+import { firstChars } from './limits';
 
 /** A loan as the cell carries it, and as an import writes it: every column but the item and the id. */
 export type LoanDraft = {
@@ -96,10 +97,10 @@ export function parseLoansCell(cell: string | null | undefined): LoanDraft[] {
       if (colon < 0) continue;
       const key = field.slice(0, colon).trim();
       const value = field.slice(colon + 1).trim();
-      if (key === 'due' && loan.dueOn === null) loan.dueOn = dec(value).slice(0, MAX_DUE_TEXT) || null;
+      if (key === 'due' && loan.dueOn === null) loan.dueOn = firstChars(dec(value), MAX_DUE_TEXT) || null;
       else if (key === 'contact' && loan.contact === null) loan.contact = dec(value) || null;
       else if (key === 'note' && loan.note === null) loan.note = dec(value) || null;
-      else if (key === 'edition' && loan.edition === undefined) loan.edition = dec(value).slice(0, 40) || null; // the key only when the cell had one
+      else if (key === 'edition' && loan.edition === undefined) loan.edition = firstChars(dec(value), 40) || null; // the key only when the cell had one
     }
     out.push(loan);
   }

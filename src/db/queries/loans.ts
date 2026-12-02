@@ -6,13 +6,22 @@ import * as s from '../schema';
 import type { Borrow, Loan } from '../schema';
 import { chunked, db } from './core';
 import { asWriter, type Writer } from './items';
+import { assertText, MAX_LOAN_CONTACT, MAX_LOAN_NAME, MAX_LOAN_NOTE } from '../../lib/limits';
 
 // ---------- loans ----------
+
+/** The last guard for a loan's or a borrow's free text (§16 #123): who, how to reach them, a note. */
+function assertLoanText(name: string, contact?: string | null, note?: string | null): void {
+  assertText('name', name, MAX_LOAN_NAME);
+  assertText('contact', contact, MAX_LOAN_CONTACT);
+  assertText('note', note, MAX_LOAN_NOTE);
+}
 
 export async function createLoan(
   d1: D1Database,
   values: { itemId: number; borrower: string; contact?: string | null; dueOn?: string | null; note?: string | null },
 ): Promise<void> {
+  assertLoanText(values.borrower, values.contact, values.note);
   await db(d1).insert(s.loans).values(values);
 }
 
@@ -130,6 +139,7 @@ export async function lendIfFree(
   d1: D1Database,
   values: { itemId: number; borrower: string; loanedOn?: string; contact: string | null; dueOn: string | null; edition?: string | null },
 ): Promise<boolean> {
+  assertLoanText(values.borrower, values.contact);
   const row = await d1
     .prepare(
       `INSERT INTO loans (item_id, borrower, loaned_on, contact, due_on, edition)
@@ -235,6 +245,7 @@ export async function borrowIfNotOwned(
   d1: D1Database,
   values: { itemId: number; lender: string; borrowedOn: string; contact: string | null; dueOn: string | null; note: string | null },
 ): Promise<boolean> {
+  assertLoanText(values.lender, values.contact, values.note);
   const row = await d1
     .prepare(
       `INSERT INTO borrows (item_id, lender, contact, borrowed_on, due_on, note)

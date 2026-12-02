@@ -18,6 +18,9 @@ private until you mark each one to show on share pages.
 3. **Import highlights.** Each highlight becomes a quote dated when Kindle recorded it; a note
    Kindle attached at the same place becomes the quote's note. Bookmarks are ignored.
 
+A book whose title or author is longer than 500 characters is left out, with its highlights, and counted — in
+the preview and in the result (ARCH.md §16 #123).
+
 Importing the same file again adds nothing twice. Everything is yours, the signed-in member's.
 Find them under **Reading → Quotes**, or on each book's page, where you can edit a quote, add a
 note, or tick *Show on share pages*.

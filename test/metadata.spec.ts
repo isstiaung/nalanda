@@ -189,11 +189,16 @@ describe('description cleaning', () => {
     const n = 40_000;
     const tail = ' and then forty characters or more of ordinary text.';
     const started = Date.now();
-    for (const hostile of ['<', '[', '[a](', '[a][', '](', '**', '__a', '`', '> ', '<br ', ' *a', '&', '# ']) {
-      expect(cleanDescription(hostile.repeat(n / hostile.length) + tail), hostile).toContain('ordinary text');
+    const HOSTILE = ['<', '[', '[a](', '[a][', '](', '**', '__a', '`', '> ', '<br ', ' *a', '&', '# '];
+    for (const hostile of HOSTILE) {
+      // cleaned in time, and made to fit what a description holds (§16 #123): shortened, never refused
+      expect([...cleanDescription(hostile.repeat(n / hostile.length) + tail)!].length, hostile).toBeLessThanOrEqual(10_000);
     }
-    expect(cleanDescription(`A line${' '.repeat(n)}\n${' '.repeat(n)}and another, with a long gap before the break.`)).toContain('and another');
+    expect(cleanDescription(`A line${' '.repeat(n)}\n${' '.repeat(n)}and another, with a long gap before the break.`)).toBe('A line…'); // what fits of it
+    expect(cleanDescription(`A line${' '.repeat(4_000)}\n${' '.repeat(4_000)}and another, with a long gap before the break.`)).toContain('and another');
     expect(Date.now() - started).toBeLessThan(1000);
+    // one that fits keeps its end, whatever it is made of
+    for (const hostile of HOSTILE) expect(cleanDescription(hostile.repeat(4_000 / hostile.length) + tail), hostile).toContain('ordinary text');
     // and links read as they always did: an address with a bracket of its own still ends at the first ")"
     expect(cleanDescription('See [the book](https://example.com/a_(novel)) and [another](https://example.com/b), then <b>this</b>, at length.')).toBe(
       'See the book) and another, then this, at length.',

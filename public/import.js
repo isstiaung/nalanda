@@ -70,6 +70,9 @@ for (const id of ['import-form', 'kindle-form']) {
   const plural = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
   const BATCH = 200;
+  // …and at this much text (UTF-16 units; a batch's JSON is at most a few times that in bytes, under the 8 MB the
+  // server reads of one — ARCH.md §16 #123); a row with more still goes, alone.
+  const CHARS_PER_BATCH = 1_500_000;
   // A Nalanda export's loans cost the server about what a row does each, so a batch also stops at this many
   // (ARCH.md §16 #57); a row with more still goes, alone.
   const LOANS_PER_BATCH = 1000;
@@ -81,16 +84,21 @@ for (const id of ['import-form', 'kindle-form']) {
     const out = [];
     let start = 0;
     let loans = 0;
+    let chars = 0;
+    const size = (row) => Object.values(row).reduce((n, cell) => n + String(cell).length + 8, 0);
     // the column as the server reads it, whatever its case
     const key = Object.keys(all[0] || {}).find((k) => k.trim().toLowerCase() === 'loans');
     for (let i = 0; i < all.length; i++) {
       const n = key && all[i][key] ? all[i][key].split(';').length : 0;
-      if (i > start && (i - start === BATCH || loans + n > LOANS_PER_BATCH)) {
+      const s = size(all[i]);
+      if (i > start && (i - start === BATCH || loans + n > LOANS_PER_BATCH || chars + s > CHARS_PER_BATCH)) {
         out.push([start, i]);
         start = i;
         loans = 0;
+        chars = 0;
       }
       loans += n;
+      chars += s;
     }
     if (start < all.length) out.push([start, all.length]);
     return out;
@@ -116,6 +124,22 @@ for (const id of ['import-form', 'kindle-form']) {
     into.unfit += u.unfit ?? 0;
     return into;
   }
+  // Rows left out for a value longer than its field takes (ARCH.md §16 #123): skipped whole, never cut to fit, and
+  // said by what was too long — "3 rows left out: a title longer than 500 characters". `list` is the server's
+  // [{ reason, rows }] for a preview's sample, or the batches' joined (joinTooLong).
+  function joinTooLong(into, list) {
+    for (const t of list ?? []) into.set(t.reason, (into.get(t.reason) ?? 0) + t.rows);
+    return into;
+  }
+  const countTooLong = (reasons) => [...reasons.values()].reduce((n, rows) => n + rows, 0);
+  function sayTooLong(reasons, will) {
+    for (const [reason, n] of reasons) {
+      append(will
+        ? `${plural(n, 'row')} would be left out: ${reason}. Nothing is cut to fit — shorten the value in the file to bring ${n === 1 ? 'it' : 'them'} in.`
+        : `${plural(n, 'row')} left out: ${reason}. Nothing of ${n === 1 ? 'it' : 'them'} was imported, and nothing is cut to fit — shorten the value in the file and import ${n === 1 ? 'that row' : 'those rows'} again.`);
+    }
+  }
+
   const noUnknown = () => ({ created: [], filled: [], full: [], member: [], unusable: [], reserved: [], values: 0, unfit: 0 });
   function sayUnknown(u, will, where) {
     if (!u) return;
@@ -190,14 +214,18 @@ for (const id of ['import-form', 'kindle-form']) {
     rows = await loadRows();
     if (!rows) return;
     say(`Parsed ${plural(rows.length, 'row')}. Checking the mapping…`);
-    const res = await fetch('/api/import', options(true, rows.slice(0, 200)));
+    // the sample is the first batch the import itself would send: at most 200 rows, fewer when they are long
+    const [, sampleEnd] = batches(rows)[0];
+    const res = await fetch('/api/import', options(true, rows.slice(0, sampleEnd)));
     if (!res.ok) { append(`Preview failed (${res.status}).`); return; }
     const data = await res.json();
     format = data.format;
-    const sampled = Math.min(200, rows.length);
+    const sampled = sampleEnd;
+    const tooLong = joinTooLong(new Map(), data.tooLong);
     // what the counts below cover: the whole file when the sample is all of it — never "the first 1 rows"
     const inSample = sampled === rows.length ? 'in the file' : `in the first ${sampled} rows`;
-    append(`${sampled === rows.length ? `All ${plural(sampled, 'row')}` : `Sample of the first ${sampled} rows`}: ${data.mapped} ${data.mapped === 1 ? 'maps' : 'map'} cleanly, ${data.skipped} would be skipped (no title).`);
+    append(`${sampled === rows.length ? `All ${plural(sampled, 'row')}` : `Sample of the first ${sampled} rows`}: ${data.mapped} ${data.mapped === 1 ? 'maps' : 'map'} cleanly, ${data.skipped - countTooLong(tooLong)} would be skipped (no title).`);
+    sayTooLong(tooLong, true);
     if (data.format === 'nalanda') {
       append(`Nalanda export detected: every column maps back as it was exported, into the shelf chosen above. Types: ${Object.entries(data.byType).map(([k, v]) => `${k}: ${v}`).join(', ') || '—'}`);
       append('Rows are added, never merged — importing the same export into this shelf twice adds everything twice.');
@@ -225,6 +253,7 @@ for (const id of ['import-form', 'kindle-form']) {
       const source = { goodreads: 'Goodreads', storygraph: 'StoryGraph', librarything: 'LibraryThing' }[data.format];
       append(`${source} export detected: ${data.merged} match books already here (rating/review/shelves will merge onto them — ${source} wins), ${data.fresh} are new (added as “Not owned” reading-log entries).`);
       append(`Reading history: ${data.reads ?? 0} reads to add or date from shelves, Date Read and Read Count — reads already recorded here are never removed, and a second import adds nothing.`);
+      if (data.notesFull) append(`Notes ${inSample}: ${plural(data.notesFull, 'book')} already here ${data.notesFull === 1 ? 'has' : 'have'} no room left for the file’s notes (notes hold 10,000 characters) — the rest of ${data.notesFull === 1 ? 'its row' : 'their rows'} still merges.`);
       // the file's Date Added (ARCH.md §16 #90): a new book always takes it; a matched one only with the box ticked
       if (data.dated) {
         append(dateBox()?.checked
@@ -260,6 +289,8 @@ for (const id of ['import-form', 'kindle-form']) {
     let merged = 0;
     let skipped = 0;
     let dated = 0;
+    let notesFull = 0;
+    const tooLong = new Map();
     const unknown = noUnknown();
     say(`Importing ${plural(rows.length, 'row')}…`);
     for (const [i, end] of batches(rows)) {
@@ -274,6 +305,7 @@ for (const id of ['import-form', 'kindle-form']) {
             ? `${plural(inserted, 'row')} added and ${merged} merged so far; re-run after fixing — rows already imported match and merge rather than duplicate.`
             : `${plural(inserted, 'row')} added so far, from the first ${plural(i, 'row')} of the file; re-running the whole file would add them again — delete them first (they are the newest on the shelf), or cut those rows from the file.`;
         append(`Batch at row ${i} failed (${res.status}) — stopped. ${advice}`);
+        sayTooLong(tooLong, false);
         sayUnknown(unknown, false, 'in the rows imported');
         previewBtn.disabled = false;
         runBtn.disabled = false;
@@ -285,13 +317,17 @@ for (const id of ['import-form', 'kindle-form']) {
       merged += data.merged ?? 0;
       skipped += data.skipped;
       dated += data.dated ?? 0;
+      notesFull += data.notesFull ?? 0;
+      joinTooLong(tooLong, data.tooLong);
       joinUnknown(unknown, data.unknown);
       say(`Importing… ${end}/${rows.length} (${inserted} added${merged ? `, ${merged} merged` : ''})`);
     }
     say(
-      `Done: ${plural(inserted, 'item')} added${merged ? `, ${merged} merged onto existing items${dated ? ` (${dated} dated from the file)` : ''}` : ''}, ${plural(skipped, 'row')} skipped (no title).` +
+      `Done: ${plural(inserted, 'item')} added${merged ? `, ${merged} merged onto existing items${dated ? ` (${dated} dated from the file)` : ''}` : ''}, ${plural(skipped - countTooLong(tooLong), 'row')} skipped (no title).` +
       (inserted ? ' New items arrive without covers — reload this page and run the cover backfill.' : ''),
     );
+    sayTooLong(tooLong, false);
+    if (notesFull) append(`${plural(notesFull, 'book')} already here had no room left for the file’s notes (notes hold 10,000 characters): ${notesFull === 1 ? 'its' : 'their'} notes were left as they are, and the rest merged.`);
     sayUnknown(unknown, false, format === 'goodreads' || format === 'storygraph' || format === 'librarything' ? 'in the file, for the books it added' : 'in the file');
     previewBtn.disabled = false;
     runBtn.disabled = false;
@@ -389,6 +425,7 @@ for (const id of ['import-form', 'kindle-form']) {
     say(`Found ${books.length} ${books.length === 1 ? 'book' : 'books'} with ${count(books)} highlights. Matching…`);
     let matched = 0;
     let created = 0;
+    let tooLong = 0;
     const missing = [];
     for (let i = 0; i < books.length; i += BOOKS) {
       const res = await fetch('/api/import/kindle', options(true, books.slice(i, i + BOOKS)));
@@ -396,11 +433,13 @@ for (const id of ['import-form', 'kindle-form']) {
       const data = await res.json();
       matched += data.matched;
       created += data.created;
+      tooLong += data.tooLong ?? 0;
       for (const t of data.titles) if (!t.found) missing.push(t.title);
     }
     append(`${matched} ${matched === 1 ? 'book is' : 'books are'} already here; ${created} would be added as “Not owned” reading-log entries on the shelf chosen.`);
     for (const t of missing.slice(0, 20)) append(`  · new: ${t}`);
     if (missing.length > 20) append(`  · and ${missing.length - 20} more`);
+    if (tooLong) append(`${tooLong} ${tooLong === 1 ? 'book' : 'books'} would be left out: a title or an author longer than 500 characters.`);
     append('Every highlight becomes your quote, private until you share it.');
   });
 
@@ -412,6 +451,7 @@ for (const id of ['import-form', 'kindle-form']) {
     let quotes = 0;
     let duplicates = 0;
     let created = 0;
+    let tooLong = 0;
     say(`Importing ${count(books)} highlights from ${books.length} ${books.length === 1 ? 'book' : 'books'}…`);
     for (let i = 0; i < books.length; i += BOOKS) {
       const res = await fetch('/api/import/kindle', options(false, books.slice(i, i + BOOKS)));
@@ -420,9 +460,11 @@ for (const id of ['import-form', 'kindle-form']) {
       quotes += data.quotes;
       duplicates += data.duplicates;
       created += data.created;
+      tooLong += data.tooLong ?? 0;
       say(`Importing… ${Math.min(i + BOOKS, books.length)}/${books.length} books (${quotes} quotes added)`);
     }
-    say(`Done: ${quotes} ${quotes === 1 ? 'quote' : 'quotes'} added${duplicates ? `, ${duplicates} already here` : ''}${created ? `, ${created} ${created === 1 ? 'book' : 'books'} added as Not owned` : ''}. See them under Reading → Quotes.`);
+    say(`Done: ${quotes} ${quotes === 1 ? 'quote' : 'quotes'} added${duplicates ? `, ${duplicates} already here` : ''}${created ? `, ${created} ${created === 1 ? 'book' : 'books'} added as Not owned` : ''}. See them under Reading → Quotes.` +
+      (tooLong ? ` ${tooLong} ${tooLong === 1 ? 'book was' : 'books were'} left out: a title or an author longer than 500 characters.` : ''));
     previewBtn.disabled = false;
     runBtn.disabled = false;
   });

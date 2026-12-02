@@ -77,7 +77,8 @@ import { isCurrencyCode, isStoredPrice, parseMoney } from '../lib/money';
 import { MAX_PROGRESS_PAGE, MAX_PROGRESS_PER_READ } from '../lib/progress';
 import { isReadStatus, readDateProblem, summarizeReads, type ReadDraft } from '../lib/reads';
 import { reviewText } from '../lib/reviews';
-import { cleanSeriesName, formatSeriesNumber, parseSeriesNumber, type SeriesDraft } from '../lib/series';
+import { cleanSeriesName, formatSeriesNumber, parseSeriesNumber, seriesNameProblem, type SeriesDraft } from '../lib/series';
+import { itemTextProblem, MAX_DETAILS_JSON, MAX_LOAN_CONTACT, MAX_LOAN_NAME, MAX_REVIEW, MAX_TAGS_PER_ITEM, tagsProblem, textProblem, tooLongSentence, type TooLong } from '../lib/limits';
 import { parseDetails } from '../lib/share';
 import { customEntries, customFromForm, parseCustom } from '../lib/custom';
 import { bggRefresh, discogsPressing, recordCover } from '../metadata';
@@ -214,14 +215,21 @@ type ParsedForm = {
   gradeProblem: string | null;
   /** Why the typed cover URL was refused: it's Discogs' image (§16 #67). */
   coverProblem: string | null;
-  /** Why the tags were refused: more than an item takes, or one too long. */
+  /** Why the tags were refused: more than an item takes. */
   tagProblem: string | null;
+  /**
+   * A text field over its limit (§16 #123) — the title, the creators, a tag, the series' name, the description… —
+   * with the sentence that names it and its length, and the form field it is, for the form to point at. The form is
+   * refused whole and shown again as typed: nothing is cut, and nothing is lost.
+   */
+  textProblem: { message: string; field: string } | null;
 };
 
-/** The most tags one item takes from the form, and the longest — bulk edit's tag action has its own, per action. */
-const MAX_TAGS_PER_ITEM = 50;
-const MAX_TAG_LENGTH = 100;
-const TAGS_REFUSED = `An item takes up to ${MAX_TAGS_PER_ITEM} tags, each up to ${MAX_TAG_LENGTH} characters.`;
+/** The most tags one item takes from the form (src/lib/limits.ts; a tag's own length is refused by name, as any text). */
+const TAGS_REFUSED = `An item takes up to ${MAX_TAGS_PER_ITEM} tags.`;
+
+/** A text over its limit, as the form says it and points at it. */
+const asTextProblem = (p: TooLong | null): ParsedForm['textProblem'] => (p ? { message: tooLongSentence(p), field: p.field } : null);
 
 const DISCOGS_COVER =
   'Discogs’ images can’t be kept as a cover: its API terms restrict them. Use another image’s URL, or leave the cover blank.';
@@ -322,6 +330,9 @@ function parseItemForm(body: Record<string, string | File>): ParsedForm | null {
     return typeof v === 'string' ? v.trim() : '';
   };
   const orNull = (v: string) => (v === '' ? null : v);
+  // a textarea's text: a browser posts each line break as CR LF, and the field shows it as one character — stored as
+  // one, so the count a person sees is the count the limit is checked against (§16 #123)
+  const lines = (k: string) => str(k).replace(/\r\n?/g, '\n');
 
   const title = str('title');
   const libraryId = Number.parseInt(str('libraryId'), 10);
@@ -337,7 +348,8 @@ function parseItemForm(body: Record<string, string | File>): ParsedForm | null {
   const copiesNum = Number.parseInt(str('copies').replace(/\D/g, ''), 10);
 
   // keep details lossless: invalid JSON from the advanced box is discarded, not saved broken
-  const detailsObj = parseDetails(str('details') || '{}');
+  const detailsSent = str('details');
+  const detailsObj = parseDetails(detailsSent || '{}');
   // the dedicated "Reviewed in" field owns reviewed_in — blank field clears it
   delete detailsObj['reviewed_in'];
   const reviewedIn = str('reviewedIn')
@@ -349,8 +361,7 @@ function parseItemForm(body: Record<string, string | File>): ParsedForm | null {
   const { grades, problem: gradeProblem } = formGrades(body, mediaType);
   const tags = str('tags').split(',').map((t) => t.trim()).filter(Boolean);
 
-  return {
-    values: {
+  const values: ParsedForm['values'] = {
       libraryId,
       mediaType,
       title,
@@ -359,12 +370,12 @@ function parseItemForm(body: Record<string, string | File>): ParsedForm | null {
       isbn10Upc: orNull(str('isbn10Upc')),
       publisher: orNull(str('publisher')),
       published: orNull(str('published')),
-      description: orNull(str('description')),
+      description: orNull(lines('description')),
       length: Number.isFinite(lengthNum) && lengthNum > 0 ? lengthNum : null,
       status,
       rating: formRating(body['rating']),
-      review: orNull(str('review')),
-      notes: orNull(str('notes')),
+      review: orNull(lines('review')),
+      notes: orNull(lines('notes')),
       // where it lives (§16 #51): free text, one line — a pasted line break would only hide half of it
       location: orNull(str('location').replace(/\s+/g, ' ')),
       // its language (§16 #76): a code of ours, else null here and the household's in the handler; the original title as written
@@ -380,10 +391,20 @@ function parseItemForm(body: Record<string, string | File>): ParsedForm | null {
         ...str('formats').split(','),
       ]),
       ...grades,
-    },
+  };
+  return {
+    values,
     editions: editionsFromForm(body, mediaType),
     tags,
-    tagProblem: tags.length > MAX_TAGS_PER_ITEM || tags.some((t) => t.length > MAX_TAG_LENGTH) ? TAGS_REFUSED : null,
+    tagProblem: tags.length > MAX_TAGS_PER_ITEM ? TAGS_REFUSED : null,
+    // every free-text field against its limit (§16 #123), the first over it named: the item's own columns, a tag, the
+    // series' name, the details box
+    textProblem: asTextProblem(
+      itemTextProblem(values) ??
+        tagsProblem(tags) ??
+        seriesNameProblem(str('seriesName')) ??
+        textProblem('details', 'details JSON', detailsSent, MAX_DETAILS_JSON),
+    ),
     coverUrl: str('coverUrl'),
     // a photo taken or a file picked (§16 #73): a File from a multipart form, else nothing
     photo: body['photo'] instanceof File && body['photo'].size > 0 ? body['photo'] : null,
@@ -404,7 +425,11 @@ function parseItemForm(body: Record<string, string | File>): ParsedForm | null {
  * (§16 #73), its reading, its series, or its tags — or null.
  */
 const formProblem = (readProblem: string | null, parsed: ParsedForm, photoProblem: string | null = null) =>
-  parsed.gradeProblem ?? parsed.coverProblem ?? photoProblem ?? readProblem ?? parsed.seriesProblem ?? parsed.tagProblem;
+  parsed.textProblem?.message ?? parsed.gradeProblem ?? parsed.coverProblem ?? photoProblem ?? readProblem ?? parsed.seriesProblem ?? parsed.tagProblem;
+
+/** The form field a refusal is about, when it is a text over its limit: the form marks that one. */
+const textErrorField = (problem: string, parsed: ParsedForm): string | null =>
+  parsed.textProblem && problem === parsed.textProblem.message ? parsed.textProblem.field : null;
 
 /** A photo on the form that can't be a cover: said back on the form, tied to its field, rather than silently kept out. */
 const photoProblemOf = async (parsed: ParsedForm): Promise<string | null> =>
@@ -500,6 +525,7 @@ items.post('/items', async (c) => {
           tags={parsed.tags}
           coverUrl={parsed.coverUrl}
           error={problem}
+          errorField={textErrorField(problem, parsed)}
           coverError={problem === parsed.coverProblem}
           photoError={problem === photoProblem}
           perMember={people.length > 1}
@@ -796,7 +822,14 @@ function FilledProps({ item, oob }: { item: Pick<Item, 'mediaType' | 'published'
  * The item page. `reviewError` says why a change to a review from this page was refused; `link` why a purchase link
  * was, with what was sent, so the form shows it again.
  */
-async function itemPage(c: Context<AppEnv>, id: number, reviewError?: string, link?: { error: string; label: string; url: string }) {
+async function itemPage(
+  c: Context<AppEnv>,
+  id: number,
+  reviewError?: string,
+  link?: { error: string; label: string; url: string },
+  // a review's text that was refused for its length (§16 #123): its form is shown open, holding what was typed
+  refusedReview?: { id: number; text: string },
+) {
   const item = await getItem(c.env.DB, id);
   if (!item) return c.notFound();
   const viewer = viewerOf(c);
@@ -1026,8 +1059,8 @@ async function itemPage(c: Context<AppEnv>, id: number, reviewError?: string, li
 
         {grouped ? (
           <>
-            {reviewError ? <p class="error" role="alert">{reviewError}</p> : null}
-            <ReviewsSection item={item} reviews={log.reviews} viewer={viewer} people={people} />
+            {reviewError ? <p class="error" role="alert" id="review-error">{reviewError}</p> : null}
+            <ReviewsSection item={item} reviews={log.reviews} viewer={viewer} people={people} refused={refusedReview} />
           </>
         ) : item.review ? (
           <div class="detail-section">
@@ -1107,8 +1140,8 @@ async function itemPage(c: Context<AppEnv>, id: number, reviewError?: string, li
           ))}
           {copyFree ? (
             <form method="post" action={`/items/${item.id}/loan`} class="inline-form lend-form">
-              <input name="borrower" placeholder={t('item.borrower')} aria-label={t('item.borrower')} required />
-              <input name="contact" placeholder={t('item.contact')} aria-label={t('item.contact')} />
+              <input name="borrower" placeholder={t('item.borrower')} aria-label={t('item.borrower')} maxlength={MAX_LOAN_NAME} required />
+              <input name="contact" placeholder={t('item.contact')} aria-label={t('item.contact')} maxlength={MAX_LOAN_CONTACT} />
               {/* which copy, when the item is held in more than one form (§16 #75) */}
               {formatsOf(item).length > 1 ? (
                 <select name="edition" aria-label={t('item.which_copy')}>
@@ -1445,7 +1478,14 @@ items.post('/items/:id/reviews/:reviewId', async (c) => {
   if (found === 'refused') return notYours(c, 'review');
   if (found === 'missing') return itemPage(c, id, 'That review isn’t there any more.');
   const body = await c.req.parseBody();
-  await updateReview(c.env.DB, id, found.id, { rating: formRating(body['rating']), review: reviewText(String(body['review'] ?? '').trim()) }, viewerOf(c));
+  // line breaks as one character each, as the item form stores them; a review over its limit is refused as typed (§16 #123)
+  const text = String(body['review'] ?? '').trim().replace(/\r\n?/g, '\n');
+  const long = textProblem('review', 'review', text, MAX_REVIEW);
+  if (long) {
+    c.status(400);
+    return itemPage(c, id, tooLongSentence(long), undefined, { id: found.id, text });
+  }
+  await updateReview(c.env.DB, id, found.id, { rating: formRating(body['rating']), review: reviewText(text) }, viewerOf(c));
   return c.redirect(`/items/${id}#reviews`);
 });
 
@@ -1927,6 +1967,7 @@ items.post('/items/:id', async (c) => {
           coverUrl={parsed.coverUrl}
           removeCover={parsed.removeCover}
           error={problem}
+          errorField={textErrorField(problem, parsed)}
           coverError={problem === parsed.coverProblem}
           photoError={problem === photoProblem}
           editions={parsed.editions}
