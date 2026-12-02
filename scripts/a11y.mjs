@@ -756,6 +756,9 @@ async function keyboard(page, where, variant) {
       //   unfocused twin of the element, placed beside it for a moment
       const twin = el.cloneNode(false);
       twin.removeAttribute('id');
+      // out of the element's radio group: a checked twin of a checked radio would uncheck the real one, and the walk
+      // would then find the group's Tab stop moved
+      twin.removeAttribute('name');
       el.after(twin);
       const t = getComputedStyle(twin);
       const changed =
