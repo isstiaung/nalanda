@@ -13,6 +13,7 @@ import {
   addQuote,
   createApiToken,
   createCustomField,
+  createKosyncDevice,
   createItem,
   createLibrary,
   createLoan,
@@ -32,6 +33,7 @@ import {
 import type { Bindings } from '../src/env';
 import { signRequest } from '../src/federation/signatures';
 import { createSessionToken, hashApiToken, hashLinkToken, newApiToken, newLinkToken, newSessionId, SESSION_COOKIE } from '../src/lib/auth';
+import { hashSyncKey, md5Hex } from '../src/lib/kosync';
 import { newShareToken } from '../src/lib/share';
 import app from '../src/index';
 import { type Ran, watching, writes } from './d1-watch';
@@ -130,6 +132,14 @@ async function household() {
   const apiToken = newApiToken();
   expect(await createApiToken(env.DB, { id: ravi.id, sessionKey: ravi.sessionKey, sessionGeneration: 0 }, 'crawler', await hashApiToken(apiToken))).not.toBeNull();
 
+  // a KOReader device of the member's (§16 #116), and a book it has reported: what a device's GETs read back
+  const kosyncKey = await md5Hex('crawler-kosync-password');
+  expect(await createKosyncDevice(env.DB, { id: ravi.id, sessionKey: ravi.sessionKey }, 'Kobo', 'crawlerkobo', await hashSyncKey(kosyncKey))).not.toBeNull();
+  const kosyncDocument = 'c0ffee00c0ffee00c0ffee00c0ffee00';
+  await env.DB.prepare(
+    "INSERT INTO kosync_documents (user_id, session_key, document, item_id, progress, percentage, device, synced_at) VALUES (?1, ?2, ?3, ?4, '/body/p[1]', 0.25, 'Kobo', 1000)",
+  ).bind(ravi.id, ravi.sessionKey, kosyncDocument, book.id).run();
+
   // signing in from another device, both ways, and a one-time link — each waiting to be used
   await createPairCode(env.DB, { id: asha.id, sessionKey: asha.sessionKey, sessionGeneration: 0 }, await hashLinkToken('CRAWLCODE'), 5);
   const poll = newLinkToken();
@@ -168,6 +178,8 @@ async function household() {
 
   return {
     asha, ravi, shelf, cover, font, book, record, game, wanted, play: play!.id, series, shelfShare, giftShare, apiToken, poll, approve, approvedPoll, join, keys, peer, connection, view,
+    kosyncKey, kosyncDocument,
+    kosyncRow: (await env.DB.prepare('SELECT id FROM kosync_documents').first<{ id: number }>())!.id,
     trashId: (await env.DB.prepare("SELECT id FROM trash WHERE title = 'Doomed'").first<{ id: number }>())!.id,
   };
 }
@@ -180,7 +192,9 @@ type Household = Awaited<ReturnType<typeof household>>;
  * here — a parameterised route missing from this table fails the test rather than going unasked.
  */
 function addresses(h: Household): Record<string, string[]> {
-  const year = new Date().getUTCFullYear();
+  // the year the fixture's book was finished in (thirty days back), not today's: in January that is last year, and a
+  // link has a year page only for a year with something in it
+  const year = new Date(Date.now() - 30 * 86_400_000).getUTCFullYear();
   const share = h.shelfShare.token;
   const gift = h.giftShare.token;
   const v = h.view.id;
@@ -208,6 +222,8 @@ function addresses(h: Household): Record<string, string[]> {
     '/api/v1/items': ['/api/v1/items', `/api/v1/items?library=${h.shelf.id}&after=0`],
     '/api/v1/items/:id': [`/api/v1/items/${h.book.id}`],
     '/api/v1/search': ['/api/v1/search?q=piranesi'],
+    '/account/koreader/documents/:id': [`/account/koreader/documents/${h.kosyncRow}`, `/account/koreader/documents/${h.kosyncRow}?q=piranesi`, '/account/koreader/documents/999999'],
+    '/kosync/syncs/progress/:document': [`/kosync/syncs/progress/${h.kosyncDocument}`, `/kosync/syncs/progress/${'0'.repeat(32)}`, '/kosync/syncs/progress/has:colon'],
     '/libraries/:id': [`/libraries/${h.shelf.id}`, `/libraries/${h.shelf.id}?view=covers&status=completed&q=piranesi`, `/libraries/${h.shelf.id}?view=spines`],
     '/libraries/:id/stocktake': [`/libraries/${h.shelf.id}/stocktake`],
     '/libraries/:id/stocktake/check': [`/libraries/${h.shelf.id}/stocktake/check?code=9781635575637`],
@@ -265,6 +281,9 @@ describe('a GET, a HEAD or an OPTIONS', () => {
     const anon: Who = { name: 'signed out', headers: {} };
     const people: Who[] = [anon, await onDevice(h.ravi), await onDevice(h.asha)];
     const token: Who = { name: 'an API token', headers: { authorization: `Bearer ${h.apiToken}` } };
+    // KOReader (§16 #116): its device signed in, and a wrong key — a failed GET is refused and counted nowhere
+    const kobo: Who = { name: 'a KOReader device', headers: { 'x-auth-user': 'crawlerkobo', 'x-auth-key': h.kosyncKey } };
+    const wrongKobo: Who = { name: 'a KOReader device with a wrong key', headers: { 'x-auth-user': 'crawlerkobo', 'x-auth-key': '0'.repeat(32) } };
     const pairing: Who = { name: 'the new device, waiting', headers: { cookie: `nalanda_pair=${h.poll}`, 'HX-Request': 'true' } };
     const approved: Who = { name: 'the new device, approved', headers: { cookie: `nalanda_pair=${h.approvedPoll}`, 'HX-Request': 'true' } };
 
@@ -296,6 +315,7 @@ describe('a GET, a HEAD or an OPTIONS', () => {
       for (const url of table[route] ?? [route]) {
         const askers: Array<[Who, Peer?]> = people.map((p) => [p]);
         if (route.startsWith('/api/v1/')) askers.push([token]);
+        if (route.startsWith('/kosync/')) askers.push([kobo], [wrongKobo]);
         if (route.startsWith('/federation/') && route !== '/federation/export.json') askers.push([{ name: 'a connected household', headers: {} }, h.peer]);
         for (const [who, peer] of askers) {
           await ask('GET', route, url, who, peer);
@@ -305,7 +325,7 @@ describe('a GET, a HEAD or an OPTIONS', () => {
       }
     }
     // a path nothing serves, and the paths only POSTs are registered at, are no way round either
-    for (const url of ['/nowhere', '/items', '/auth/logout', '/notifications/seen', '/feed/seen', '/feed/pull', '/pair/scan/status', `/trash/${h.trashId}/discard`]) {
+    for (const url of ['/nowhere', '/kosync/nowhere', '/kosync/users/create', '/kosync/syncs/progress', '/items', '/auth/logout', '/notifications/seen', '/feed/seen', '/feed/pull', '/pair/scan/status', `/trash/${h.trashId}/discard`]) {
       for (const who of [...people, pairing, approved]) for (const method of ['GET', 'HEAD', 'OPTIONS']) await ask(method, '(no GET route)', url, who);
     }
 

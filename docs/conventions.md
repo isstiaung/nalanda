@@ -121,6 +121,20 @@ constraints bullets.
 
 ## Catalogue data
 
+- **A free-text field takes its limit from `src/lib/limits.ts`** (ARCH.md §16 #123) — a new one adds its limit
+  there, never a number in a route or a form — and all four places read it: the form's `maxlength`, the route's
+  refusal, the import's skipped row (`importRowProblem()`), and the writing function's last guard (`assertItemText()`,
+  `assertText()`, `assertTags()`, which throw `FieldTooLongError`). Count characters with `longerThan()` /
+  `charCount()` — code points, never `.length`. **Refuse, never cut**: a form answers 400 with `tooLongSentence()` as
+  its `role="alert"`, the field marked with `invalid()` and holding what was typed; an import leaves the row out
+  whole and counts it in `tooLong`. Never `slice` a string that is stored — a cut can leave half a character. The
+  one text that is shortened is text nobody here typed: a provider's goes through `fitCandidate()` and
+  `cleanDescription()`, another household's through `fitItemText()` — at a sentence or a word, with an ellipsis. A
+  guard checks only the columns a write sets, so an item stored over a limit before limits existed can still be
+  moved, tagged, lent, deleted and restored (`importItems(…, { stored: true })` is the trash's alone); its edit form
+  refuses until the field is shortened. Request bodies have ceilings of their own in `src/lib/body.ts`: a new public
+  POST joins `PUBLIC_POSTS`, and `test/body-limits.spec.ts` finds one that didn't.
+
 - Barcode routing lives in `src/metadata/index.ts`: EAN-13 starting `978`/`979` → book
   providers (Open Library + Google Books merged); an ISBN-10 — nine digits and a check digit,
   which can be `X` — the same, recorded as `isbn10Upc` beside the ISBN-13 it stands for (Google

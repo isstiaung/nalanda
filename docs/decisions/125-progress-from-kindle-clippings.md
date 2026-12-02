@@ -20,7 +20,8 @@ when. **The owner approved** using that for reading progress; the rules below we
 - **The read** is offered only to a member with **no** read of the book at all, on the day of their first clipping
   (`startReadStatements(…, { firstOnly: true })`). **The page** only to a member with no read (recording it opens one
   on the page's day, as recording a page always has, #34) or with an open read it moves **forwards**: past every page
-  that read has, on or after the day it began — checked in the statement too (`progressStatements(…, { at })`).
+  that read has, on or after the day it began — checked in the statement too (`progressStatements(…, { at })`,
+  the one function every page goes through: `addProgress()`, a KOReader sync (#116) and this import).
   A member whose reads are all finished or stopped is offered nothing: reading it again is their "Read again" (#41).
   **Nothing is ever marked finished**, whatever the last clipping's page.
 - **The member's own reads.** Every statement names the importer as the reader (`reader_id IS ?`), so another
@@ -38,5 +39,5 @@ when. **The owner approved** using that for reading progress; the rules below we
 importer; moving a reading backwards or before it began; a feed entry for an imported page; writing without the
 preview's tick; suggestions for books the file creates.
 
-Touches #34, #39, #40, #41, #69 (the device's day) and #77. `test/kindle-progress.spec.ts` holds it, with
+Touches #34, #39, #40, #41, #69 (the device's day), #77 and #116. `test/kindle-progress.spec.ts` holds it, with
 [runbooks/import-from-kindle.md](../../runbooks/import-from-kindle.md).

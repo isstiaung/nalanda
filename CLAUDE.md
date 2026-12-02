@@ -175,6 +175,11 @@ column adds its sentinel there, a new outside surface its crawl.
   to a household whose `accepts` lists `Recommend` (a new directed type: advertise it in `ACCEPTS`,
   check `peerAccepts()`). The receiver's want/dismiss is never sent back. A peer's cover: raster
   types only, no redirects, served with a sandboxing CSP.
+- **KOReader's sync** (`/kosync`, §16 #116) authenticates each request by its own username and key, never a cookie,
+  before the session middleware and skipped by the Origin check by path alone; it writes only a page on the device
+  owner's own open read of a book they linked. Devices and reported files are private (never shared, exported or sent
+  to connections), bound to `accountIdentity()`, removed in `deleteUser()`'s batch; failures count in
+  `kosync_attempts`, never `login_attempts`; a GET counts nothing.
 - Strings from another instance render only as escaped text — never inside an inline handler such
   as `onsubmit="confirm('…')"`. A comment thread is shown only to its two households.
 - `/covers/:key` is public by design: keys are random UUIDs — never enumerable or derived from item
@@ -198,6 +203,8 @@ npm run dev                # wrangler dev — local D1 (real SQLite file) + loca
 npm run dev:demo           # same, on :8788 with its own --persist-to state (screenshots)
 npm run seed:demo          # fills that demo instance over HTTP; refuses a non-empty one
 npm test                   # vitest, runs inside workerd
+npm run test:ahead         # the suite a month and a year from now (SHIFT_DAYS=N npm test: both clocks move);
+                           # the weekly CI run does it too
 npm run typecheck          # tsc --noEmit
 npm run lint               # eslint-plugin-jsx-a11y (strict) over src/**/*.tsx + no-restricted-syntax
                            # (hono's `autofocus`, hx-* off forms/buttons/links) — no other rules
@@ -319,6 +326,9 @@ Long forms in [docs/conventions.md](docs/conventions.md).
   declares its moves in `src/lib/lifecycles.ts`, and `src/db` takes `to`/`from` from there — never a status literal
   written by hand (a test refuses one). A new move goes in the table first. In the browser, a request in flight is
   `aria-busy` (app.js); a script's own states live in one variable, mirrored as a `data-*` attribute.
+- **Field lengths** (ARCH.md §16 #123): every free-text limit is in `src/lib/limits.ts`, in code points
+  (`longerThan()`). Forms refuse (400, field named, text kept), imports skip and count the row, writers guard — never
+  cut stored text (only a provider's or peer's, `fitText()`). A new public POST joins `PUBLIC_POSTS` in `src/lib/body.ts`.
 - Members change only their own reads, pages and review; admins anyone's, and only admins move one
   to another member — checked in the route (403 with a reason) *and* the writing statement
   (`Actor` guards).

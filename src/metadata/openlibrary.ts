@@ -3,7 +3,7 @@ import { formatFromPhysical } from '../lib/formats';
 import { languageFromProvider } from '../lib/language';
 import { seriesKey } from '../lib/series';
 import { cleanSeriesName, parseSeriesNumber, type SeriesDraft } from '../lib/series';
-import { cleanDescription, PAGE_SIZE, type Candidate, type MetadataProvider, type SearchPage } from './provider';
+import { cleanDescription, fitCandidate, PAGE_SIZE, type Candidate, type MetadataProvider, type SearchPage } from './provider';
 
 type OlDoc = {
   format?: string[]; // the edition's physical form: 'Paperback', 'Hardcover', 'Audio CD'…
@@ -60,7 +60,7 @@ function toCandidate(doc: OlDoc, isbn13?: string, isbn10?: string): Candidate | 
     : isbn
       ? `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`
       : undefined;
-  return {
+  return fitCandidate({
     mediaType: 'book',
     title: doc.title,
     creators: doc.author_name?.join(', '),
@@ -78,7 +78,7 @@ function toCandidate(doc: OlDoc, isbn13?: string, isbn10?: string): Candidate | 
     ...(languageFromProvider(doc.language?.[0]) ? { language: languageFromProvider(doc.language?.[0])! } : {}),
     details: {},
     provider: 'openlibrary',
-  };
+  });
 }
 
 /**

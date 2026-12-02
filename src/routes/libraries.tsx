@@ -40,6 +40,7 @@ import { SpineShelf } from '../views/spines';
 import { Fill, mediaLabel, statusLabel, useI18n, visibilityLabel } from '../views/i18n';
 import { page, todayOf } from '../views/layout';
 import { ALL_FORMATS, FORMATS } from '../lib/formats';
+import { MAX_SHARE_NAME, textProblem, tooLongSentence } from '../lib/limits';
 
 /** One of a shelf's filters inside its Filters panel: its name, and its any-of checkboxes in sight as a row of choices. */
 const FilterGroup: FC<{
@@ -582,7 +583,7 @@ libraries.get('/libraries/:id', async (c) => {
               {statuses.length === 1 ? <input type="hidden" name="status" value={statuses[0]} /> : null}
               {owned !== undefined ? <input type="hidden" name="owned" value={owned ? '1' : '0'} /> : null}
               <input type="hidden" name="sort" value={sort} />
-              <input name="name" class="share-name" placeholder={t('shelf.link_name_placeholder')} aria-label={t('shelf.link_name')} required />
+              <input name="name" class="share-name" placeholder={t('shelf.link_name_placeholder')} aria-label={t('shelf.link_name')} maxlength={MAX_SHARE_NAME} required />
               <button type="submit">{t('shelf.publish')}</button>
             </form>
             <small class="muted">
@@ -644,8 +645,11 @@ libraries.get('/libraries/:id', async (c) => {
 libraries.post('/libraries/:id/views', async (c) => {
   const id = Number(c.req.param('id'));
   const body = await c.req.parseBody();
-  const name = String(body['name'] ?? '').trim().slice(0, MAX_VIEW_NAME);
+  const name = String(body['name'] ?? '').trim();
   if (!name) return c.text('A view needs a name', 400);
+  // refused over its length, as a shelf's name is (§16 #123): it used to be cut, in UTF-16 units — through an emoji
+  const long = textProblem('name', 'view’s name', name, MAX_VIEW_NAME);
+  if (long) return c.text(tooLongSentence(long), 400);
   const user = c.get('user');
   const people = await listPeople(c.env.DB);
   // stored as the bar would write it: only the keys the bar knows, each value checked — never the page or the display

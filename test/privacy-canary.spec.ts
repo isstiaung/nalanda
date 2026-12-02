@@ -3,7 +3,7 @@
 // list, the connection endpoints — searched for each one. A new private column, or a new public surface, joins here.
 // The pages a share link has only by a switch of their own (§16 #113) are checked both ways: off, what they would
 // publish is as forbidden as the rest; on, each carries what its switch is for and nothing else.
-import { env } from 'cloudflare:test';
+import { createExecutionContext, env, waitOnExecutionContext } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createConnectionView } from '../src/db/federation';
 import {
@@ -14,6 +14,7 @@ import {
   borrowIfNotOwned,
   createCustomField,
   createItem,
+  createKosyncDevice,
   createLibrary,
   createLoan,
   createShare,
@@ -28,8 +29,10 @@ import {
 } from '../src/db/queries';
 import type { Bindings } from '../src/env';
 import { clearSharedViewsCache } from '../src/federation/routes';
+import { hashSyncKey, md5Hex } from '../src/lib/kosync';
 import { newShareToken } from '../src/lib/share';
 import { clearSharePageCache } from '../src/routes/share';
+import app from '../src/index';
 import { connectPeer, instanceA, makeKeys, makePeer, setUpA } from './federation-helpers';
 import { actor, as, html, member } from './member-helpers';
 
@@ -70,7 +73,15 @@ const NEVER = {
   reviewTouched: /2015-08-09|0?9 Aug 2015/,
   reviewRated: /2016-10-11|11 Oct 2016/,
   reviewTimes: /01:02:03|04:05:06|07:08:09|14:15:16/,
+  // a member's KOReader (§16 #116): what they called it, its sync username, the files it reported and what it is
+  kosyncDevice: 'CANARY-KOBO',
+  kosyncUsername: 'canarysyncname',
+  kosyncDocument: 'CANARYDOCUMENTHASH',
+  kosyncModel: 'CANARY-READER-MODEL',
 } as const;
+
+/** The password of the canary KOReader device: its MD5 is what the device sends. */
+const KOSYNC_PASSWORD = 'canary-kosync-password';
 
 /**
  * Published only by a switch of its own, off for every instance until an admin says so (§16 #113): with the switch
@@ -180,6 +191,12 @@ async function household(opts: { extras: boolean } = { extras: true }) {
   expect(importedBook.custom).toContain(NEVER.importedValue);
   expect(importedBook.details).not.toContain('CANARY');
 
+  // a KOReader device of the member's, and a book it reported, linked to the book being read
+  expect(await createKosyncDevice(env.DB, { id: ravi.id, sessionKey: ravi.sessionKey }, NEVER.kosyncDevice, NEVER.kosyncUsername, await hashSyncKey(await md5Hex(KOSYNC_PASSWORD)))).not.toBeNull();
+  await env.DB.prepare(
+    "INSERT INTO kosync_documents (user_id, session_key, document, item_id, progress, percentage, device, synced_at) VALUES (?1, ?2, ?3, ?4, '/body/p[9]', 0.42, ?5, 1000)",
+  ).bind(ravi.id, ravi.sessionKey, NEVER.kosyncDocument, book.id, NEVER.kosyncModel).run();
+
   await saveView(env.DB, { libraryId: shelf.id, name: NEVER.savedView, params: `q=${NEVER.location}`, createdBy: asha.id });
   await setGoal(env.DB, asha.id, GOAL_YEAR, 4747, actor(asha));
   await setGoal(env.DB, ravi.id, GOAL_YEAR, 3838, actor(ravi)); // no display name: his goal is never published at all
@@ -226,6 +243,9 @@ describe('the canaries', () => {
     for (const seen of [NEVER.notes, NEVER.location, NEVER.borrower, NEVER.lender, NEVER.privateQuote, NEVER.privateFieldValue, NEVER.importedColumn, NEVER.importedValue, NEVER.guestPlayer, SHARED_FIELD.value, LINK]) {
       expect(own, seen).toContain(seen);
     }
+    // the KOReader device and its book, on its member's Account page
+    const account = await html(h.ravi, '/account');
+    for (const seen of [NEVER.kosyncDevice, NEVER.kosyncUsername, NEVER.kosyncModel]) expect(account, seen).toContain(seen);
     expect(own).toMatch(NEVER.price);
   });
 
@@ -361,6 +381,54 @@ describe('the canaries', () => {
     // the game goes to a connection with no play on it at all — so no player, winner or name with one (§16 #54, #108)
     const gameServed = served.get(`/federation/item?view=${view.id}&id=${h.items.game.id}`)!;
     expect(gameServed).not.toMatch(/play|Asha of the Hill/i);
+  });
+
+  it('never reach a KOReader without its key: every /kosync answer to a wrong key or an unknown name is the same, and says nothing', async () => {
+    const h = await household();
+    const ask = async (method: string, path: string, user: string | null, key: string | null, body?: unknown) => {
+      const headers: Record<string, string> = { accept: 'application/vnd.koreader.v1+json', 'content-type': 'application/json' };
+      if (user !== null) headers['x-auth-user'] = user;
+      if (key !== null) headers['x-auth-key'] = key;
+      // each from an address of its own, so no answer is a throttle's
+      headers['cf-connecting-ip'] = `198.51.100.${Math.floor(Math.random() * 250)}`;
+      const ctx = createExecutionContext();
+      const res = await app.fetch(new Request(`http://nalanda.test${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }), env, ctx);
+      await waitOnExecutionContext(ctx);
+      return { status: res.status, body: `${[...res.headers].map(([k, v]) => `${k}: ${v}`).join('\n')}\n\n${await res.text()}` };
+    };
+    const wrong = await md5Hex('not the password');
+    const paths: Array<[string, string, unknown?]> = [
+      ['GET', '/kosync/users/auth'],
+      ['GET', `/kosync/syncs/progress/${NEVER.kosyncDocument}`],
+      ['PUT', '/kosync/syncs/progress', { document: NEVER.kosyncDocument, progress: 'x', percentage: 0.9, device: 'x' }],
+    ];
+    for (const [method, path, body] of paths) {
+      const answers = [
+        await ask(method, path, NEVER.kosyncUsername, wrong, body),
+        await ask(method, path, 'nobodybythisname', wrong, body),
+        await ask(method, path, NEVER.kosyncUsername, null, body),
+        await ask(method, path, null, null, body),
+        await ask(method, path, NEVER.usernameMember, await md5Hex(KOSYNC_PASSWORD), body), // the member's login is no sync username
+      ];
+      for (const a of answers) {
+        expect(a.status, path).toBe(401);
+        expect(misses(a.body, { ...NEVER, ...NEVER_ON_SHARES, ...BY_SWITCH, link: LINK }), path).toEqual([]);
+        expect(a.body, path).not.toMatch(/Canary/);
+      }
+      expect(new Set(answers.map((a) => a.body.slice(a.body.indexOf('\n\n')))).size, path).toBe(1);
+    }
+    for (const path of ['/kosync/healthcheck', '/kosync/users/create', '/kosync/anything']) {
+      const post = path.endsWith('create');
+      const res = await ask(post ? 'POST' : 'GET', path, NEVER.kosyncUsername, wrong, post ? {} : undefined);
+      expect(misses(res.body, { ...NEVER, ...NEVER_ON_SHARES, ...BY_SWITCH, link: LINK }), path).toEqual([]);
+    }
+    // and with the right key, the device gets back its own book's place and nothing else of the household's
+    const own = await ask('GET', `/kosync/syncs/progress/${NEVER.kosyncDocument}`, NEVER.kosyncUsername, await md5Hex(KOSYNC_PASSWORD));
+    expect(own.status).toBe(200);
+    expect(own.body).toContain('/body/p[9]');
+    expect(misses(own.body, { ...NEVER, ...NEVER_ON_SHARES, link: LINK })).toEqual(['kosyncDocument', 'kosyncModel']);
+    expect(own.body).not.toMatch(/Canary Book|"(title|item|itemId|page|username)"\s*:/);
+    void h;
   });
 
   it('never reach anyone signed out, anywhere else', async () => {

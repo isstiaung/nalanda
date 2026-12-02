@@ -16,7 +16,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { backupDir } from './backup-dir.mjs';
 import { DATABASE, removeRemoteConfig, writeRemoteConfig } from './remote-config.mjs';
 
-// FK-safe restore order. login_attempts (transient) and d1_migrations
+// FK-safe restore order. login_attempts and kosync_attempts (§16 #116) (transient) and d1_migrations
 // (recreated by `wrangler d1 migrations apply`) are deliberately excluded.
 // federation_seen and connection_push_counts are left out on purpose: replay and rate bookkeeping that's
 // worthless within a day. So is import_in_progress, which only ever holds a row inside an import's batch. And so is
@@ -27,6 +27,7 @@ export const TABLES = [
   'users',
   'acting', // the writing member's marker (ARCH.md §16 #84): empty between batches, listed so the backup names every table
   'api_tokens', // members' read-only API tokens, as hashes (ARCH.md §16 #88): after users
+  'kosync_devices', // members' KOReader devices, their passwords as hashes (ARCH.md §16 #116): after users
   'account_links', // one-time invite and reset links, as hashes (ARCH.md §16 #97): after users. An invite's row is also
   // what says an account never joined, so a restore keeps it
   'recovery_codes', // admins' recovery codes, as hashes (ARCH.md §16 #100): after users. A restore keeps them, so an admin
@@ -43,6 +44,7 @@ export const TABLES = [
   'editions', // "also held as" lines (ARCH.md §16 #75): after items, which they reference
   'reads', // after items, before reading_progress, which references it
   'reading_progress', // after items, users and reads, which it references
+  'kosync_documents', // the books members' KOReaders reported, and what each is linked to (§16 #116): after items and users
   'reviews', // after items and users, which it references
   'plays', // after items and users, which it references (§16 #54)
   'play_players', // after plays and users, which it references (§16 #108)

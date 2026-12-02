@@ -25,6 +25,7 @@
 // A11Y_CHROMIUM=/path/to/chrome uses an installed Chromium-family browser instead of Playwright's
 // (`npx playwright install chromium`).
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -1535,6 +1536,33 @@ async function interactions(context, ids, variant) {
         await page.getByLabel('Your password, to make a new code').fill(PASSWORD);
         await page.getByRole('button', { name: /recovery code$/ }).click();
         await page.locator('#recovery .recovery-digits').waitFor({ timeout: 10_000 });
+      });
+    });
+    // KOReader's progress sync (§16 #116): a device made, its three things shown once; then a book its KOReader reports
+    // — a PUT to /kosync as the device would send it, the key the MD5 of the password shown — and the page that links it
+    await step('Account → a KOReader device', async () => {
+      await open(page, '/account');
+      await submitted('Account → a new KOReader device', async () => {
+        await page.getByLabel('Device name').fill(`Kobo ${variant.scheme} ${variant.width}`);
+        await page.getByRole('button', { name: 'Add a KOReader device' }).click();
+        await page.locator('.koreader-fresh').waitFor({ timeout: 10_000 });
+      });
+      const [, username, password] = await page.locator('.koreader-fresh code').allTextContents();
+      const res = await fetch(`${BASE}/kosync/syncs/progress`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', 'x-auth-user': username, 'x-auth-key': createHash('md5').update(password).digest('hex') },
+        body: JSON.stringify({ document: createHash('md5').update(`${variant.name}.epub`).digest('hex'), progress: '/body/DocFragment[3]', percentage: 0.41, device: 'Kobo_libra_2', device_id: 'A11Y' }),
+      });
+      if (res.status !== 200) throw new Error(`the KOReader sync answered ${res.status}`);
+      await open(page, '/account');
+      await submitted('KOReader: which book is this?', async () => {
+        await page.getByRole('link', { name: /^Which book is the one on Kobo_libra_2/ }).first().click();
+        await page.getByLabel('Search books').waitFor({ timeout: 10_000 });
+      });
+      await submitted('KOReader: which book is this, searched', async () => {
+        await page.getByLabel('Search books').fill('dispossessed');
+        await page.getByLabel('Search books').press('Enter');
+        await page.locator('.koreader-results, .koreader-none').first().waitFor({ timeout: 10_000 });
       });
     });
     await step('Members → add a member', async () => {

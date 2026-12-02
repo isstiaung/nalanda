@@ -138,6 +138,18 @@ already signed in are unaffected. To free one account without clearing everyone'
 npm run wrangler:remote -- d1 execute nalanda --remote --command "DELETE FROM login_attempts WHERE username = 'the-username'"
 ```
 
+## A KOReader that says "Too many failed sign-ins"
+
+KOReader's progress sync (ARCH.md §16 #116) has a throttle of its own, separate from login's:
+five failed syncs in an hour for one sync username, twenty from one address, thirty across the
+library, and that device — its right password included — is refused until they age out. The usual
+cause is a device still holding a revoked or mistyped password. Fix the device (Account →
+KOReader → add a new device, and log in to it in KOReader), then wait the hour or clear it:
+
+```sh
+npm run wrangler:remote -- d1 execute nalanda --remote --command "DELETE FROM kosync_attempts"
+```
+
 ## Sign out one device
 
 Account → **Devices** lists every device signed in to your account: its browser and system

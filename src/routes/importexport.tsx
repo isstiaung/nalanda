@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { writerOf } from './items';
-import { cleanKindleBook, MAX_KINDLE_BOOKS_PER_REQUEST, MAX_KINDLE_HIGHLIGHTS_PER_REQUEST, type KindleBook } from '../lib/quotes';
+import { cleanKindleBook, kindleBookTooLong, MAX_KINDLE_BOOKS_PER_REQUEST, MAX_KINDLE_HIGHLIGHTS_PER_REQUEST, type KindleBook } from '../lib/quotes';
 import type { MediaType, NewItem } from '../db/schema';
 import { MEDIA_TYPES } from '../db/schema';
 import {
@@ -49,6 +49,8 @@ import { parseDetails } from '../lib/share';
 import { parseCustom } from '../lib/custom';
 import { mediaLabel } from '../views/i18n';
 import { page, todayOf } from '../views/layout';
+import { importRowProblem, tooLongReason } from '../lib/limits';
+import { MAX_SERIES_NAME } from '../lib/series';
 
 const importexport = new Hono<AppEnv>();
 
@@ -306,6 +308,9 @@ importexport.post('/api/import', async (c) => {
           : null,
     ),
   };
+  // rows left out for a value longer than its field takes (§16 #123), by what was too long: each is skipped whole and
+  // counted — never cut to fit — and the preview and the result name the field and its limit
+  const tooLong = new Map<string, number>();
   for (const row of rows) {
     if (format === 'calibre') {
       const accepted = acceptCalibreRow(row, calibre);
@@ -326,9 +331,15 @@ importexport.post('/api/import', async (c) => {
             : format === 'librarything'
               ? mapLibraryThingRow(row)
               : mapLibibRow(row, opts);
-    if (m) mapped.push(m);
+    const long = m ? importRowProblem(m, MAX_SERIES_NAME) : null;
+    if (long) {
+      const reason = tooLongReason(long);
+      tooLong.set(reason, (tooLong.get(reason) ?? 0) + 1);
+      skipped++;
+    } else if (m) mapped.push(m);
     else skipped++;
   }
+  const leftOut = [...tooLong].map(([reason, rows]) => ({ reason, rows }));
 
   // Whose each read and review becomes (§16 #43): a Nalanda export names its members, and in an admin's import a name
   // that is a member here keeps them; everything else — another name, a file that names nobody, or any import by a
@@ -362,9 +373,12 @@ importexport.post('/api/import', async (c) => {
       format,
       mapped: mapped.length,
       skipped,
+      tooLong: leftOut,
       byType,
       merged: match?.merged ?? shelved?.merged ?? 0,
       fresh: match?.inserted ?? shelved?.inserted ?? 0,
+      // matched books whose notes have no room left for the file's (§16 #123): the rest of the row still merges
+      notesFull: match?.notesFull ?? 0,
       // a Calibre file (§16 #124): what its matched books would gain, how they are held, and how its ratings were read
       ...(shelved
         ? {
@@ -423,8 +437,8 @@ importexport.post('/api/import', async (c) => {
 
   // `format` too: after a failed batch the page says what a re-run would do, which depends on it (public/import.js)
   if (isGoodreads) {
-    const { inserted, merged, reads, dated, unknown } = await mergeImportItems(c.env.DB, withOwners, false, writerOf(c), dates, { fields: customFields, mayCreate });
-    return c.json({ inserted, merged, reads, skipped, dated: dates ? dated : 0, format, unknown });
+    const { inserted, merged, reads, dated, unknown, notesFull } = await mergeImportItems(c.env.DB, withOwners, false, writerOf(c), dates, { fields: customFields, mayCreate });
+    return c.json({ inserted, merged, reads, skipped, tooLong: leftOut, notesFull: notesFull ?? 0, dated: dates ? dated : 0, format, unknown });
   }
   if (format === 'calibre') {
     const done = await mergeCalibreItems(c.env.DB, withOwners, false, writerOf(c), { fields: customFields, mayCreate });
@@ -433,7 +447,7 @@ importexport.post('/api/import', async (c) => {
   // the fields the batch's unrecognised columns need are made at the head of the items' own batch (§16 #39, #119)
   const planned = withUnknownColumns(c.env.DB, withOwners, customFields, mayCreate);
   const inserted = (await importItems(c.env.DB, planned.rows, [], planned.lead)).length;
-  return c.json({ inserted, merged: 0, skipped, format, unknown: planned.report });
+  return c.json({ inserted, merged: 0, skipped, tooLong: leftOut, format, unknown: planned.report });
 });
 
 /**
@@ -459,7 +473,8 @@ importexport.post('/api/import/kindle', async (c) => {
   if (!Number.isInteger(libraryId)) return c.json({ error: 'libraryId required.' }, 400);
   if (!(await getLibrary(c.env.DB, libraryId))) return c.json({ error: 'No such shelf.' }, 400);
   const result = await importKindle(c.env.DB, books, { libraryId, userId: c.get('user').id, today: todayOf(c) }, body.dryRun === true);
-  return c.json({ ...result, skipped: sent.length - books.length });
+  // books left out for a title or an author longer than an item's may be (§16 #123): counted among `skipped`, and by themselves
+  return c.json({ ...result, skipped: sent.length - books.length, tooLong: sent.filter(kindleBookTooLong).length });
 });
 
 /**

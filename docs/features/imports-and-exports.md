@@ -21,7 +21,12 @@ that field on under Members. The preview names the fields it would make and ever
 leave out, with why — the household already has its ten fields; you are a member (only an admin's
 import adds a field: it fills the ones already here); the header is longer than a field's name; a
 value is longer than 500 characters. A reading-site row that matches a book already here brings
-none of them. `Location` and `Notes` land in those fields in every format, and anything else
+none of them. **A row with a value longer than its field takes is left out whole**
+([#123](../decisions/123-field-length-limits.md)) — a title over 500 characters, a description,
+notes or a review over 10,000, a tag over 100 — and counted by what was too long, in the preview
+and the result; an import never cuts a value to fit. An export of an item stored before the limits
+existed, with such a value, is left out the same way when it is imported: shorten it on the item's
+edit form first. `Location` and `Notes` land in those fields in every format, and anything else
 private a file might carry (reads and their dates, reviews, loans, plays, grades, prices, who added
 it) goes to its own place or is dropped — never details, never a field. A spreadsheet's `Author`
 and `ISBN` columns are read as the creators and the ISBN.

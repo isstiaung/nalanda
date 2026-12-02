@@ -22,6 +22,8 @@ import { linkInsertStatements, type PersonWant, wantInsertStatements } from './w
 import { cellPlay, playInsertStatements, playsRangeSql, type PlayRangeRow } from './plays';
 import { customFieldsOf, customFieldsStatement } from './custom';
 import { CUSTOM_FIELD_LIMIT, planUnknownColumns, type UnknownReport } from '../../lib/custom';
+import { assertImportRow, ITEM_TEXT_LIMITS } from '../../lib/limits';
+import { MAX_SERIES_NAME } from '../../lib/series';
 
 // ---------- want lists and purchase links (ARCH.md §16 #53) ----------
 
@@ -291,9 +293,20 @@ const MAX_PROGRESS_ROWS = 5_000;
  * there left the items committed without them — and a restore's trash row gone. The ids the rows were given, in
  * their order, from the batch's own results. `lead` goes before every item — the custom fields its rows' unrecognised
  * columns need (withUnknownColumns, §16 #119) — and `extra` after them all.
+ *
+ * Every row is held to the fields' length limits (§16 #123) — the last guard behind the import route's own check,
+ * which leaves such a row out and says so — unless `stored` says the rows are this database's own, coming back: a
+ * restore from the trash brings an item back as it was, whatever its lengths were before there were limits.
  */
-export async function importItems(d1: D1Database, rows: ImportRow[], extra: D1PreparedStatement[] = [], lead: D1PreparedStatement[] = []): Promise<number[]> {
+export async function importItems(
+  d1: D1Database,
+  rows: ImportRow[],
+  extra: D1PreparedStatement[] = [],
+  lead: D1PreparedStatement[] = [],
+  opts: { stored?: boolean } = {},
+): Promise<number[]> {
   if (!rows.length) return [];
+  if (!opts.stored) for (const r of rows) assertImportRow(r, MAX_SERIES_NAME);
   const writes: D1PreparedStatement[] = [...lead];
   const itemAt: number[] = []; // each row's item insert, as an index into the batch's results
   for (const r of rows) {
@@ -413,7 +426,7 @@ export class TitleIndex<T = number> {
  * `unknown`: what became of the unrecognised columns of the rows that were **added** (§16 #119), when the caller
  * passed the household's fields — a row merged onto a book already here brings its reading and nothing else, as ever.
  */
-export type MergeImportResult = { inserted: number; merged: number; reads: number; dated: number; unknown?: UnknownReport };
+export type MergeImportResult = { inserted: number; merged: number; reads: number; dated: number; unknown?: UnknownReport; notesFull?: number };
 
 /** What a row says about reading, for one that came without a Goodreads reading (a test, or an older caller). */
 const readingOf = (item: NewItem): GoodreadsReading => ({
@@ -469,6 +482,8 @@ export async function mergeImportItems(
   custom?: { fields: CustomField[]; mayCreate: boolean },
 ): Promise<MergeImportResult> {
   if (!rows.length) return { inserted: 0, merged: 0, reads: 0, dated: 0 };
+  // the last guard (§16 #123), for the rows merged as for the ones added: the route leaves an over-long row out first
+  for (const r of rows) assertImportRow(r, MAX_SERIES_NAME);
   const dbi = db(d1);
   const person = rows[0]!.item.addedBy ?? null;
 
@@ -516,17 +531,34 @@ export async function mergeImportItems(
     merges.push({ id, set, tags: r.tags, readings: readingsOf(r) });
   }
 
-  // the importer's reads already here for the books that matched: one query, the ids as one JSON parameter
+  // the importer's reads already here for the books that matched: one query, the ids as one JSON parameter — and, in
+  // the same call, which matched books' notes have no room for the file's (§16 #123): the household's notes are kept
+  // and the file's added after them (§16 #87), and a note that would take them past what notes hold is left out and
+  // counted, never cut and never the reason a row's reading isn't merged. A note already there is no addition.
   const readsHere = new Map<number, ReadRow[]>();
+  let notesFull = 0;
   if (merges.length) {
-    const found = await d1
-      .prepare(
-        `SELECT item_id AS itemId, id, status, began_on AS beganOn, ended_on AS endedOn FROM reads
-         WHERE item_id IN (SELECT value FROM json_each(?1)) AND reader_id IS ?2 ORDER BY id`,
-      )
-      .bind(JSON.stringify([...new Set(merges.map((m) => m.id))]), person)
-      .all<ReadRow & { itemId: number }>();
-    for (const { itemId, ...read } of found.results) readsHere.set(itemId, [...(readsHere.get(itemId) ?? []), read]);
+    const noted = merges.map((m, i) => ({ i, id: m.id, notes: m.set.notes })).filter((m) => m.notes);
+    const [found, full] = await d1.batch([
+      d1
+        .prepare(
+          `SELECT item_id AS itemId, id, status, began_on AS beganOn, ended_on AS endedOn FROM reads
+           WHERE item_id IN (SELECT value FROM json_each(?1)) AND reader_id IS ?2 ORDER BY id`,
+        )
+        .bind(JSON.stringify([...new Set(merges.map((m) => m.id))]), person),
+      d1
+        .prepare(
+          `SELECT json_extract(j.value, '$.i') AS i FROM json_each(?1) AS j JOIN items ON items.id = json_extract(j.value, '$.id')
+           WHERE items.notes IS NOT NULL AND items.notes <> '' AND instr(items.notes, json_extract(j.value, '$.notes')) = 0
+             AND length(items.notes) + 2 + length(json_extract(j.value, '$.notes')) > ?2`,
+        )
+        .bind(JSON.stringify(noted), ITEM_TEXT_LIMITS.notes),
+    ]);
+    for (const { itemId, ...read } of (found?.results ?? []) as Array<ReadRow & { itemId: number }>) readsHere.set(itemId, [...(readsHere.get(itemId) ?? []), read]);
+    for (const { i } of (full?.results ?? []) as Array<{ i: number }>) {
+      delete merges[i]!.set.notes;
+      notesFull++;
+    }
   }
   // Reconciled row by row against a working copy, so a second row for the same book (two editions matching one
   // item) sees what the first added — and may date a read the first made, which is still only a planned insert.
@@ -575,9 +607,11 @@ export async function mergeImportItems(
             .prepare(
               `UPDATE items SET notes = CASE WHEN notes IS NULL OR notes = '' THEN ?2 ELSE notes || char(10) || char(10) || ?2 END,
                  updated_at = datetime('now')
-               WHERE id = ?1 AND (notes IS NULL OR instr(notes, ?2) = 0)`,
+               WHERE id = ?1 AND (notes IS NULL OR instr(notes, ?2) = 0)
+                 AND (notes IS NULL OR notes = '' OR length(notes) + 2 + length(?2) <= ?3)`,
             )
-            .bind(m.id, m.set.notes),
+            // the room is checked again as it is written: two rows of one batch for one book each add a note
+            .bind(m.id, m.set.notes, ITEM_TEXT_LIMITS.notes),
         );
       const reviews = merges
         .filter((m) => m.set.rating != null || m.set.review)
@@ -608,7 +642,7 @@ export async function mergeImportItems(
   // the new books' unrecognised columns (§16 #119): fields made, if any, at the head of the inserts' own batch
   const planned = custom ? withUnknownColumns(d1, inserts, custom.fields, custom.mayCreate) : null;
   if (!dryRun) await importItems(d1, planned?.rows ?? inserts, [], planned?.lead ?? []);
-  return { inserted: inserts.length, merged: merges.length, reads: readChanges, dated: redate.size, ...(planned ? { unknown: planned.report } : {}) };
+  return { inserted: inserts.length, merged: merges.length, reads: readChanges, dated: redate.size, ...(notesFull ? { notesFull } : {}), ...(planned ? { unknown: planned.report } : {}) };
 }
 
 // ---------- Calibre match-and-add import (ARCH.md §16 #124) ----------

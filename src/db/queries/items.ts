@@ -18,6 +18,7 @@ import { redateReviewActivity, refreshReviewState, reviewInsertStatements, revie
 import { wantInsertStatements } from './wants';
 import { editionInsertStatements } from './importexport';
 import { type Deleter, HISTORY_DAYS, TRASH_DAYS, trashItems } from './trash';
+import { assertItemText, assertTags, assertText, MAX_REVIEW } from '../../lib/limits';
 
 // ---------- items ----------
 
@@ -260,6 +261,7 @@ export async function getItem(d1: D1Database, id: number): Promise<Item | null> 
  * made it.
  */
 export async function createItem(d1: D1Database, values: NewItem): Promise<Item> {
+  assertItemText(values); // the last guard (§16 #123)
   const reads = readsFromColumns(values.status ?? 'not_started', values.beganOn, values.completedOn);
   const reviews = stampReviews(reviewsFromColumns(values));
   const q = db(d1).insert(s.items).values(withReviewState(withReadState(values, reads), reviews)).returning({ id: s.items.id }).toSQL();
@@ -303,6 +305,7 @@ export function asWriter(d1: D1Database, who: Writer | undefined, writes: D1Prep
 }
 
 export async function updateItem(d1: D1Database, id: number, values: Partial<NewItem>, who?: Writer): Promise<void> {
+  assertItemText(values); // only the columns this write sets (§16 #123)
   const q = db(d1)
     .update(s.items)
     .set({ ...values, updatedAt: sql`(datetime('now'))` })
@@ -464,6 +467,7 @@ export function tagLinkStatements(d1: D1Database, item: number | 'newest', names
  * separate calls, so a failure partway left the item with no tags until it was saved again.
  */
 export async function setItemTags(d1: D1Database, itemId: number, names: string[]): Promise<void> {
+  assertTags(names);
   await d1.batch([d1.prepare('DELETE FROM item_tags WHERE item_id = ?1').bind(itemId), ...tagLinkStatements(d1, itemId, names)]);
 }
 
@@ -482,6 +486,9 @@ export async function createItemWithTags(
   series: SeriesDraft | null = null,
   opts: { wantedBy?: number; before?: D1PreparedStatement[]; after?: D1PreparedStatement[]; editions?: EditionDraft[] } = {},
 ): Promise<number> {
+  // the last guard behind every route's own check (§16 #123): nothing over its limit is written by a caller that forgot
+  assertItemText(values);
+  assertTags(names);
   const reads = readsFromColumns(values.status ?? 'not_started', values.beganOn, values.completedOn);
   const reviews = stampReviews(reviewsFromColumns(values));
   const q = db(d1)
@@ -521,6 +528,7 @@ export async function addScannedItems(d1: D1Database, rows: Array<{ item: NewIte
   const writes: D1PreparedStatement[] = [];
   const itemAt: number[] = []; // each row's insert, as an index into the batch's results
   for (const r of rows) {
+    assertItemText(r.item); // a provider's text arrives fitted (fitCandidate, §16 #123)
     const q = db(d1)
       .insert(s.items)
       .values(withSeries(withReviewState(withReadState(r.item, []), []), r.series))
@@ -569,6 +577,10 @@ export async function updateItemWithTags(
   editions?: EditionDraft[], // undefined leaves "also held as" as it is; a list replaces it (§16 #75)
   who?: Writer, // who is saving, for the item's history (§16 #84)
 ): Promise<boolean> {
+  // the last guard (§16 #123): the columns this write sets, its tags and its review
+  assertItemText(values);
+  assertTags(names);
+  assertText('review', formReview?.review, MAX_REVIEW);
   // reading state and the rating and review come from reads and reviews alone; the series only from `series`
   const {
     status: _s,

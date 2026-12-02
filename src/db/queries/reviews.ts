@@ -5,6 +5,7 @@ import { type Actor, actorBinds, allowed } from './core';
 import { rekeyMoved } from './accounts';
 import type { FormReview } from './items';
 import type { ReviewEntry } from './reads';
+import { assertText, MAX_REVIEW } from '../../lib/limits';
 
 // ---------- reviews (ARCH.md §16 #43) ----------
 
@@ -163,6 +164,7 @@ export async function getReview(d1: D1Database, itemId: number, reviewId: number
  * summary is recomputed in the same batch. True when it changed.
  */
 export async function updateReview(d1: D1Database, itemId: number, reviewId: number, sent: FormReview, by: Actor): Promise<boolean> {
+  assertText('review', sent.review, MAX_REVIEW); // the last guard (§16 #123)
   const binds = [reviewId, itemId, sent.rating, sent.review, ...actorBinds(by)] as const;
   const results = await d1.batch([
     d1

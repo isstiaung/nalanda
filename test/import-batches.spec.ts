@@ -118,6 +118,51 @@ describe('importing a Nalanda export with many loans', () => {
   });
 });
 
+describe('rows with a value longer than its field takes (§16 #123)', () => {
+  it('are left out whole and said by what was too long, in the preview and the result — and a batch stops at a size too', async () => {
+    const admin = await createUser(env.DB, { username: 'admin', passwordHash: 'pbkdf2$1$x$y', role: 'admin', mustChangePassword: false });
+    const cookie = `${SESSION_COOKIE}=${await createSessionToken(env.SESSION_SECRET, admin, Math.floor(Date.now() / 1000))}`;
+    page.library.value = String((await createLibrary(env.DB, 'Main')).id);
+    const csv = [
+      'item_type,title,notes',
+      'book,Fine,',
+      `book,${'x'.repeat(501)},`,
+      `book,${'y'.repeat(600)},`,
+      `book,Long notes,${'n'.repeat(10_001)}`,
+      'book,,no title',
+      // five rows of 600,000 characters of notes: 1.5 million a batch, so two a batch and one — never all in one body
+      ...Array.from({ length: 5 }, (_, i) => `book,Huge ${i},${'h'.repeat(600_000)}`),
+      'book,Also fine,',
+    ].join('\n');
+
+    // the preview's sample is the first batch the import would send
+    page.file.text = async () => csv;
+    page.picked!();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const ctx = createExecutionContext();
+      const res = await app.fetch(new Request(new URL(String(input), 'http://nalanda.test'), { ...init, headers: { ...(init.headers as object), cookie, origin: 'http://nalanda.test' } }), env, ctx);
+      await waitOnExecutionContext(ctx);
+      return res;
+    }) as typeof fetch;
+    try {
+      await page.preview!();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(page.status.textContent).toContain('Sample of the first 7 rows: 1 maps cleanly, 1 would be skipped (no title).');
+    expect(page.status.textContent).toContain('2 rows would be left out: a title longer than 500 characters. Nothing is cut to fit — shorten the value in the file to bring them in.');
+    expect(page.status.textContent).toContain('3 rows would be left out: notes longer than 10,000 characters.');
+
+    const posted = await importFile(csv, cookie);
+    expect(posted.map((b) => b.rows)).toEqual([7, 2, 2]);
+    expect(page.status.textContent).toMatch(/^Done: 2 items added, 1 row skipped \(no title\)\./);
+    expect(page.status.textContent).toContain('2 rows left out: a title longer than 500 characters. Nothing of them was imported, and nothing is cut to fit — shorten the value in the file and import those rows again.');
+    expect(page.status.textContent).toContain('6 rows left out: notes longer than 10,000 characters.');
+    expect((await env.DB.prepare('SELECT title FROM items ORDER BY id').all<{ title: string }>()).results.map((r) => r.title)).toEqual(['Fine', 'Also fine']);
+  });
+});
+
 describe('a Goodreads re-import with "also set the date added" ticked (§16 #90)', () => {
   it('dates a new book from the file always, a book already here only when asked, and says how many', async () => {
     const admin = await createUser(env.DB, { username: 'admin', passwordHash: 'pbkdf2$1$x$y', role: 'admin', mustChangePassword: false });

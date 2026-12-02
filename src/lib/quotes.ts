@@ -4,6 +4,8 @@
 import { isIsoDate } from './reads';
 import { MAX_PROGRESS_PAGE } from './progress';
 
+import { firstChars, longerThan } from './limits';
+
 export const MAX_QUOTE_TEXT = 5_000;
 export const MAX_QUOTE_NOTE = 2_000;
 export const MAX_QUOTE_PAGE = 40;
@@ -32,16 +34,16 @@ export function quoteText(raw: unknown): string | null {
   // the lookbehind starts a run of blanks only at its first one: without it the pattern starts over at every blank of a
   // run that no line break ends, and "a", forty thousand spaces and "b" cost seconds — before the cut to MAX_QUOTE_TEXT
   const t = raw.replace(/\r\n?/g, '\n').replace(/(?<![ \t])[ \t]+\n/g, '\n').trim();
-  return t ? t.slice(0, MAX_QUOTE_TEXT) : null;
+  return t ? firstChars(t, MAX_QUOTE_TEXT) : null; // between two characters, never through one (§16 #123)
 }
 
 /** A page or location as typed or as Kindle wrote it: one line, short; null when empty. */
 export const quotePage = (raw: unknown): string | null =>
-  typeof raw === 'string' && raw.trim() ? raw.replace(/\s+/g, ' ').trim().slice(0, MAX_QUOTE_PAGE) : null;
+  typeof raw === 'string' && raw.trim() ? firstChars(raw.replace(/\s+/g, ' ').trim(), MAX_QUOTE_PAGE) : null;
 
 export const quoteNote = (raw: unknown): string | null => {
   const t = quoteText(raw);
-  return t ? t.slice(0, MAX_QUOTE_NOTE) : null;
+  return t ? firstChars(t, MAX_QUOTE_NOTE) : null;
 };
 
 /** What a form or a file says about one quote, tidied; null when it has no text. */
@@ -106,15 +108,30 @@ export type KindleBook = {
 export type KindleHighlight = { text: string; page: string | null; note: string | null; at: string | null };
 
 export const MAX_KINDLE_BOOKS_PER_REQUEST = 25;
+/** A Kindle book's title and its author, as an item's title and creators (src/lib/limits.ts). */
+const MAX_KINDLE_NAME = 500;
+
+const oneLine = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
+
+/**
+ * A posted Kindle book whose title or author is longer than an item's may be (§16 #123): left out whole and counted,
+ * as a CSV import's row is — it used to be cut at 500 UTF-16 units, through a character now and then.
+ */
+export function kindleBookTooLong(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const b = raw as Record<string, unknown>;
+  return longerThan(oneLine(b.title), MAX_KINDLE_NAME) || longerThan(oneLine(b.author), MAX_KINDLE_NAME);
+}
 export const MAX_KINDLE_HIGHLIGHTS_PER_REQUEST = 2_000;
 
 /** A posted Kindle book, checked field by field; null when it isn't one. */
 export function cleanKindleBook(raw: unknown): KindleBook | null {
   if (!raw || typeof raw !== 'object') return null;
   const b = raw as Record<string, unknown>;
-  const title = typeof b.title === 'string' ? b.title.replace(/\s+/g, ' ').trim().slice(0, 500) : '';
+  if (kindleBookTooLong(raw)) return null;
+  const title = oneLine(b.title);
   if (!title || !Array.isArray(b.highlights)) return null;
-  const author = typeof b.author === 'string' && b.author.trim() ? b.author.replace(/\s+/g, ' ').trim().slice(0, 500) : null;
+  const author = oneLine(b.author) || null;
   const highlights: KindleHighlight[] = [];
   for (const h of b.highlights.slice(0, MAX_QUOTES_PER_ITEM)) {
     if (!h || typeof h !== 'object') continue;

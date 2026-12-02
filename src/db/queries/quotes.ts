@@ -6,7 +6,7 @@ import type { MediaType, ReadStatus } from '../schema';
 import { type Actor, db } from './core';
 import { createItemWithTags } from './items';
 import { asImport, TitleIndex } from './importexport';
-import { progressStatements, refreshReadState, startReadStatements } from './reads';
+import { ADDED_PROGRESS, progressStatements, refreshReadState, startReadStatements } from './reads';
 
 // ---------- quotes and highlights (ARCH.md §16 #77) ----------
 
@@ -176,7 +176,7 @@ export async function importKindle(
       out.quotes += added;
       out.duplicates += quotes.length - added;
       if (start && (results[2]?.meta?.changes ?? 0) > 0) out.started++;
-      const pageAt = 2 + (start ? 2 : 0) + 3;
+      const pageAt = 2 + (start ? 2 : 0) + ADDED_PROGRESS;
       if (page && (results[pageAt]?.meta?.changes ?? 0) > 0) out.pages++;
     } else {
       const newId = await createItemWithTags(

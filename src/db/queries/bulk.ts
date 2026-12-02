@@ -2,6 +2,7 @@
 import { SELECTED } from './core';
 import { asWriter, normalizeTags, type Writer } from './items';
 import { type Deleter, trashItems } from './trash';
+import { assertTags, assertText, ITEM_TEXT_LIMITS } from '../../lib/limits';
 
 // ---------- bulk edit (ARCH.md §16 #47) ----------
 
@@ -43,6 +44,7 @@ function tallied(t: Tally | undefined, covers: string[] = []): BulkResult {
 
 /** Adds each of `names` (normalized, as every tag write) to every selected item that lacks it, in one batch. */
 export async function bulkAddTags(d1: D1Database, ids: number[], names: string[]): Promise<BulkResult> {
+  assertTags(names); // the last guard (§16 #123)
   const json = JSON.stringify(ids);
   const tags = JSON.stringify(normalizeTags(names));
   const lacks = `EXISTS (SELECT 1 FROM json_each(?2) n WHERE NOT EXISTS (
@@ -97,6 +99,7 @@ export async function bulkRemoveTags(d1: D1Database, ids: number[], names: strin
  * counts as moved.
  */
 export async function bulkMove(d1: D1Database, ids: number[], libraryId: number, who?: Writer, location?: string): Promise<BulkResult> {
+  assertText('location', location, ITEM_TEXT_LIMITS.location); // the last guard (§16 #123)
   const json = JSON.stringify(ids);
   const there = location === undefined ? 'library_id <> ?2' : '(library_id <> ?2 OR location IS NOT ?3)';
   const moves = `${there} AND EXISTS (SELECT 1 FROM libraries WHERE id = ?2)`;

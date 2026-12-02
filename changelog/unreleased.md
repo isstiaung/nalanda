@@ -5,6 +5,13 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Security
 
+- **Forms no longer read a request body of any size.** The forms anyone can post without signing in — login, setup,
+  pairing a device, a one-time link, the recovery code — read the whole body they were sent, however large, before
+  doing anything else. Each now reads at most 16 KB, counted as it arrives (so a body sent in chunks, or one that
+  lies about its length, is counted too), and answers 413 past that before touching the database or hashing a
+  password. Signed-in requests have ceilings as well: 1 MB for a form, 8 MB for a photo or font upload or a batch of
+  import rows (ARCH.md §16 #123).
+
 - **The login throttle can no longer be made to spend the day's database reads.** Someone with an IPv6 line — which
   has 2^64 addresses to itself — could send each login from a new address under a made-up username: neither count of
   ten ever filled, every request hashed a password and left a row, and every check read the whole table, so about
@@ -30,6 +37,19 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Upgrading
 
+- **No migration for the new length limits, and nothing stored is changed or cut.** An item saved before with a
+  value over a limit keeps it: it still shows, searches, exports, lends, moves and comes back from the trash as it
+  was. Its **edit form will refuse to save until that field is shortened** — the message names the field and its
+  length, with the whole value in the field — and an export of it is left out, by name, when imported. To find them
+  first, run this against your database (`npm run wrangler:remote -- d1 execute DB --command "…"`, read-only):
+  `SELECT id, title FROM items WHERE length(title) > 500 OR length(creators) > 500 OR length(publisher) > 500 OR
+  length(location) > 500 OR length(original_title) > 500 OR length(description) > 10000 OR length(notes) > 10000 OR
+  length(review) > 10000;` — a household that never pasted a very long text into one of these has none.
+- **Migration 0069** adds three empty tables for KOReader's progress sync — `kosync_devices`, `kosync_documents` and
+  `kosync_attempts` — and their indexes. It changes no data and needs no backup beyond your usual one. `npm run backup`
+  now carries the first two (the third is transient, as `login_attempts` is). KOReader talks to `/kosync/…` on your
+  library's own address; if a Cloudflare rule or a proxy in front of it challenges or blocks non-browser clients
+  (Bot Fight Mode, a WAF challenge), allow that path.
 - **Nothing already imported changes.** The new rule for unrecognised CSV columns (above) applies to imports
   from now on; there is no migration, and whatever an earlier import put into an item's details stays there and
   stays public. To see what your share pages show from details, open any shared item's page signed out — or look
@@ -63,6 +83,19 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   offline. Nothing to do.
 
 ### Changed
+
+- **Every text field now has a length limit, and a value over it is refused — never cut** (ARCH.md §16 #123). A
+  title, original title, creators, publisher and location take 500 characters; a description, private notes and a
+  review 10,000; a tag 100; a series' name 200; a share link's name 500; a borrower's or lender's name and contact
+  200. Characters are counted as you see them — an emoji or a Tamil letter is one. A form that is over says which
+  field, how long it is and the most it takes, and shows everything you typed again so nothing is lost. **An import
+  leaves out a row with an over-long value, whole,** and the preview and the result say how many and why ("3 rows
+  left out: a title longer than 500 characters") — shorten the value in the file and import those rows again. A
+  description that comes from Open Library, Google Books or another household and is too long is shortened at the
+  end of a sentence, with an ellipsis, so adding a book from a scan never fails on it (BoardGameGeek's, which must
+  not be altered, is left out instead). A saved view's name, a borrow's details and an API token's name, which used
+  to be cut silently, are now refused the same way. Until now most of these fields took any length, and one very
+  long title made every page that lists it slow for everyone.
 
 - **Opening a page no longer changes anything.** Four pages used to write as they were opened; now each asks with a
   small request of its own once you are looking at it (ARCH.md §16 #120). **Notifications** and **Feed** are marked
@@ -182,6 +215,16 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   your Calibre custom columns are kept as private custom fields. The column names were taken from Calibre's
   documentation rather than a real export, so the preview is worth a look before the first import
   ([runbook](../runbooks/import-from-calibre.md), ARCH.md §16 #124).
+
+- **Reading progress from KOReader.** KOReader — free reading software for Kobo, Kindle and PocketBook e-readers and
+  for Android — can now send the page you reach in an e-book to Nalanda, so your reading moves on as you read. Under
+  **Account → KOReader**, add a device: Nalanda shows a server address, a username and a password, once, to type into
+  KOReader's **Progress sync** (Custom sync server, then Login). Each book KOReader reports is listed there as "A book
+  on Kobo, 41% through" — KOReader never sends a title — until you say which of your books it is; from then on its
+  page is recorded on your own reading: a read started for you if you had none, pages forward only, one entry a book
+  a day. Two devices of yours keep each other's place through Nalanda. A device can do nothing else; revoke it on
+  Account, and it goes with the member. Nothing new reaches share pages or connections beyond the reading itself,
+  under the switches you already have (ARCH.md §16 #116).
 
 - **Ratings and reviews on a share link — off until you turn it on.** A new switch under **Shared links** gives every
   shelf and tag link a Ratings and reviews page (`/share/…/reviews`) and an Atom and an RSS feed, linked from its share

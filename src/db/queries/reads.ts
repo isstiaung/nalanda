@@ -487,13 +487,19 @@ export async function addProgress(
     // updated_at is deliberately untouched: connections see it, and a page is its own entry, not an edit of the book
     refreshReadState(d1, [itemId]),
   ]);
-  return (results[3]?.meta.changes ?? 0) > 0;
+  return (results[ADDED_PROGRESS]?.meta.changes ?? 0) > 0;
 }
 
+/** Which of progressStatements() inserts the page: its result's `changes` says whether it was recorded. */
+export const ADDED_PROGRESS = 3;
+
 /**
- * addProgress's statements, the refresh left to the caller; the page's own INSERT is the fourth. `back` is the Kindle
- * import's (§16 #125): the page dated `back.at` — when the clipping was made — and recorded only past every page the
- * read has and on or after the day it began, so a page from a file never moves anyone backwards.
+ * addProgress()'s statements, the refresh left to the caller, for every path that records a page: addProgress itself,
+ * a KOReader sync (which adds to the same batch which entry it made, §16 #116) and the Kindle import (which adds the
+ * read's start and its quotes, §16 #125). The page is statement ADDED_PROGRESS; a caller ends its batch with
+ * refreshReadState(). `back` is the Kindle import's: the page dated `back.at` — when the clipping was made — and
+ * recorded only past every page the read has and on or after the day it began, so a page from a file never moves
+ * anyone backwards.
  */
 export function progressStatements(
   d1: D1Database,

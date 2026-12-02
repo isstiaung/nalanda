@@ -1966,6 +1966,12 @@ a.want-note { text-decoration: underline; text-underline-offset: 2px; }
 .token-list li, .device-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
 .token-secret { display: inline-block; padding: 0.35rem 0.5rem; font-size: 13px; user-select: all; }
 
+/* KOReader's progress sync on Account (ARCH.md §16 #116): the three things to type, as a definition list and steps;
+   the books a device reported, each a row of the token list with its two actions kept together. */
+.koreader-fresh .props { margin: 0.5rem 0; }
+.koreader-steps { margin: 0.5rem 0; padding-left: 1.4rem; display: grid; gap: 0.3rem; }
+h2.koreader-books { margin-top: 1.5rem; }
+
 /* ── now reading & playing (ARCH.md §16 #104) ────────────────────────────────
    A card a read or a played game or record, its cover beside it as a want list's; two to a row where there's room.
    Its one action — record a page, log a play — at the foot of the card. */

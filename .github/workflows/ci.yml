@@ -58,6 +58,11 @@ jobs:
       # vitest-pool-workers boots workerd and applies migrations/ to a fresh D1
       - run: npm test
 
+      # The suite as it will run a month and a year from now (vitest.config.ts moves both clocks): a test that fails
+      # only because the calendar moved is found before its day. On the weekly run and by hand — it triples the time.
+      - if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: npm run test:ahead
+
   # The runtime half (ARCH.md §18): axe-core on every page, both themes, desktop and phone
   # widths. Its own job so a slow browser run never holds up the type-check and tests. It
   # starts `wrangler dev` on 127.0.0.1:8817 with a throwaway state directory and a

@@ -5,6 +5,8 @@ import * as s from '../schema';
 import type { Item, NewItem, Series } from '../schema';
 import { db } from './core';
 import { asWriter, type Writer } from './items';
+import { assertText } from '../../lib/limits';
+import { MAX_SERIES_NAME } from '../../lib/series';
 
 // ---------- series (ARCH.md §16 #52) ----------
 
@@ -127,6 +129,7 @@ export async function seriesForIds(d1: D1Database, ids: Array<number | null>): P
  * route checks the series exists first.
  */
 export async function updateSeries(d1: D1Database, id: number, name: string, total: number | null, who?: Writer): Promise<number | null> {
+  assertText('name', name, MAX_SERIES_NAME); // the last guard (§16 #123)
   const key = seriesKey(name);
   const other = 'EXISTS (SELECT 1 FROM series WHERE key = ?2 AND id <> ?1)';
   const results = await d1.batch(asWriter(d1, who, [

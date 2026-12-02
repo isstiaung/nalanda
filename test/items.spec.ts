@@ -247,7 +247,7 @@ describe('the form’s tags', () => {
     const base = { title: 'Tagged', libraryId: String(lib.id), mediaType: 'book', status: 'not_started' };
     const added = await post('/items', { ...base, tags: Array.from({ length: 51 }, (_, i) => `t${i}`).join(',') }, cookie);
     expect(added.status).toBe(400);
-    expect(await added.text()).toContain('An item takes up to 50 tags, each up to 100 characters.');
+    expect(await added.text()).toContain('An item takes up to 50 tags.');
     expect((await env.DB.prepare('SELECT count(*) AS n FROM items').first<{ n: number }>())!.n).toBe(0);
     const ok = await post('/items', { ...base, tags: Array.from({ length: 50 }, (_, i) => `t${i}`).join(',') }, cookie);
     expect(ok.status).toBe(302);
