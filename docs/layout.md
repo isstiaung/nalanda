@@ -78,6 +78,11 @@ src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's devi
                    lifecycles.ts (every status column that moves, as data: its states and each move's from and to —
                    borrow requests, recommendations, connections; src/db takes them from here, docs/state-machines.md
                    draws them, ARCH.md §16 #105),
+                   limits.ts (every free-text field's length limit, in characters, and the three things done about
+                   one: the form's refusal, the import's skipped row, the writing functions' last guard — and fitText,
+                   for a provider's or a peer's text alone — ARCH.md §16 #123),
+                   body.ts (how much of a POST's body is read: readLimited, the public forms' 16 KB and the signed-in
+                   ceilings, as the two middlewares src/index.ts registers — §16 #123),
                    links.ts (purchase links: the http(s) check, the export's want and link cells — §16 #53),
                    dates.ts (how every page writes a date: 2026-09-28, and 2026-09-28 18:28 with a time —
                    display only; public/scan-review.js writes a scan's time the same way — and today

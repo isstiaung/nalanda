@@ -1,4 +1,5 @@
 import type { MediaType } from '../db/schema';
+import { fitItemText, fitText, ITEM_TEXT_LIMITS } from '../lib/limits';
 import { MAX_TITLE_PARSED, type SeriesDraft } from '../lib/series';
 
 /** A normalized lookup result, ready to prefill the add-item confirm form. */
@@ -152,8 +153,17 @@ export function cleanDescription(raw: string | null | undefined): string | null 
     .replace(/`([^`]*)`/g, '$1')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-  return text.length >= MIN_DESCRIPTION ? text : null;
+  // and it fits what a description takes (§16 #123): a provider's text is shortened at a sentence, never refused —
+  // nobody here typed it, and an add must not fail on it
+  return text.length >= MIN_DESCRIPTION ? fitText(text, ITEM_TEXT_LIMITS.description) : null;
 }
+
+/**
+ * A candidate whose text fits what an item's fields take (ARCH.md §16 #123): every provider's record passes through
+ * here as it is made, so whatever a lookup, a search or the backfill hands on can be stored as it is. A title, a list
+ * of creators or a description over its limit is shortened at a sentence or a word, with an ellipsis (fitText).
+ */
+export const fitCandidate = (c: Candidate): Candidate => fitItemText(c);
 
 /**
  * Where a candidate's cover preview is loaded from, by the browser, before anything is stored (`coverUrl` above is the

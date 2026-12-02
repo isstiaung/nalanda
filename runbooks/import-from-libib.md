@@ -46,6 +46,12 @@ so a do-over is just delete-and-retry.
 
 Rows without a title are skipped and counted; nothing is silently dropped.
 
+A row with a value longer than its field takes — a title, creators or publisher over 500 characters, a
+description, notes or a review over 10,000, a tag over 100, a series' name over 200 — is **left out whole and
+counted**, with the field named, in the preview and in the result ("3 rows left out: a title longer than 500
+characters"); nothing is ever cut to fit (ARCH.md §16 #123). Shorten the value in the file and import those rows
+again.
+
 A **Nalanda export that lost a column** in a spreadsheet (`details`, say) is no longer recognised
 as one and is read as a libib file — the preview says so. Its type, identifiers, dates, location,
 notes and price still map, and nothing private reaches details; but its reads, reviews, loans,

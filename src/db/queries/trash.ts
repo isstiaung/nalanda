@@ -303,10 +303,17 @@ export async function restoreFromTrash(d1: D1Database, trashId: number, members:
   // the pages are inserted after it, so it is written back from the snapshot once they are
   const latestPage = typeof rest['progressPage'] === 'number' ? rest['progressPage'] : null;
   try {
-    const [id] = await importItems(d1, [importRow], [
-      ...(latestPage === null ? [] : [d1.prepare('UPDATE items SET progress_page = ?1 WHERE id = (SELECT max(id) FROM items)').bind(latestPage)]),
-      d1.prepare('DELETE FROM trash WHERE id = ?1').bind(trashId),
-    ]);
+    const [id] = await importItems(
+      d1,
+      [importRow],
+      [
+        ...(latestPage === null ? [] : [d1.prepare('UPDATE items SET progress_page = ?1 WHERE id = (SELECT max(id) FROM items)').bind(latestPage)]),
+        d1.prepare('DELETE FROM trash WHERE id = ?1').bind(trashId),
+      ],
+      [],
+      // what was stored comes back as it was, limits or not (§16 #123): a title from before there were any is still its title
+      { stored: true },
+    );
     return id === undefined ? { refused: 'gone' } : { id };
   } catch (err) {
     if (refusedBy(err, 'items.title')) return { refused: 'gone' }; // restored or purged since it was read

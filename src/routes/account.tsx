@@ -37,6 +37,7 @@ import { VERSION } from '../version';
 import { invalid } from '../views/components';
 import { Fill, useI18n } from '../views/i18n';
 import { page } from '../views/layout';
+import { longerThan } from '../lib/limits';
 
 const account = new Hono<AppEnv>();
 
@@ -412,9 +413,11 @@ account.post('/account/tokens', async (c) => {
   const user = c.get('user');
   if (user.mustChangePassword) return c.redirect('/account');
   const body = await c.req.parseBody();
-  const name = String(body['name'] ?? '').trim().slice(0, MAX_TOKEN_NAME);
+  const name = String(body['name'] ?? '').trim();
   const { t } = c.get('i18n');
   if (!name) return accountPage(c, { tokenError: t('account.token_name_required') });
+  // refused over its length, never cut (§16 #123): the cut was in UTF-16 units, through an emoji now and then
+  if (longerThan(name, MAX_TOKEN_NAME)) return accountPage(c, { tokenError: t('account.token_name_long', { max: MAX_TOKEN_NAME }) });
   const token = newApiToken();
   const id = await createApiToken(c.env.DB, user, name, await hashApiToken(token));
   if (id === null) return accountPage(c, { tokenError: t('account.tokens_full', { max: MAX_API_TOKENS }) });

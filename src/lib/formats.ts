@@ -2,6 +2,7 @@
 // of codes on the item, and "also held as", the other editions' identifiers that find the one item again. One item
 // per work: editions are facts about it, never items of their own.
 import type { MediaType } from '../db/schema';
+import { firstChars } from './limits';
 
 export type Format = { code: string; label: string };
 
@@ -121,10 +122,10 @@ export function cleanEditionIsbn(raw: unknown): string | null {
 
 /** A line as typed, tidied: a code only of this kind's, an identifier only as cleanEditionIsbn takes it; null when empty. */
 export function cleanEdition(mediaType: MediaType, raw: Partial<Record<keyof EditionDraft, unknown>>): EditionDraft | null {
-  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT) : null);
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? firstChars(v.replace(/\s+/g, ' ').trim(), MAX_TEXT) : null);
   const code = typeof raw.format === 'string' ? raw.format.trim().toLowerCase() : '';
   const format = FORMATS[mediaType].some((f) => f.code === code) ? code : null;
-  const e: EditionDraft = { format, isbn: cleanEditionIsbn(raw.isbn), publisher: text(raw.publisher), year: text(raw.year)?.slice(0, 20) ?? null };
+  const e: EditionDraft = { format, isbn: cleanEditionIsbn(raw.isbn), publisher: text(raw.publisher), year: firstChars(text(raw.year) ?? '', 20) || null };
   return e.format || e.isbn || e.publisher || e.year ? e : null;
 }
 

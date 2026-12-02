@@ -47,6 +47,7 @@ import tagRoutes from './routes/tags';
 import wantRoutes from './routes/wants';
 import yearReviewRoutes from './routes/yearreview';
 import { displayFaceSheet } from './views/layout';
+import { publicBodyLimit, signedInBodyLimit } from './lib/body';
 
 const app = new Hono<AppEnv>();
 
@@ -122,6 +123,10 @@ app.use(async (c, next) => {
 
 /** The POSTs public/shown.js sends (§16 #120): none writes anything a share page shows. */
 const SHOWN_POSTS: ReadonlySet<string> = new Set(['/notifications/seen', '/feed/seen', '/feed/pull']);
+
+// A public POST — login, setup, pairing, a one-time link, recovery — reads at most a few kilobytes of body, counted
+// as it arrives, and answers 413 past that before its handler runs: no D1 call, no PBKDF2 (§16 #123).
+app.use(publicBodyLimit);
 
 // ---- public: setup/login/logout, share links, cover images, the household's display fonts ----
 app.route('/', authRoutes);
@@ -221,6 +226,10 @@ app.use(async (c, next) => {
 function mustChangeMayReach(method: string, path: string): boolean {
   return method === 'POST' ? path === '/account/password' : path === '/account';
 }
+
+// …and a signed-in one at most what its kind takes: a megabyte of form, eight of an upload or of an import's JSON
+// batch (§16 #123). After the session check, so nobody signed out has a body read at all.
+app.use(signedInBodyLimit);
 
 app.route('/', dashboardRoutes);
 app.route('/', goalRoutes);

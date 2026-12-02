@@ -5,6 +5,7 @@ import type { Item, ItemStatus, MediaType, Share } from '../schema';
 import { PLAYABLE_TYPES } from '../../lib/plays';
 import { db } from './core';
 import { type ItemFilters, itemFilterWhere } from './items';
+import { assertText, MAX_SHARE_NAME, MAX_TAG } from '../../lib/limits';
 
 // ---------- share views ----------
 
@@ -24,6 +25,9 @@ export type NewShare = {
 };
 
 export async function createShare(d1: D1Database, values: NewShare): Promise<Share> {
+  // the last guard (§16 #123): a link's name is the public page's title
+  assertText('name', values.name, MAX_SHARE_NAME);
+  assertText('tag', values.tag, MAX_TAG);
   const [row] = await db(d1).insert(s.shares).values(values).returning();
   if (!row) throw new Error('failed to create share');
   return row;

@@ -23,6 +23,7 @@ import { shareScopeLabel } from '../views/components';
 import { page } from '../views/layout';
 import { ledgerDate } from '../lib/dates';
 import type { SiteSettings } from '../db/queries';
+import { MAX_SHARE_NAME, MAX_TAG, textProblem, tooLongSentence } from '../lib/limits';
 
 /**
  * The switches Shared links saves, by the name its form posts as `setting`: each form holds one checkbox, named as the
@@ -342,6 +343,10 @@ shares.post('/shares', async (c) => {
   const lib = Number.isInteger(libraryId) ? await getLibrary(c.env.DB, libraryId) : null;
   if (!lib && !tag) return c.text('No such shelf.', 400);
   const name = str('name') || lib?.name || tag;
+  // the link's name is the public page's title, and the tag one a tag could be (§16 #123): refused over its length,
+  // as a shelf's name is, never cut
+  const long = textProblem('name', 'link’s name', name, MAX_SHARE_NAME) ?? textProblem('tag', 'tag', tag, MAX_TAG);
+  if (long) return c.text(tooLongSentence(long), 400);
   await createShare(c.env.DB, {
     token: newShareToken(),
     name,

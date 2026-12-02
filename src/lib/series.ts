@@ -1,5 +1,6 @@
 // Series (ARCH.md §16 #52): an item's place in one, and what the household's volumes say about the rest — which
 // numbers are missing, and which volume a member reads next. Pure functions: the queries live in src/db/queries.ts.
+import { longerThan, type TooLong, textProblem } from './limits';
 import { cleanVisibleText } from './names';
 
 /** Longest series name kept; a longer one is cut here, as every other place names reach the page. */
@@ -20,6 +21,24 @@ export type SeriesDraft = { name: string; number: number | null; total?: number 
  */
 export function cleanSeriesName(raw: unknown): string | null {
   return typeof raw === 'string' ? cleanVisibleText(raw, MAX_SERIES_NAME) : null;
+}
+
+/**
+ * A file's series name, tidied but whole (§16 #123): one longer than a name may be is kept as long as it is, for the
+ * import to see and leave its row out — cleanSeriesName() would cut it, and a file's value is never cut.
+ */
+export function wholeSeriesName(raw: unknown): string | null {
+  return typeof raw === 'string' ? cleanVisibleText(raw, Number.MAX_SAFE_INTEGER) : null;
+}
+
+/**
+ * A series name someone typed, or a file gave, that is longer than a name may be (§16 #123) — measured as it would be
+ * stored, tidied — or null. cleanSeriesName() cuts at the same length, which is right for a provider's text and for
+ * the key; a form refuses instead, and an import leaves the row out, so nothing a person wrote is shortened unasked.
+ */
+export function seriesNameProblem(raw: unknown): TooLong | null {
+  if (typeof raw !== 'string' || !longerThan(raw, MAX_SERIES_NAME)) return null;
+  return textProblem('seriesName', 'series name', cleanVisibleText(raw, Number.MAX_SAFE_INTEGER), MAX_SERIES_NAME);
 }
 
 /** What makes two names one series: case and spacing don't. Unicode-aware, where SQLite's NOCASE folds ASCII only. */
@@ -65,7 +84,10 @@ export function parseTitleSeries(title: string): { title: string; series: Series
   const first = m[2]!.split(';')[0]!;
   const part = /^(.*\S),?\s+#\s*([0-9][0-9.]*(?:\s*[-–]\s*[0-9][0-9.]*)?)\s*$/.exec(first.trim());
   if (!part) return null;
-  const name = cleanSeriesName(part[1]!.replace(/,\s*$/, ''));
+  const named = part[1]!.replace(/,\s*$/, '');
+  // a suffix longer than a series' name may be is no series: the title stays whole, nothing cut to make one (§16 #123)
+  if (seriesNameProblem(named)) return null;
+  const name = cleanSeriesName(named);
   if (!name) return null;
   const number = /[-–]/.test(part[2]!) ? null : (parseSeriesNumber(part[2]) ?? null);
   return { title: m[1]!, series: { name, number } };

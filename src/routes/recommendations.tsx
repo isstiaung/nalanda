@@ -54,6 +54,7 @@ import { cspAllowImages } from '../lib/csp';
 import { page, PullNews } from '../views/layout';
 import { TheirCover } from './borrowing';
 import { ledgerDate } from '../lib/dates';
+import { fitItemText } from '../lib/limits';
 
 const recommendations = new Hono<AppEnv>();
 
@@ -501,9 +502,9 @@ recommendations.post('/recommendations/:id/want', async (c) => {
       {
         libraryId: shelf.id,
         mediaType: rec.mediaType,
-        title: rec.title,
-        creators: rec.creators,
-        published: rec.published,
+        // another household's text, which may be up to twice as long as a title here: shortened at a word to fit,
+        // as a provider's is — nobody here typed it (§16 #123)
+        ...fitItemText({ title: rec.title, creators: rec.creators, published: rec.published }),
         coverKey,
         copies: 0, // Not owned, as a Want from a scan is
         details: JSON.stringify(ids),

@@ -321,6 +321,9 @@ Long forms in [docs/conventions.md](docs/conventions.md).
   declares its moves in `src/lib/lifecycles.ts`, and `src/db` takes `to`/`from` from there — never a status literal
   written by hand (a test refuses one). A new move goes in the table first. In the browser, a request in flight is
   `aria-busy` (app.js); a script's own states live in one variable, mirrored as a `data-*` attribute.
+- **Field lengths** (ARCH.md §16 #123): every free-text limit is in `src/lib/limits.ts`, in code points
+  (`longerThan()`). Forms refuse (400, field named, text kept), imports skip and count the row, writers guard — never
+  cut stored text (only a provider's or peer's, `fitText()`). A new public POST joins `PUBLIC_POSTS` in `src/lib/body.ts`.
 - Members change only their own reads, pages and review; admins anyone's, and only admins move one
   to another member — checked in the route (403 with a reason) *and* the writing statement
   (`Actor` guards).
