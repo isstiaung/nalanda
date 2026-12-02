@@ -198,6 +198,8 @@ npm run dev                # wrangler dev — local D1 (real SQLite file) + loca
 npm run dev:demo           # same, on :8788 with its own --persist-to state (screenshots)
 npm run seed:demo          # fills that demo instance over HTTP; refuses a non-empty one
 npm test                   # vitest, runs inside workerd
+npm run test:ahead         # the suite a month and a year from now (SHIFT_DAYS=N npm test: both clocks move);
+                           # the weekly CI run does it too
 npm run typecheck          # tsc --noEmit
 npm run lint               # eslint-plugin-jsx-a11y (strict) over src/**/*.tsx + no-restricted-syntax
                            # (hono's `autofocus`, hx-* off forms/buttons/links) — no other rules

@@ -180,7 +180,9 @@ type Household = Awaited<ReturnType<typeof household>>;
  * here — a parameterised route missing from this table fails the test rather than going unasked.
  */
 function addresses(h: Household): Record<string, string[]> {
-  const year = new Date().getUTCFullYear();
+  // the year the fixture's book was finished in (thirty days back), not today's: in January that is last year, and a
+  // link has a year page only for a year with something in it
+  const year = new Date(Date.now() - 30 * 86_400_000).getUTCFullYear();
   const share = h.shelfShare.token;
   const gift = h.giftShare.token;
   const v = h.view.id;

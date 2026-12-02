@@ -9,6 +9,7 @@
     "dev:demo": "wrangler dev --port 8788 --persist-to .wrangler/demo-state",
     "seed:demo": "node scripts/seed-demo.mjs",
     "test": "vitest run",
+    "test:ahead": "SHIFT_DAYS=31 vitest run && SHIFT_DAYS=366 vitest run",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "node scripts/wrangler-remote.mjs d1 migrations apply DB --remote",
