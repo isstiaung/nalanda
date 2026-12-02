@@ -171,7 +171,7 @@ dashboard.get('/', async (c) => {
                   return (
                     <tr>
                       <td>
-                        <a href={`/libraries/${l.id}`}>
+                        <a href={`/libraries/${l.id}`} class="shelf-link">
                           <strong>{l.name}</strong>
                         </a>
                         {viewsByLibrary.get(l.id)?.length ? (
