@@ -9,6 +9,7 @@ import type { Bindings } from '../src/env';
 import app from '../src/index';
 import { hashPassword, SESSION_COOKIE } from '../src/lib/auth';
 import { FORM_BODY_BYTES, isPublicPost, JSON_BODY_BYTES, PUBLIC_BODY_BYTES, readLimited, signedInBodyBytes, UPLOAD_BODY_BYTES } from '../src/lib/body';
+import { MAX_KOSYNC_BODY_BYTES } from '../src/lib/kosync';
 import { watching, type Ran } from './d1-watch';
 import { member, rows } from './member-helpers';
 
@@ -119,6 +120,13 @@ describe('a public POST', () => {
       const res = await send(formPost(path, stream));
       if (route.startsWith('/federation/')) {
         expect(res.status, route).toBe(404);
+        continue;
+      }
+      // KOReader's sync (§16 #116) reads through readLimited with its own ceiling; its one POST, registration, is
+      // refused without reading the body at all
+      if (route.startsWith('/kosync/')) {
+        expect(res.status, route).toBe(402);
+        expect(state.sent, `${route} read a signed-out body`).toBeLessThanOrEqual(MAX_KOSYNC_BODY_BYTES + 2048);
         continue;
       }
       if (res.status === 413) {
