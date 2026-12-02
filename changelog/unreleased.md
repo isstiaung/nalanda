@@ -160,6 +160,17 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Added
 
+- **Import your Calibre library.** The Import page now reads a Calibre catalogue — the CSV from *Convert books →
+  Create a catalog of the books in your calibre library*, or the JSON `calibredb list --for-machine` writes — and
+  adds its books as **e-books** (audiobooks when the files are audio). A book already in Nalanda is matched, by ISBN
+  or by title and author, and only gains what it lacked: the e-book format beside the paperback, an ISBN, its
+  series, the file's tags, your rating if you had given none — nothing you typed is changed, and importing the same
+  file again changes nothing. New books are **owned** unless you choose "Catalogue them as not owned" on the page.
+  The paths in the file (where the books and covers sit on your disk) are never stored; a Kindle book's ASIN and
+  your Calibre custom columns are kept as private custom fields. The column names were taken from Calibre's
+  documentation rather than a real export, so the preview is worth a look before the first import
+  ([runbook](../runbooks/import-from-calibre.md), ARCH.md §16 #124).
+
 - **Ratings and reviews on a share link — off until you turn it on.** A new switch under **Shared links** gives every
   shelf and tag link a Ratings and reviews page (`/share/…/reviews`) and an Atom and an RSS feed, linked from its share
   page: each member's rating and review of the items inside that link, a rating alone included, newest first, with

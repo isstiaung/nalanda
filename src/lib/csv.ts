@@ -30,6 +30,7 @@ import { formatPlaysCell, normalizePlayers, parsePlaysCell, type CellPlay, type 
 import { formatReviewsCell, parseReviewsCell, summarizeReviews, type CellReview, type PersonReview } from './reviews';
 import { cleanSeriesName, formatSeriesNumber, parseSeriesNumber, parseSeriesTotal, parseTitleSeries, type SeriesDraft } from './series';
 import { languageCode } from './search';
+import { cleanDescription } from '../metadata/provider';
 
 export const EXPORT_COLUMNS = [
   'library',
@@ -1353,5 +1354,227 @@ export function mapGoodreadsRow(row: Record<string, string>): MappedRow | null {
     goodreads,
     tags: [...tagShelves].filter((sh) => !EXCLUSIVE_SHELVES.has(sh)),
     ...leftoverOf(rest),
+  };
+}
+
+// ---------- Calibre (ARCH.md §16 #124) ----------
+//
+// Calibre's catalogue CSV ("Convert books → Create a catalog of the books in your calibre library → CSV", or
+// `calibredb catalog`), and `calibredb list --for-machine`'s JSON once public/calibre.js has flattened it to the same
+// cells. Each row is a book held as an e-book: matched to a book already here and only ever added to
+// (mergeCalibreItems), or added. The column names were written from Calibre's documentation and from memory, with no
+// real export to hand — docs/decisions/124 lists the ones to check.
+
+/** A Calibre custom column: "#genre" in the catalogue, "*genre" in calibredb's JSON. */
+const CALIBRE_CUSTOM = /^[#*]\s*(?=\S)/;
+
+/**
+ * A Calibre header as a key. A custom column keeps a key nothing maps — "#isbn" must never be read as Calibre's own
+ * `isbn` — so it takes the unknown-column path (§16 #119) under its name without the mark.
+ */
+const calibreKey = (h: string) => (CALIBRE_CUSTOM.test(h.trim()) ? `\u0000${h.trim().toLowerCase()}` : columnKey(h));
+
+/** Columns only a Calibre catalogue has: two of them beside a title, and the file is Calibre's. */
+const CALIBRE_MARKS = ['author_sort', 'title_sort', 'series_index', 'identifiers', 'uuid', 'library_name', 'pubdate'];
+
+/** A Calibre catalogue is recognised by a `title` beside at least two of the columns only Calibre writes. */
+export function looksLikeCalibre(headers: string[]): boolean {
+  const have = new Set(headers.map(calibreKey));
+  return have.has('title') && CALIBRE_MARKS.filter((c) => have.has(c)).length >= 2;
+}
+
+/** Calibre's own columns: mapped below, or dropped — the ids, sizes and file paths say nothing a catalogue keeps. */
+const KNOWN_CALIBRE = new Set([
+  'title',
+  'title_sort',
+  'authors',
+  'author',
+  'author_sort',
+  'isbn',
+  'identifiers',
+  'publisher',
+  'pubdate',
+  'timestamp',
+  'tags',
+  'series',
+  'series_index',
+  'series_sort',
+  'rating',
+  'languages',
+  'language',
+  'comments',
+  // paths on someone's disk, and what only their Calibre means: read for the kind of file at most, never stored
+  'formats',
+  'cover',
+  'path',
+  'id',
+  'uuid',
+  'size',
+  'library_name',
+  'last_modified',
+  'ondevice',
+  'marked',
+  'template',
+  'au_map',
+  'book_producer',
+  'has_cover',
+]);
+
+const NO_FACTS: ReadonlySet<string> = new Set(); // nothing of a Calibre row goes to `details`, which is published
+
+/** File kinds that are listened to; every other kind in a Calibre library is read. */
+const AUDIO_KINDS = new Set(['mp3', 'm4b', 'm4a', 'aax', 'aa', 'aac', 'ogg', 'oga', 'opus', 'flac', 'wma', 'wav']);
+
+/**
+ * How a Calibre book is held (§16 #75), from its `formats` cell — kinds ("epub, azw3") or whole paths, of which only
+ * what follows the last full stop is read, and nothing is kept. An e-book, unless every file is audio; both when it
+ * has both. A cell that names no file is still an e-book: it is in a Calibre library.
+ */
+export function calibreFormats(cell: string | undefined): string {
+  const kinds = (cell ?? '')
+    .split(/[,;|\n]/)
+    .map((part) => part.trim().replace(/['"[\]]/g, ''))
+    .filter(Boolean)
+    .map((part) => part.slice(part.lastIndexOf('.') + 1).toLowerCase())
+    // a path with a comma in a folder's name leaves pieces that are no kind of file: a kind is one short word
+    .filter((kind) => /^[a-z0-9_]{2,14}$/.test(kind));
+  const audio = kinds.filter((k) => AUDIO_KINDS.has(k)).length;
+  return normalizeFormats('book', audio === 0 ? ['ebook'] : audio === kinds.length ? ['audiobook'] : ['ebook', 'audiobook']);
+}
+
+/**
+ * Calibre's identifiers — "isbn:9780…,amazon:B00…,goodreads:123", or a dictionary as Python prints one — read for two
+ * things only: an ISBN, from `isbn` or from an `amazon` id that is one (Amazon uses a printed book's ISBN-10 as its
+ * id); and a Kindle ASIN, from `amazon`, `amazon_<country>`, `asin` or `mobi-asin`, when it has the shape of one (ten
+ * characters starting B0). An ASIN is never a barcode. Every other identifier is dropped.
+ */
+export function calibreIdentifiers(cell: string | undefined): { isbn13: string | null; isbn10: string | null; asin: string | null } {
+  const out = { isbn13: null as string | null, isbn10: null as string | null, asin: null as string | null };
+  // one book's ids, but anyone's to write: a bounded piece of it, each pattern bounded too. The piece is only searched,
+  // never stored, and what is kept is ASCII — a surrogate pair cut at the end matches nothing
+  for (const m of (cell ?? '').slice(0, 2_000).matchAll(/([a-z][a-z0-9_-]{0,30})['"]?\s{0,4}:\s{0,4}['"]?([^,;'"{}\s]{1,40})/gi)) {
+    const key = m[1]!.toLowerCase();
+    const value = m[2]!;
+    if (key === 'isbn') {
+      out.isbn13 ??= isbn13Of(value);
+      out.isbn10 ??= isbn10Of(value);
+    } else if (key === 'asin' || key === 'mobi-asin' || key === 'mobi_asin' || /^amazon(_[a-z.]{2,6})?$/.test(key)) {
+      if (/^B0[0-9A-Z]{8}$/i.test(value)) out.asin ??= value.toUpperCase();
+      else out.isbn10 ??= isbn10Of(value);
+    }
+  }
+  return out;
+}
+
+/** "Le Guin, Ursula K." → "Ursula K. Le Guin": between Calibre's " & " each piece is one person, so one comma turns a name round. */
+function calibrePerson(raw: string): string {
+  const name = raw.replace(/\s+/g, ' ').trim();
+  const m = /^([^,]+),\s*([^,]+)$/.exec(name);
+  if (!m || /^(jr|sr|ii|iii|iv)\.?$/i.test(m[2]!.trim())) return name;
+  return `${m[2]!.trim()} ${m[1]!.trim()}`;
+}
+
+/** Calibre's authors, joined with " & " (and "|" where it stores a comma inside a name), as our creators: ", " between people. */
+const calibreAuthors = (cell: string | undefined): string | null =>
+  (cell ?? '')
+    .replaceAll('|', ',')
+    .split(/ & |;/)
+    .map(calibrePerson)
+    .filter(Boolean)
+    .join(', ') || null;
+
+/**
+ * A Calibre date — "2011-06-14T00:00:00+00:00", the day as the file writes it — or null. Calibre's "undefined" date
+ * is the year 101, so anything before the year 1000 is none.
+ */
+function calibreDay(raw: string | undefined): string | null {
+  const day = (raw ?? '').trim().slice(0, 10);
+  return isIsoDate(day) && day >= '1000' ? day : null;
+}
+
+/**
+ * Whether a file's ratings are out of ten: Calibre keeps a rating as half-stars, 0–10, and its catalogue writes that
+ * number — but some versions and tools write the stars, 0–5. A file can't say which, so the largest rating decides:
+ * past 5 it is out of ten; a file whose every rating is 5 or under is read as stars (the other reading would mean
+ * nobody in the library rated a book above two and a half). `max` is the whole file's (public/import.js sends it), so
+ * every batch reads its ratings the same way.
+ */
+export const calibreRatingOutOfTen = (max: number | null | undefined): boolean => typeof max === 'number' && max > 5;
+
+function calibreRating(raw: string | undefined, outOfTen: boolean): number | null {
+  const n = Number.parseFloat((raw ?? '').trim());
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.min(10, Math.max(1, Math.round(outOfTen ? n : n * 2)));
+}
+
+export type CalibreOptions = {
+  owned: boolean; // the import page's choice: e-books the household has (one copy), or catalogued as not owned
+  ratingOutOfTen: boolean; // calibreRatingOutOfTen() of the file's largest rating
+};
+
+/** Why a row of a file is left out, for the preview to say. */
+export type RowLeftOut = 'no_title';
+
+/** The private custom field a Kindle ASIN is kept in (§16 #124): no identifier column of ours takes one. */
+export const ASIN_FIELD = 'ASIN';
+
+/**
+ * One Calibre row: accepted as an item, or left out with the reason — the one place this importer decides it, so a
+ * rule that leaves a row out (a field past its length, say) is added here and nowhere else. Nothing is cut to fit.
+ *
+ * A book, held as an e-book (or audiobook: calibreFormats), owned or not as the import page's choice says. Authors
+ * from `authors`, else `author_sort`; ISBNs from `isbn`, then the identifiers; `comments` through the providers'
+ * cleaner (cleanDescription — HTML out); `pubdate`'s day; the first of `languages` as ISO 639-1, an unknown one left
+ * to the household's default; `timestamp` as the date added (§16 #90); `series` with `series_index`; `rating` as the
+ * importer's, 1–10. Calibre keeps no reading: the row brings no read. Its ASIN, custom columns and any column nobody
+ * recognises are `unknown` — private custom fields (§16 #119). Never a path: `formats` is read for kinds, `cover` not at all.
+ */
+export function acceptCalibreRow(row: Record<string, string>, opts: CalibreOptions): { row: MappedRow } | { left: RowLeftOut } {
+  const { r, headers } = keyedRow(row, calibreKey);
+  const title = r['title'];
+  if (!title) return { left: 'no_title' };
+
+  const ids = calibreIdentifiers(r['identifiers']);
+  const isbn13 = isbn13Of(r['isbn'] ?? '') ?? ids.isbn13;
+  const isbn10 = isbn10Of(r['isbn'] ?? '') ?? ids.isbn10;
+  const seriesName = cleanSeriesName(r['series']);
+  const language = languageFromProvider((r['languages'] || r['language'] || '').split(/[,;&|]/)[0]?.trim());
+  const rest = leftover(r, headers, KNOWN_CALIBRE, NO_FACTS);
+  const unknown: UnknownCell[] = [
+    ...(ids.asin ? [{ name: ASIN_FIELD, value: ids.asin }] : []),
+    // a custom column's field is named without Calibre's mark: "#genre" is the field "genre"
+    ...rest.unknown.map((u) => ({ name: u.name.trim().replace(CALIBRE_CUSTOM, ''), value: u.value })),
+  ];
+  return {
+    row: {
+      series: seriesName ? { name: seriesName, number: parseSeriesNumber(r['series_index']) ?? null } : null,
+      item: {
+        mediaType: 'book',
+        title,
+        creators: calibreAuthors(r['authors'] || r['author'] || r['author_sort']),
+        isbn13,
+        isbn10Upc: isbn10,
+        publisher: r['publisher'] || null,
+        published: calibreDay(r['pubdate']),
+        description: cleanDescription(r['comments']),
+        length: null,
+        status: 'not_started',
+        rating: calibreRating(r['rating'], opts.ratingOutOfTen),
+        review: null,
+        // columns someone added to the file, as every mapper takes them (never details)
+        notes: r['notes'] || null,
+        location: oneLine(r['location']),
+        copies: opts.owned ? 1 : 0,
+        beganOn: null,
+        completedOn: null,
+        ...addedAtOf(calibreDay(r['timestamp']) ?? undefined),
+        formats: calibreFormats(r['formats']),
+        ...(language ? { language } : {}),
+        details: '{}',
+      },
+      tags: (r['tags'] ?? '').split(',').map((t) => t.trim()).filter(Boolean),
+      ...(unknown.length ? { unknown } : {}),
+      ...(rest.reserved.length ? { reserved: rest.reserved } : {}),
+    },
   };
 }

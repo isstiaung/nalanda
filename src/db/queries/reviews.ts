@@ -102,7 +102,7 @@ export function reviewInsertStatements(d1: D1Database, item: number | 'newest', 
 /**
  * `person`'s rating and review of an item, written. `replace` (the edit form) makes them exactly what was sent —
  * both empty removes the review; `merge` (a Goodreads re-import) takes only what was sent, never blanking what is
- * there (§16 #14). The text's written time moves only when the text really changed, so a rating changed alone, or a
+ * there (§16 #14); `add` (a Calibre import, §16 #124) writes only for a person who has no review of the item at all. The text's written time moves only when the text really changed, so a rating changed alone, or a
  * form saved untouched, doesn't make an old review the household's latest. Update, then insert when there was none:
  * `IS` matches a person of null too, where ON CONFLICT never would.
  */
@@ -111,7 +111,7 @@ export function reviewWriteStatements(
   itemId: number,
   person: number | null,
   sent: FormReview,
-  mode: 'replace' | 'merge',
+  mode: 'replace' | 'merge' | 'add',
 ): D1PreparedStatement[] {
   const newRating = mode === 'merge' ? 'coalesce(?3, rating)' : '?3';
   const newReview = mode === 'merge' ? 'coalesce(?4, review)' : '?4';
@@ -120,7 +120,7 @@ export function reviewWriteStatements(
       ? '((?3 IS NOT NULL AND rating IS NOT ?3) OR (?4 IS NOT NULL AND review IS NOT ?4))'
       : '(rating IS NOT ?3 OR review IS NOT ?4)';
   const binds = [itemId, person, sent.rating, sent.review] as const;
-  return [
+  const update = mode === 'add' ? [] : [
     d1
       .prepare(
         `UPDATE reviews SET rating = ${newRating}, review = ${newReview}, updated_at = datetime('now'),
@@ -130,6 +130,9 @@ export function reviewWriteStatements(
          WHERE item_id = ?1 AND user_id IS ?2 AND (?3 IS NOT NULL OR ?4 IS NOT NULL) AND ${differs}`,
       )
       .bind(...binds),
+  ];
+  return [
+    ...update,
     d1
       .prepare(
         `INSERT INTO reviews (item_id, user_id, rating, review, reviewed_at, rated_at)

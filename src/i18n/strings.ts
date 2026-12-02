@@ -846,7 +846,7 @@ export const en = {
 
   // ---- Import / export: headings and buttons ----
   'import.title': 'Import / export',
-  'import.sub': 'LIBIB · GOODREADS · STORYGRAPH · LIBRARYTHING CSV IN · FULL CSV OUT',
+  'import.sub': 'LIBIB · GOODREADS · STORYGRAPH · LIBRARYTHING · CALIBRE CSV IN · FULL CSV OUT',
   'import.export': 'Export everything as CSV',
   'import.csv_file': 'CSV file',
   'import.into_shelf': 'Into shelf',
@@ -854,6 +854,10 @@ export const en = {
   'import.default_type_hint': '(when the CSV has no type column)',
   'import.music_as_vinyl': 'Treat libib “music” items as vinyl',
   'import.dates': 'Also set the date added of books already here from the file',
+  'import.calibre': 'A Calibre catalogue’s books',
+  'import.calibre_hint': '(only a Calibre file asks this)',
+  'import.calibre_owned': 'These are e-books I have (owned)',
+  'import.calibre_not_owned': 'Catalogue them as not owned',
   'import.preview': 'Preview (dry run)',
   'import.run': 'Import',
   'import.kindle': 'Kindle highlights',

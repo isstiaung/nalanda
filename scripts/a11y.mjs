@@ -1083,6 +1083,24 @@ async function interactions(context, ids, variant) {
       await focusKept(page, where('Spin tonight → Pick another'));
     });
 
+    // The Import page with a Calibre catalogue previewed (§16 #124): the owned / not owned choice made from the
+    // keyboard, and the preview — a dry run, so nothing is written — in the page's live region.
+    await step('Import → a Calibre preview', async () => {
+      await open(page, '/import');
+      const catalogue =
+        'title,authors,author_sort,identifiers,formats,tags,rating,series,series_index,uuid,#genre\r\n' +
+        'The Dispossessed,Ursula K. Le Guin,"Le Guin, Ursula K.",isbn:9780061054884,epub,"Science Fiction, Classics",10,Hainish Cycle,6.0,u-1,Utopian\r\n' +
+        'A book the audit has never seen,Nobody Known,"Known, Nobody",,"epub, m4b",,,,1.0,u-2,\r\n';
+      await page.locator('#import-file').setInputFiles({ name: 'calibre.csv', mimeType: 'text/csv', buffer: Buffer.from(catalogue) });
+      await page.locator('#import-calibre-not-owned').press('Space');
+      await page.locator('#import-preview').press('Enter');
+      await page.locator('#import-status').filter({ hasText: /Ready to import/ }).waitFor({ timeout: 10_000 });
+      const said = await page.locator('#import-status').textContent();
+      if (!/Calibre catalogue detected/.test(said ?? '')) failures.push(`state · Import → a Calibre preview [${variant.name}]: the preview doesn't name the format: "${said}"`);
+      await axe(page, where('Import → a Calibre preview'), variant.name);
+      await focusKept(page, where('Import → a Calibre preview'));
+    });
+
     // A failed htmx request (§16 #65): Another answered 500 by the browser itself, so nothing on the server changes.
     // htmx swaps nothing; app.js says so in the layout's message region, which is audited showing, in both themes and
     // at both widths — and the button pressed keeps focus.

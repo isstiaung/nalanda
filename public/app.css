@@ -412,9 +412,10 @@ input:focus, select:focus, textarea:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-tint);
 }
-input[type='checkbox'] { width: auto; height: auto; margin: 0 0.4rem 0 0; accent-color: var(--accent); }
+/* a radio (the Import page's Calibre choice, §16 #124) is sized and ringed as a checkbox is */
+input[type='checkbox'], input[type='radio'] { width: auto; height: auto; margin: 0 0.4rem 0 0; accent-color: var(--accent); }
 /* input:focus's faint ring is no indicator on a checkbox, whose border doesn't change colour: it gets the outline */
-input[type='checkbox']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input[type='checkbox']:focus-visible, input[type='radio']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 input[type='date'] { font-family: var(--mono); }
 input[inputmode='numeric'] { font-family: var(--mono); }
 /* A monospace field's line box, centred like a regular one, rounds to a baseline a pixel off the regular field or
@@ -1892,9 +1893,10 @@ a.want-note { text-decoration: underline; text-underline-offset: 2px; }
 .pill.format { background: var(--surface-2); }
 .format-pills { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; margin-left: 0.4rem; vertical-align: middle; }
 /* each checkbox keeps 24px clear of its neighbours, wrapped onto a phone's width too (WCAG 2.2 target size) */
-.formats-group { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.5rem 0.75rem 0.65rem; margin: 0 0 0.75rem; }
-.formats-group legend { font-size: 12.5px; padding: 0 0.3rem; }
-.formats-group .inline-check { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 24px; margin: 0; font-size: 13px; }
+/* the import page's Calibre choice (§16 #124) is the same boxed group of choices */
+.formats-group, .import-choice { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.5rem 0.75rem 0.65rem; margin: 0 0 0.75rem; }
+.formats-group legend, .import-choice legend { font-size: 12.5px; padding: 0 0.3rem; }
+.formats-group .inline-check, .import-choice .inline-check { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 24px; margin: 0; font-size: 13px; }
 /* the household's custom fields (ARCH.md §16 #95): a boxed group on the item form, its labels as the form's others */
 .custom-fields { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.5rem 0.75rem 0.1rem; margin: 0 0 0.9rem; }
 .custom-fields legend { font-size: 12.5px; padding: 0 0.3rem; }

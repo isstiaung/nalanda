@@ -2,18 +2,18 @@
 import { sql } from 'drizzle-orm';
 import { oneOpenReadEach, readsFromColumns, reconcileGoodreads, type GoodreadsReading, type PersonRead, type ReadRow } from '../../lib/reads';
 import { splitCreators } from '../../lib/creators';
-import { MAX_EDITIONS_PER_ITEM, type EditionDraft } from '../../lib/formats';
+import { FORMATS, MAX_EDITIONS_PER_ITEM, normalizeFormats, type EditionDraft } from '../../lib/formats';
 import type { CellQuote, PersonQuote } from '../../lib/quotes';
 import type { LinkDraft } from '../../lib/links';
 import type { LoanDraft } from '../../lib/loans';
 import type { CellPlay, PersonPlay } from '../../lib/plays';
 import { stampReviews, type PersonReview, type ReviewDraft } from '../../lib/reviews';
-import { MAX_TITLE_PARSED, type SeriesDraft } from '../../lib/series';
+import { MAX_TITLE_PARSED, seriesKey, type SeriesDraft } from '../../lib/series';
 import * as s from '../schema';
 import type { CustomField, NewItem, Series } from '../schema';
 import { db } from './core';
-import { asWriter, tagLinkStatements, type Writer } from './items';
-import { seriesUpsert, withSeries } from './series';
+import { asWriter, normalizeTags, tagLinkStatements, type Writer } from './items';
+import { pruneSeries, seriesUpsert, withSeries } from './series';
 import { borrowInsertStatements, groupLoans, loanInsertStatements, loansRangeStatement } from './loans';
 import { type ProgressEntry, readInsertStatements, readsRangeSql, refreshReadState, withReadState } from './reads';
 import { quoteInsertStatements } from './quotes';
@@ -609,4 +609,221 @@ export async function mergeImportItems(
   const planned = custom ? withUnknownColumns(d1, inserts, custom.fields, custom.mayCreate) : null;
   if (!dryRun) await importItems(d1, planned?.rows ?? inserts, [], planned?.lead ?? []);
   return { inserted: inserts.length, merged: merges.length, reads: readChanges, dated: redate.size, ...(planned ? { unknown: planned.report } : {}) };
+}
+
+// ---------- Calibre match-and-add import (ARCH.md §16 #124) ----------
+
+/** What a Calibre import gave the books it matched, as counts of books: nothing here is ever taken away or replaced. */
+export type CalibreAdded = { formats: number; isbns: number; editions: number; series: number; tags: number; ratings: number };
+
+export type CalibreImportResult = {
+  inserted: number;
+  merged: number;
+  added: CalibreAdded;
+  // matched books the file gave nothing new: a second import of the same file counts every book here
+  unchanged: number;
+  // matched books catalogued as Not owned here while the import said "owned": left as they are, and said
+  notOwnedKept: number;
+  unknown?: UnknownReport;
+};
+
+const BOOK_FORMATS = JSON.stringify(FORMATS.book.map((f) => f.code));
+
+/** One edition's number either way: an ISBN-10 and the 978 EAN-13 it stands for share their nine core digits. */
+const isbnCore = (code: string) => (code.length === 13 && code.startsWith('978') ? code.slice(3, 12) : code.length === 10 ? code.slice(0, 9) : code);
+const sameIsbn = (a: string, b: string) => isbnCore(a.toUpperCase()) === isbnCore(b.toUpperCase());
+
+/**
+ * A Calibre catalogue's rows (§16 #124), matched to the **books** already here as a Goodreads row is — ISBN-13, then
+ * ISBN-10, then title and first author (TitleIndex) — and the rest inserted. A match only ever **gains**: the forms
+ * the file holds it in (`ebook`, `audiobook`) added to its own; the file's ISBNs when the book has none at all, or,
+ * when it has a different one, the file's as an "also held as" edition (§16 #75), so a scan of either finds it; its
+ * series when it is in none; the file's tags; and the importer's rating when they have said nothing of the book.
+ * Never its title, creators, description, copies, shelf or date added, and never a rating or series already there —
+ * so a second import of the same file changes nothing. Every statement holds its own condition, whatever was read.
+ *
+ * Three D1 calls at most, as a Goodreads batch: every item's match keys; then, only with a match, the matched books'
+ * editions, tags and the importer's reviews in one batch; then every write — the new books (importItems) and the
+ * additions to the matched ones — in ONE batch, inside the import marker (§16 #39). `custom` is as mergeImportItems':
+ * the unrecognised columns of the rows that are added (§16 #119); a matched book takes none.
+ */
+export async function mergeCalibreItems(
+  d1: D1Database,
+  rows: ImportRow[],
+  dryRun = false,
+  who?: Writer,
+  custom?: { fields: CustomField[]; mayCreate: boolean },
+): Promise<CalibreImportResult> {
+  const added: CalibreAdded = { formats: 0, isbns: 0, editions: 0, series: 0, tags: 0, ratings: 0 };
+  if (!rows.length) return { inserted: 0, merged: 0, added, unchanged: 0, notOwnedKept: 0 };
+  const person = rows[0]!.item.addedBy ?? null;
+  const existing = await db(d1)
+    .select({
+      id: s.items.id,
+      mediaType: s.items.mediaType,
+      isbn13: s.items.isbn13,
+      isbn10Upc: s.items.isbn10Upc,
+      title: s.items.title,
+      creators: s.items.creators,
+      formats: s.items.formats,
+      seriesId: s.items.seriesId,
+      copies: s.items.copies,
+    })
+    .from(s.items);
+  type Here = { id: number; isbn13: string | null; isbn10: string | null; formats: string; inSeries: boolean; copies: number };
+  const byId = new Map<number, Here>();
+  const byIsbn13 = new Map<string, number>();
+  const byIsbn10 = new Map<string, number>();
+  const byTitle = new TitleIndex();
+  for (const e of existing) {
+    if (e.mediaType !== 'book') continue; // an e-book is a book: never a record or a film of the same name
+    byId.set(e.id, { id: e.id, isbn13: e.isbn13 || null, isbn10: e.isbn10Upc?.toUpperCase() || null, formats: e.formats ?? '', inSeries: e.seriesId !== null, copies: e.copies });
+    if (e.isbn13) byIsbn13.set(e.isbn13, e.id);
+    if (e.isbn10Upc) byIsbn10.set(e.isbn10Upc.toUpperCase(), e.id);
+    byTitle.add(e.title, e.creators, e.id);
+  }
+
+  const inserts: ImportRow[] = [];
+  const matches: Array<{ here: Here; row: ImportRow }> = [];
+  for (const r of rows) {
+    const id =
+      (r.item.isbn13 ? byIsbn13.get(r.item.isbn13) : undefined) ??
+      (r.item.isbn10Upc ? byIsbn10.get(r.item.isbn10Upc.toUpperCase()) : undefined) ??
+      byTitle.find(r.item.title, r.item.creators ?? null);
+    const here = id === undefined ? undefined : byId.get(id);
+    if (here) matches.push({ here, row: r });
+    else inserts.push(r);
+  }
+
+  // what the matched books already have that the file might add again: their editions' identifiers, their tags and
+  // the importer's own reviews — one call, three statements
+  const editionsHere = new Map<number, Set<string>>();
+  const tagsHere = new Map<number, Set<string>>();
+  const reviewed = new Set<number>();
+  const setOf = (map: Map<number, Set<string>>, itemId: number) => map.get(itemId) ?? map.set(itemId, new Set()).get(itemId)!;
+  if (matches.length) {
+    const ids = JSON.stringify([...new Set(matches.map((m) => m.here.id))]);
+    const [editions, tags, reviews] = await d1.batch<{ itemId: number; value: string | null }>([
+      d1.prepare('SELECT item_id AS itemId, isbn AS value FROM editions WHERE item_id IN (SELECT value FROM json_each(?1))').bind(ids),
+      d1.prepare('SELECT it.item_id AS itemId, t.name AS value FROM item_tags it JOIN tags t ON t.id = it.tag_id WHERE it.item_id IN (SELECT value FROM json_each(?1))').bind(ids),
+      d1.prepare('SELECT item_id AS itemId, NULL AS value FROM reviews WHERE item_id IN (SELECT value FROM json_each(?1)) AND user_id IS ?2').bind(ids, person),
+    ]);
+    for (const e of editions!.results) setOf(editionsHere, e.itemId).add((e.value ?? '').toUpperCase());
+    for (const t of tags!.results) setOf(tagsHere, t.itemId).add(t.value ?? '');
+    for (const v of reviews!.results) reviewed.add(v.itemId);
+  }
+
+  // Planned row by row against what each book has by then, so two rows for one book (an EPUB and an AZW3 kept as two
+  // Calibre entries) add up rather than write twice.
+  const writes: D1PreparedStatement[] = [];
+  const gained = new Set<number>();
+  const kept = new Set<number>();
+  const rated: number[] = [];
+  for (const { here, row } of matches) {
+    const { item } = row;
+    if (here.copies === 0 && (item.copies ?? 1) > 0) kept.add(here.id);
+    const theirs = (item.formats ?? '').split(',').filter(Boolean);
+    const formats = normalizeFormats('book', [...here.formats.split(','), ...theirs]);
+    if (formats !== here.formats) {
+      // the file's forms joined to the book's as it is at the write, in the kind's order (normalizeFormats' twin)
+      writes.push(
+        d1
+          .prepare(
+            `UPDATE items SET formats = (SELECT coalesce(group_concat(code), '') FROM (SELECT o.value AS code FROM json_each(?2) AS o
+                 WHERE instr(',' || items.formats || ',', ',' || o.value || ',') > 0 OR o.value IN (SELECT value FROM json_each(?3))
+                 ORDER BY o.key)),
+               updated_at = datetime('now')
+             WHERE id = ?1 AND EXISTS (SELECT 1 FROM json_each(?3) AS a WHERE instr(',' || items.formats || ',', ',' || a.value || ',') = 0)`,
+          )
+          .bind(here.id, BOOK_FORMATS, JSON.stringify(theirs)),
+      );
+      here.formats = formats;
+      added.formats++;
+      gained.add(here.id);
+    }
+    const isbn13 = item.isbn13 ?? null;
+    const isbn10 = item.isbn10Upc?.toUpperCase() ?? null;
+    if ((isbn13 || isbn10) && !here.isbn13 && !here.isbn10) {
+      writes.push(
+        d1
+          .prepare(
+            `UPDATE items SET isbn13 = ?2, isbn10_upc = ?3, updated_at = datetime('now')
+             WHERE id = ?1 AND coalesce(isbn13, '') = '' AND coalesce(isbn10_upc, '') = ''`,
+          )
+          .bind(here.id, isbn13, isbn10),
+      );
+      here.isbn13 = isbn13;
+      here.isbn10 = isbn10;
+      added.isbns++;
+      gained.add(here.id);
+    } else if (![isbn13, isbn10].some((code) => code && [here.isbn13, here.isbn10].some((mine) => mine && sameIsbn(code, mine)))) {
+      // another edition's identifier: "also held as", so its barcode finds this book too (§16 #75)
+      const other = isbn13 ?? isbn10;
+      const have = setOf(editionsHere, here.id);
+      if (other && !have.has(other) && have.size < MAX_EDITIONS_PER_ITEM) {
+        writes.push(
+          d1
+            .prepare(
+              `INSERT INTO editions (item_id, format, isbn) SELECT ?1, ?3, ?2
+               WHERE NOT EXISTS (SELECT 1 FROM editions WHERE item_id = ?1 AND upper(isbn) = ?2)
+                 AND (SELECT count(*) FROM editions WHERE item_id = ?1) < ${MAX_EDITIONS_PER_ITEM}`,
+            )
+            .bind(here.id, other, theirs[0] ?? null),
+        );
+        have.add(other);
+        added.editions++;
+        gained.add(here.id);
+      }
+    }
+    if (row.series && !here.inSeries) {
+      writes.push(
+        ...seriesUpsert(d1, { ...row.series, total: null }),
+        d1
+          .prepare(
+            `UPDATE items SET series_id = (SELECT id FROM series WHERE key = ?2), series_number = ?3, updated_at = datetime('now')
+             WHERE id = ?1 AND series_id IS NULL`,
+          )
+          .bind(here.id, seriesKey(row.series.name), row.series.number ?? null),
+      );
+      here.inSeries = true;
+      added.series++;
+      gained.add(here.id);
+    }
+    const tags = setOf(tagsHere, here.id);
+    const fresh = normalizeTags(row.tags).filter((t) => !tags.has(t));
+    if (fresh.length) {
+      writes.push(...tagLinkStatements(d1, here.id, fresh));
+      for (const t of fresh) tags.add(t);
+      added.tags++;
+      gained.add(here.id);
+    }
+    if (item.rating != null && person !== null && !reviewed.has(here.id)) {
+      // the importer's own, and only where they have said nothing yet (whose it is: the Goodreads rule, §16 #43)
+      writes.push(...reviewWriteStatements(d1, here.id, person, { rating: item.rating, review: null }, 'add'));
+      reviewed.add(here.id);
+      rated.push(here.id);
+      added.ratings++;
+      gained.add(here.id);
+    }
+  }
+  if (rated.length) writes.push(refreshReviewState(d1, rated));
+  // a series made for a book that joined another in the meantime is nobody's: let it go in the same batch
+  if (added.series) writes.push(pruneSeries(d1));
+
+  const matched = new Set(matches.map((m) => m.here.id));
+  const planned = custom ? withUnknownColumns(d1, inserts, custom.fields, custom.mayCreate) : null;
+  if (!dryRun) {
+    const tail = writes.length ? asWriter(d1, who, writes) : [];
+    // one batch for the whole of it: importItems brackets it as an import, and with no new book the bracket is made here
+    if (inserts.length) await importItems(d1, planned?.rows ?? inserts, tail, planned?.lead ?? []);
+    else if (tail.length) await d1.batch(asImport(d1, tail));
+  }
+  return {
+    inserted: inserts.length,
+    merged: matches.length,
+    added,
+    unchanged: [...matched].filter((id) => !gained.has(id)).length,
+    notOwnedKept: kept.size,
+    ...(planned ? { unknown: planned.report } : {}),
+  };
 }

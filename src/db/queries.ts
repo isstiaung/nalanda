@@ -341,6 +341,8 @@ export {
   TitleIndex,
   type MergeImportResult,
   mergeImportItems,
+  mergeCalibreItems,
+  type CalibreImportResult,
 } from './queries/importexport';
 export {
   HISTORY_DAYS,

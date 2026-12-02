@@ -75,6 +75,7 @@ for (const id of ['import-form', 'kindle-form']) {
   const LOANS_PER_BATCH = 1000;
   let rows = null;
   let format = null; // what the server read the file as: from the preview, or from each batch that landed
+  let ratingMax = null; // the file's largest rating: says whether a Calibre file rates out of ten or of five (ARCH.md §16 #124)
 
   /** [start, end) of each batch: at most BATCH rows, and at most LOANS_PER_BATCH loans unless one row has more. */
   function batches(all) {
@@ -97,7 +98,7 @@ for (const id of ['import-form', 'kindle-form']) {
   }
 
   // picking a different file invalidates previously parsed rows
-  fileInput.addEventListener('change', () => { rows = null; format = null; });
+  fileInput.addEventListener('change', () => { rows = null; format = null; ratingMax = null; });
   const dateBox = () => document.getElementById('import-dates');
 
   const say = (msg) => { status.textContent = msg; };
@@ -161,15 +162,45 @@ for (const id of ['import-form', 'kindle-form']) {
   async function loadRows() {
     const file = fileInput.files?.[0];
     if (!file) { say('Pick a CSV file first.'); return null; }
-    const table = parseCsv(await file.text());
-    if (table.length < 2) { say('That CSV has no data rows.'); return null; }
-    const headers = table[0].map((h) => h.trim());
-    return table.slice(1).map((cells) => {
-      const obj = {};
-      headers.forEach((h, i) => { if (h) obj[h] = cells[i] ?? ''; });
-      return obj;
-    });
+    const text = await file.text();
+    // calibredb's JSON (ARCH.md §16 #124) becomes the rows a CSV would have given; anything else is read as CSV
+    // Relative: a classic script's import() resolves against the page (/import → /calibre.js), and in
+    // test/import-batches.spec.ts, which runs this file in workerd, against this file (public/calibre.js).
+    const calibre = await import('./calibre.js');
+    let loaded = calibre.calibreJsonRows(text);
+    if (!loaded) {
+      const table = parseCsv(text);
+      if (table.length < 2) { say('That file has no data rows.'); return null; }
+      const headers = table[0].map((h) => h.trim());
+      loaded = table.slice(1).map((cells) => {
+        const obj = {};
+        headers.forEach((h, i) => { if (h) obj[h] = cells[i] ?? ''; });
+        return obj;
+      });
+    }
+    ratingMax = calibre.ratingMax(loaded);
+    return loaded;
   }
+
+  // what a Calibre import gave the books it matched, each with how many books — "the e-book format for 12, an ISBN for 3"
+  function calibreGains(a) {
+    return [
+      a.formats ? `the e-book or audiobook format for ${a.formats}` : '',
+      a.isbns ? `an ISBN for ${a.isbns}` : '',
+      a.editions ? `the file’s ISBN as another edition (“also held as”) for ${a.editions}` : '',
+      a.series ? `a series for ${a.series}` : '',
+      a.tags ? `new tags for ${a.tags}` : '',
+      a.ratings ? `your rating for ${a.ratings}` : '',
+    ].filter(Boolean).join(', ');
+  }
+  const noGains = () => ({ formats: 0, isbns: 0, editions: 0, series: 0, tags: 0, ratings: 0 });
+  // rows left out, each kind with its reason
+  const LEFT = { no_title: 'no title' };
+  // "no title" for one kind of reason; "no title: 1, …" once there are several, so each count has its reason
+  const leftOut = (left) => {
+    const kinds = Object.entries(left ?? {}).filter(([, n]) => n);
+    return kinds.length === 1 ? (LEFT[kinds[0][0]] ?? kinds[0][0]) : kinds.map(([why, n]) => `${LEFT[why] ?? why}: ${n}`).join(', ');
+  };
 
   function options(dryRun, batch) {
     return {
@@ -180,6 +211,9 @@ for (const id of ['import-form', 'kindle-form']) {
         defaultType: document.getElementById('import-default-type').value,
         musicAsVinyl: document.getElementById('import-music-as-vinyl').checked,
         dates: dateBox()?.checked === true, // a matched book's date added from the file too (ARCH.md §16 #90)
+        // a Calibre catalogue's e-books: owned copies unless the page says otherwise, the same for every batch (§16 #124)
+        calibreOwned: document.getElementById('import-calibre-not-owned')?.checked !== true,
+        ...(ratingMax === null ? {} : { ratingMax }),
         dryRun,
         rows: batch,
       }),
@@ -197,7 +231,7 @@ for (const id of ['import-form', 'kindle-form']) {
     const sampled = Math.min(200, rows.length);
     // what the counts below cover: the whole file when the sample is all of it — never "the first 1 rows"
     const inSample = sampled === rows.length ? 'in the file' : `in the first ${sampled} rows`;
-    append(`${sampled === rows.length ? `All ${plural(sampled, 'row')}` : `Sample of the first ${sampled} rows`}: ${data.mapped} ${data.mapped === 1 ? 'maps' : 'map'} cleanly, ${data.skipped} would be skipped (no title).`);
+    append(`${sampled === rows.length ? `All ${plural(sampled, 'row')}` : `Sample of the first ${sampled} rows`}: ${data.mapped} ${data.mapped === 1 ? 'maps' : 'map'} cleanly, ${data.skipped} would be skipped (${data.format === 'calibre' && leftOut(data.left) ? leftOut(data.left) : 'no title'}).`);
     if (data.format === 'nalanda') {
       append(`Nalanda export detected: every column maps back as it was exported, into the shelf chosen above. Types: ${Object.entries(data.byType).map(([k, v]) => `${k}: ${v}`).join(', ') || '—'}`);
       append('Rows are added, never merged — importing the same export into this shelf twice adds everything twice.');
@@ -232,9 +266,22 @@ for (const id of ['import-form', 'kindle-form']) {
           : `Date added ${inSample}: ${plural(data.dated, 'book')} already here ${data.dated === 1 ? 'has' : 'have'} a different date added in the file — tick “Also set the date added…” to set it. New books take it either way.`);
       }
       if (data.importer) append(`These reads, ratings and reviews become yours (${data.importer}); everyone else's stay as they are.`);
+    } else if (data.format === 'calibre') {
+      // a Calibre catalogue (ARCH.md §16 #124): new books are added as e-books; a match only gains what it lacked
+      const cal = data.calibre;
+      append(`Calibre catalogue detected: ${data.fresh} ${data.fresh === 1 ? 'is' : 'are'} new and will be added as ${cal.owned ? 'e-books you own' : '“Not owned” e-books'}; ${data.merged} match books already here.`);
+      if (data.merged) {
+        const gains = calibreGains(cal.added);
+        append(gains
+          ? `Matched books only gain what they lack — nothing you typed is changed: ${gains}${cal.unchanged ? `; ${cal.unchanged} would gain nothing` : ''}.`
+          : 'The matched books already have everything this file would add: nothing changes for them.');
+      }
+      if (cal.notOwnedKept) append(`${plural(cal.notOwnedKept, 'matched book')} ${cal.notOwnedKept === 1 ? 'is' : 'are'} “Not owned” here and ${cal.notOwnedKept === 1 ? 'stays' : 'stay'} so — an import never changes whether you own a book already here; set it on the book’s page.`);
+      if (cal.rated) append(`Ratings ${inSample}: ${cal.rated}, read as ${cal.ratingOutOfTen ? 'out of ten (half-stars)' : 'stars out of five'} — they become yours${data.importer ? ` (${data.importer})` : ''}, and never replace a rating you have given.`);
+      append('Calibre keeps no reading history, so none is added. File paths (formats, cover) are read for the kind of file only and never stored.');
     } else {
       // named, so a Nalanda export that lost a column (and so its reads, reviews and loans) is noticed here
-      append(`Read as a libib file — no Nalanda, Goodreads, StoryGraph or LibraryThing columns found. Rows are added, never merged. Types: ${Object.entries(data.byType).map(([k, v]) => `${k}: ${v}`).join(', ') || '—'}`);
+      append(`Read as a libib file — no Nalanda, Goodreads, StoryGraph, LibraryThing or Calibre columns found. Rows are added, never merged. Types: ${Object.entries(data.byType).map(([k, v]) => `${k}: ${v}`).join(', ') || '—'}`);
       if (data.importer) append(`Reads, ratings and reviews in this file become yours (${data.importer}).`);
     }
     // purchase prices (ARCH.md §16 #61): kept in the app, never on a share page; a price with no currency of its own is
@@ -244,7 +291,7 @@ for (const id of ['import-form', 'kindle-form']) {
       ? `${data.pricesLeft} ${data.pricesLeft === 1 ? 'price' : 'prices'} couldn’t be read as ${data.currency} and will stay in the item’s details, never shown on share pages.`
       : `${data.pricesLeft} ${data.pricesLeft === 1 ? 'price stays' : 'prices stay'} in the item’s details, never shown on share pages: no household currency is set. An admin sets it under Members, before importing, to bring them in as purchase prices.`);
     // a reading-site row that matches a book already here brings its reading and nothing else, as ever
-    sayUnknown(data.unknown, true, data.format === 'nalanda' || data.format === 'libib' ? inSample : `${inSample}, for the books the file adds`);
+    sayUnknown(data.unknown, true, data.format === 'nalanda' || data.format === 'libib' ? inSample : `${inSample}, for the books the file adds${data.format === 'calibre' ? ' (a Kindle book’s ASIN among them, kept as a private field named ASIN)' : ''}`);
     for (const s of data.sample) {
       append(`  · [${s.mediaType}] ${s.title}${s.creators ? ` — ${s.creators}` : ''}${s.tags.length ? ` (${s.tags.join(', ')})` : ''}`);
     }
@@ -260,6 +307,8 @@ for (const id of ['import-form', 'kindle-form']) {
     let merged = 0;
     let skipped = 0;
     let dated = 0;
+    const gains = noGains();
+    const left = {};
     const unknown = noUnknown();
     say(`Importing ${plural(rows.length, 'row')}…`);
     for (const [i, end] of batches(rows)) {
@@ -270,7 +319,7 @@ for (const id of ['import-form', 'kindle-form']) {
         const landed = inserted + merged;
         const advice = !landed
           ? 'Nothing was imported; re-run after fixing.'
-          : format === 'goodreads' || format === 'storygraph' || format === 'librarything'
+          : format === 'goodreads' || format === 'storygraph' || format === 'librarything' || format === 'calibre'
             ? `${plural(inserted, 'row')} added and ${merged} merged so far; re-run after fixing — rows already imported match and merge rather than duplicate.`
             : `${plural(inserted, 'row')} added so far, from the first ${plural(i, 'row')} of the file; re-running the whole file would add them again — delete them first (they are the newest on the shelf), or cut those rows from the file.`;
         append(`Batch at row ${i} failed (${res.status}) — stopped. ${advice}`);
@@ -285,14 +334,17 @@ for (const id of ['import-form', 'kindle-form']) {
       merged += data.merged ?? 0;
       skipped += data.skipped;
       dated += data.dated ?? 0;
+      for (const k of Object.keys(gains)) gains[k] += data.calibre?.added?.[k] ?? 0;
+      for (const [why, n] of Object.entries(data.left ?? {})) left[why] = (left[why] ?? 0) + n;
       joinUnknown(unknown, data.unknown);
       say(`Importing… ${end}/${rows.length} (${inserted} added${merged ? `, ${merged} merged` : ''})`);
     }
     say(
-      `Done: ${plural(inserted, 'item')} added${merged ? `, ${merged} merged onto existing items${dated ? ` (${dated} dated from the file)` : ''}` : ''}, ${plural(skipped, 'row')} skipped (no title).` +
+      `Done: ${plural(inserted, 'item')} added${merged ? `, ${merged} merged onto existing items${dated ? ` (${dated} dated from the file)` : ''}` : ''}, ${plural(skipped, 'row')} skipped (${format === 'calibre' && leftOut(left) ? leftOut(left) : 'no title'}).` +
       (inserted ? ' New items arrive without covers — reload this page and run the cover backfill.' : ''),
     );
-    sayUnknown(unknown, false, format === 'goodreads' || format === 'storygraph' || format === 'librarything' ? 'in the file, for the books it added' : 'in the file');
+    if (format === 'calibre' && merged) append(calibreGains(gains) ? `Books already here gained: ${calibreGains(gains)}. Nothing you typed was changed.` : 'The books already here had everything this file brings: nothing changed for them.');
+    sayUnknown(unknown, false, format === 'goodreads' || format === 'storygraph' || format === 'librarything' || format === 'calibre' ? 'in the file, for the books it added' : 'in the file');
     previewBtn.disabled = false;
     runBtn.disabled = false;
   });

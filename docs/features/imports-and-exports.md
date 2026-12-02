@@ -5,7 +5,7 @@ the project, not a feature of a release ([CLAUDE.md](../../CLAUDE.md)). Four oth
 
 ## The Import / export page
 
-Drop a CSV and the format is auto-detected: libib, Goodreads, StoryGraph, LibraryThing, or a Nalanda
+Drop a CSV and the format is auto-detected: libib, Goodreads, StoryGraph, LibraryThing, Calibre, or a Nalanda
 export. The file is parsed in your browser and posted 200 rows a batch (the server takes up to 250
 a request) — the Worker's 10 ms of CPU can't parse a file
 ([#38](../decisions/038-csv-export-fetched-page-time.md)) — and **Preview
@@ -48,6 +48,20 @@ instead of duplicating.
 - **LibraryThing** — "Last, First" authors turned round; Date Started and Date Read; Media, Comment
   and Private Comment, Collections, Series and Volume, Languages; Other Call Number the location;
   money and condition dropped. [runbooks/import-from-librarything.md](../../runbooks/import-from-librarything.md).
+
+## From Calibre
+
+A Calibre catalogue — the CSV from *Convert books → Create a catalog*, or `calibredb list
+--for-machine`'s JSON — brings the household's e-books ([#124](../decisions/124-calibre-import.md)).
+Each row is a book **held as an e-book** (an audiobook when every file is audio). A row that matches
+a book already here — by ISBN, then title and first author — **only adds** to it: the e-book format
+beside the paperback, an ISBN it lacked (or the file's as an "also held as" edition), its series, the
+file's tags, the importer's rating where they had given none. Nothing typed is changed, and a second
+import changes nothing. The rest are added, **owned** unless the page's choice says "Catalogue them as
+not owned"; a matched book keeps whatever it says now. No file path, Calibre id or library name is
+stored; a Kindle ASIN and Calibre's `#custom` columns become private custom fields; Calibre keeps no
+reading, so none is made. The column names were taken from Calibre's documentation, not a real export.
+[runbooks/import-from-calibre.md](../../runbooks/import-from-calibre.md).
 
 **Date added, from the file** ([#90](../decisions/090-import-date-added.md)): a new book is dated by
 the file's Date Added or Entry Date (libib's `added` likewise), so newest-first and "Unread for
