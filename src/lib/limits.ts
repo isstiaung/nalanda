@@ -118,9 +118,13 @@ export function itemTextProblem(values: Partial<Record<ItemTextField, unknown>>)
   return null;
 }
 
-/** An item's tags over what it takes: one too long, or too many. `names` as typed, trimmed. */
+/**
+ * An item's tags over what it takes: one too long. Each is counted as it will be stored — trimmed and lowercased, as
+ * normalizeTags() writes it — since lowercasing can lengthen a tag ('İ' becomes 'i' and a combining dot): counted as
+ * typed, one could be stored longer than the form would then take back.
+ */
 export function tagsProblem(names: readonly string[]): TooLong | null {
-  const long = names.find((t) => longerThan(t, MAX_TAG));
+  const long = names.map((t) => t.trim().toLowerCase()).find((t) => longerThan(t, MAX_TAG));
   if (long !== undefined) return tooLong('tags', 'tag', long, MAX_TAG);
   return null;
 }

@@ -25,7 +25,9 @@ character behind (a 500 was traced to exactly that).
   stops such a title early; it is a help for the honest, and the server's count is the rule. (`longerThan()` costs
   nothing for an ordinary value and nothing for a megabyte: at most `max` units is at most `max` characters, and more
   than twice `max` units is more.) A textarea's line break is one character: the item form and the review form store
-  it as `\n`, where a browser posts `\r\n`, so the count a person sees is the count that is checked.
+  it as `\n`, where a browser posts `\r\n`, so the count a person sees is the count that is checked. A tag is
+  counted as it is stored, trimmed and lowercased (`tagsProblem()`): lowercasing can lengthen one (`İ` becomes `i`
+  and a combining dot), and a tag counted as typed could be stored longer than the form would take back.
 - **A form refuses, whole, with the field named.** The message says which field, how long it is and the most it
   takes — *Title too long: 20,000 characters, and the most it takes is 500. Shorten it and save again.* — as a
   `role="alert"` the field points at (`aria-invalid`, `aria-describedby`), with every field holding what was typed.

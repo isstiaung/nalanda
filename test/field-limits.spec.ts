@@ -316,6 +316,21 @@ describe('the item form', () => {
     expect(await rows('SELECT name FROM series')).toEqual([{ name: EMOJI.repeat(200) }]);
   });
 
+  it('counts a tag as it is stored — lowercased — not as typed: a dotted capital I lowercases to two characters', async () => {
+    const DOTTED = 'İ'; // one character typed; 'i' and a combining dot, two, once lowercased
+    expect(charCount(DOTTED.toLowerCase())).toBe(2);
+    const over = await as(asha, '/items', { body: form({ tags: DOTTED.repeat(60) }) });
+    expect(over.status).toBe(400);
+    expect(await text(over)).toContain('Tag too long: 120 characters, and the most it takes is 100.');
+    expect(await rows('SELECT name FROM tags')).toEqual([]);
+    await expect(createItemWithTags(env.DB, { libraryId: shelf, details: '{}', title: 'ok' }, [DOTTED.repeat(60)])).rejects.toBeInstanceOf(FieldTooLongError);
+    expect(importRowProblem({ item: { title: 'ok' }, tags: [DOTTED.repeat(60)] }, 200)).toMatchObject({ field: 'tags', length: 120 });
+    // fifty of them are a hundred stored: saved, and saved again untouched
+    const ok = await as(asha, '/items', { body: form({ tags: DOTTED.repeat(50) }) });
+    expect(ok.status).toBe(302);
+    expect(await rows('SELECT name FROM tags')).toEqual([{ name: DOTTED.repeat(50).toLowerCase() }]);
+  });
+
   it('never refuses the details a provider filled: the most Discogs makes is saved back from the edit form', async () => {
     // Discogs' caps (src/metadata/discogs.ts): 400 tracks, a title and an artist of 300 characters each
     const tracklist = Array.from({ length: 400 }, (_, i) => ({ position: `A${i + 1}`, title: 't'.repeat(300), duration: '12:34', artist: 'a'.repeat(300) }));
