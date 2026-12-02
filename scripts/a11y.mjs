@@ -821,7 +821,17 @@ async function keyboard(page, where, variant) {
           el.getAttribute('tabindex') !== '-1' &&
           el.type !== 'hidden' &&
           !el.closest('[inert]') &&
-          el.checkVisibility?.({ visibilityProperty: true }) !== false,
+          el.checkVisibility?.({ visibilityProperty: true }) !== false &&
+          // a radio group is one Tab stop, as browsers make it: its checked radio, or its first while none is
+          !(
+            el.type === 'radio' &&
+            el.name &&
+            (() => {
+              const group = [...(el.form ?? document).querySelectorAll('input[type="radio"]')].filter((r) => r.name === el.name && r.form === el.form);
+              const checked = group.find((r) => r.checked);
+              return checked ? checked !== el : group[0] !== el;
+            })()
+          ),
       )
       .map((el) => [el.getAttribute('data-a11y-k'), `<${el.tagName.toLowerCase()}> "${(el.getAttribute('aria-label') || el.textContent || el.getAttribute('name') || '').trim().replace(/\s+/g, ' ').slice(0, 40)}"`]),
   );
@@ -1559,7 +1569,7 @@ async function interactions(context, ids, variant) {
       if (res.status !== 200) throw new Error(`the KOReader sync answered ${res.status}`);
       await open(page, '/account');
       await submitted('KOReader: which book is this?', async () => {
-        await page.getByRole('link', { name: /^Which book is the one on Kobo_libra_2/ }).first().click();
+        await page.getByRole('link', { name: /^Which book is this\? The one on Kobo_libra_2/ }).first().click();
         await page.getByLabel('Search books').waitFor({ timeout: 10_000 });
       });
       await submitted('KOReader: which book is this, searched', async () => {
