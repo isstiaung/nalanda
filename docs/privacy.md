@@ -153,7 +153,8 @@ its routes 404; with it on, each page carries what its switch is for and nothing
   listing has no link to them, and every other byte is what it was. On, it is the **household's** year counted
   **over the items inside that link alone**: `shareYear()` runs the statements the app's own Year in review runs
   (`yearStatements()`) with the link's filter added to each — `itemIdsSql()`, which is `itemFilterWhere()` with the
-  link's `shareFilters()` — so no figure can count, and no list can name, an item the link doesn't already expose;
+  link's `shareFilters()`, never a second counter — so no figure can count, and no list can name, an item the link
+  doesn't already expose;
   and reading counts every book inside the link, **owned or not**, exactly as the app's own page counts (the
   owner's decision of 2026-12-02; a link captured as owned-only still counts only owned books, and a Not owned
   item's own share page still claims no read — `toPublicItem()` is unchanged). It shows books finished and
@@ -398,6 +399,10 @@ its routes 404; with it on, each page carries what its switch is for and nothing
   to). Read only by that member's Account page and by their device's own requests under `/kosync`, by the account's
   id **and** key: another member — an admin included — gets "not found". Never on a share page, a feed, a gift list or
   to a connection; not exported (settings about a device, like API tokens); in backups; gone in `deleteUser()`'s batch.
+- **`/kosync` authenticates each request by its own username and key, never a cookie**, before the session
+  middleware and skipped by the Origin check by path alone (`isKosyncPath()`); it writes only a page on the device
+  owner's own open read of a book they linked (§16 #116 says when that starts the read). Devices and reported files
+  are bound to `accountIdentity()`; failures count in `kosync_attempts`, never `login_attempts`; a GET counts nothing.
 - **A device's GET hands back only what its own member's devices last sent for that file**; a wrong key and an
   unknown username get the same 401, and no answer names a member, a book or a title.
 - **What a sync writes is the member's own reading** — a read started, a page on it — and reaches share pages and
@@ -421,7 +426,8 @@ its routes 404; with it on, each page carries what its switch is for and nothing
   else, and belong to the account signed in on the device: a different account's pages empty the
   queue, logout empties it, and POST /items and `POST /api/scans/add` each refuse a held scan
   (`scanOwner`) for anyone else. "Add all" sends the barcodes, the shelf and the device's stamp,
-  nothing about anyone; nothing new leaves the app. Bump `VERSION` in sw.js when `STATIC` or its
+  nothing about anyone — twenty barcodes a request, made bare records, no covers (§16 #94); nothing new
+  leaves the app. Bump `VERSION` in sw.js when `STATIC` or its
   behaviour changes.
 - **A stocktake stores nothing on the server** (ARCH.md §16 #112): its walk is on the device — a
   barcode and a time per scan, in a database of its own, and a note of which shelf and location it
