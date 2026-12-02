@@ -147,7 +147,7 @@ describe('inline event handlers', () => {
       '<ItemTable items={items} onLoanIds={onLoanIds} />',
       'const view = { onShares: true, once: 1, only: 2 };',
       '<input hx-get="/palette" hx-trigger="input delay:200ms" />',
-      '<form hx-get={`/pair/scan/status?r=${request}`} hx-trigger="every 2s" hx-swap="outerHTML">',
+      '<form hx-post={`/pair/scan/status?r=${request}`} hx-trigger="every 2s" hx-swap="outerHTML">',
       "references(() => users.id, { onDelete: 'cascade' })",
     ]) {
       expect(scriptSinks(fine), fine).toEqual([]);

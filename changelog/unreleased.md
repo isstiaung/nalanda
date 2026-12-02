@@ -60,6 +60,15 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Changed
 
+- **Opening a page no longer changes anything.** Four pages used to write as they were opened; now each asks with a
+  small request of its own once you are looking at it (ARCH.md §16 #120). **Notifications** and **Feed** are marked
+  read that way — so a tab opened in the background no longer clears your badge until you look at it — and the
+  badges update without a reload. Feed, **Loans**, **Borrowed** and **Recommended** fetch news from connected
+  households the same way. With JavaScript off, each of those pages has a button instead ("Mark all as read",
+  "Check connected households for news"). The **Trash** no longer deletes expired items when it is opened: they
+  simply stop being listed after their 30 days, and are removed for good — covers included — the next time anything
+  is deleted or a Trash button is pressed. **Sign in with your phone** works as before, and now has a Continue
+  button for a browser without JavaScript. A test now checks every page for this on every change.
 - Inside the code only: `src/db/queries.ts` (6,014 lines) is now eighteen modules in `src/db/queries/`, one per
   domain, and re-exports exactly what it did. Nothing a household sees changes (ARCH.md §16 #106).
 

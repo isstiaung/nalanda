@@ -10,11 +10,12 @@ import type { FC } from 'hono/jsx';
 import {
   commentsOnTheirItems,
   countSubscriptions,
+  feedHead,
   feedPage,
   getFederationSettings,
-  markFeedSeen,
   recentCommentsOnOurReviews,
-  takeRemovedCount,
+  seeFeed,
+  unreadCounts,
   type FeedCursor,
   type StoredEntry,
 } from '../db/federation';
@@ -27,7 +28,7 @@ import { goalPercent } from '../lib/goals';
 import { loadIdentity } from '../federation/keys';
 import { MEDIA_ICON, ProgressFill, stars } from '../views/components';
 import { cspAllowImages } from '../lib/csp';
-import { page } from '../views/layout';
+import { page, ShownPost, shownAnswer } from '../views/layout';
 import { CommentForm, CommentView } from './comments';
 import { ledgerDate } from '../lib/dates';
 
@@ -359,17 +360,18 @@ feed.get('/feed', async (c) => {
   const before = parseBefore(c.req.query('before'));
   const firstPage = before === null;
 
-  // Before refreshInBackground starts writing: entries its pull brings in stay unread until a visit shows them.
-  if (firstPage) await markFeedSeen(c.env.DB, user.id);
-  const [{ entries, next }, subscriptions, removed] = settings
+  // This GET writes nothing (§16 #120): it reads where the feed stands — the newest entry stored, and how many were
+  // removed since anyone was told — and the page carries that back in a form public/shown.js posts once the page has
+  // been looked at (POST /feed/seen). That POST marks the feed seen up to here, clears the removed count it showed,
+  // and only then starts the pull: entries the pull brings in land above the mark and stay unread until shown.
+  const [{ entries, next }, subscriptions, head] = settings
     ? await Promise.all([
         feedPage(c.env.DB, { before, maxEntries: FEED_PAGE_ENTRIES, maxBytes: FEED_PAGE_BYTES }),
         countSubscriptions(c.env.DB),
-        firstPage ? takeRemovedCount(c.env.DB) : Promise.resolve(0),
+        firstPage ? feedHead(c.env.DB) : Promise.resolve({ head: 0, removed: 0 }),
       ])
-    : [{ entries: [], next: null }, 0, 0];
-  // Comments addressed to us arrive through connections' outboxes whether or not we follow anything.
-  if (settings && firstPage) refreshInBackground(c, identity, settings, subscriptions > 0);
+    : [{ entries: [], next: null }, 0, { head: 0, removed: 0 }];
+  const removed = head.removed;
   const cards = toCards(entries);
   const [threadRows, recent] = await Promise.all([
     commentsOnTheirItems(
@@ -503,8 +505,53 @@ feed.get('/feed', async (c) => {
           <a href={`/feed?before=${encodeURIComponent(`${next.publishedAt}~${next.id}`)}`}>Older →</a>
         </nav>
       ) : null}
+      {settings && firstPage ? (
+        <ShownPost
+          action="/feed/seen"
+          fields={{ upTo: head.head, removed }}
+          button="Mark all as read and check for new"
+          note="Without JavaScript this page doesn’t mark what you have seen, or fetch what is new, by itself."
+        />
+      ) : null}
     </>,
   );
+});
+
+const whole = (raw: unknown): number | null => (typeof raw === 'string' && /^\d{1,15}$/.test(raw) ? Number(raw) : null);
+
+/**
+ * The Feed page, once shown, says so (§16 #120): seen up to the entry it was rendered with, the removed count it
+ * showed cleared — one D1 batch, which also answers the unread counts for the badges — and then, after the response,
+ * the pull of connections' outboxes and of the feeds that are due, which opening the page used to start. Comments
+ * addressed to us arrive through those outboxes whether or not we follow anything.
+ */
+feed.post('/feed/seen', async (c) => {
+  const identity = await loadIdentity(c.env.FEDERATION_PRIVATE_KEY);
+  if (!identity) return c.notFound();
+  const body = await c.req.parseBody();
+  const upTo = whole(body['upTo']);
+  if (upTo === null) return c.text('upTo must be a feed entry’s id', 400);
+  const [settings, seen] = await Promise.all([getFederationSettings(c.env.DB), seeFeed(c.env.DB, c.get('user').id, upTo, whole(body['removed']) ?? 0)]);
+  if (settings) refreshInBackground(c, identity, settings, seen.subscriptions > 0);
+  return shownAnswer(c, seen.unread, '/feed');
+});
+
+/** The pages that ask for connections' news as they are shown, and so where a button pressed without JavaScript goes back to. */
+const PULL_FROM = ['/loans', '/borrowed', '/recommendations'] as const;
+
+/**
+ * Connections' outboxes pulled, and our undelivered pushes retried, after the response and within its query budget
+ * (§16 #120): what opening Loans, Borrowed or Recommended used to start, asked for by those pages once they are
+ * shown. It writes nothing itself — the pull does, as it always did — and answers the unread counts as they stand.
+ */
+feed.post('/feed/pull', async (c) => {
+  const identity = await loadIdentity(c.env.FEDERATION_PRIVATE_KEY);
+  if (!identity) return c.notFound();
+  const body = await c.req.parseBody();
+  const back = PULL_FROM.find((path) => path === body['back']) ?? '/';
+  const [settings, unread] = await Promise.all([getFederationSettings(c.env.DB), unreadCounts(c.env.DB, c.get('user').id)]);
+  if (settings) refreshInBackground(c, identity, settings, false);
+  return shownAnswer(c, unread, back);
 });
 
 export default feed;

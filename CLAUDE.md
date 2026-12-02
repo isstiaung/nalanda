@@ -264,8 +264,10 @@ Long forms in [docs/conventions.md](docs/conventions.md).
   `src/lib/csp.ts`; a route adds a named need with `cspAllowWasm(c)` / `cspAllowImages(c, origins)`, never a header,
   never `'unsafe-inline'`, never a nonce (share pages are cached). `test/inline-handlers.spec.ts` (handlers, unescaped
   markup), `test/no-inline.spec.ts` (inline script/style, the header) and `test/csp.spec.ts` (the pages) enforce it; `public/offline.html`'s copy is in `public/_headers`.
-- Mutations are POSTs; CSRF = `SameSite=Lax` session cookie + Origin check. Cookies set `Secure`
-  only on https.
+- Mutations are POSTs; CSRF = `SameSite=Lax` session cookie + Origin check, and a test crawls every GET
+  for a write (`test/get-never-writes.spec.ts`, §16 #120: HEAD and OPTIONS too; one named exception, the
+  session's daily slide). What a page does because it was opened is a `<ShownPost>` form that
+  `public/shown.js` posts — never the GET, never `waitUntil` from one. Cookies set `Secure` only on https.
 - A write and whatever depends on it are **one batch** (ARCH.md §16 #39) — its queued message,
   notification, replay marker, an item and its tags. Nothing after the batch may be able to fail
   the request.

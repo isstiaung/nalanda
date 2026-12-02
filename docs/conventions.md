@@ -28,7 +28,15 @@ constraints bullets.
 - Accessibility (ARCH.md §18): WCAG 2.2 AA in both themes. `hx-*` only on forms, buttons and links,
   every field labelled, errors `role="alert"` (+ `invalid()` on their fields), colour never the only
   signal; a new page or htmx swap joins `scripts/a11y.mjs`, and `npm run lint` + `npm run a11y` pass.
-- Mutations are POSTs; CSRF = `SameSite=Lax` session cookie + Origin-check middleware.
+- Mutations are POSTs; CSRF = `SameSite=Lax` session cookie + Origin-check middleware. **A GET handler writes
+  nothing** (ARCH.md §16 #120) — not a "seen" mark, not a sweep, not work left for `waitUntil` that writes — and
+  `test/get-never-writes.spec.ts` crawls every GET route the app registers (HEAD and OPTIONS too) over a D1 handle
+  that fails on a write. A new GET route joins the crawl by being registered; one with a path parameter must be
+  given realistic ids in that test's `addresses()`. What a page needs done because it was opened goes in a form
+  (`<ShownPost>` in `src/views/layout.tsx`) that `public/shown.js` posts once the page is visible, with a button
+  inside `<noscript>`; the handler answers `shownAnswer()` — the unread counts as JSON, or a 303 back. Housekeeping
+  rides on a POST that already writes. The one exception is the session's daily slide, named in the test and in
+  SECURITY.md; adding another means adding it to both, with its reason.
 - **Today is the device's day** (ARCH.md §16 #69). The Worker's clock is UTC; `public/app.js` writes the
   browser's IANA zone into a `tz` cookie, and `todayOf(c)` (src/views/layout.tsx) reads it, falling back to
   UTC for a missing or unknown zone. Every date a page offers (Finish, Played, Start) or a handler fills in

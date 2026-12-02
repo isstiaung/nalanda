@@ -55,9 +55,9 @@ async function ask(init: { ua?: string; cf?: unknown } = {}) {
   const html = await res.text();
   const token = /data-qr="http:\/\/nalanda\.test\/pair\/approve\/([A-Za-z0-9_-]{43})"/.exec(html)![1]!;
   const digits = /class="pair-digits mono">(\d\d)</.exec(html)![1]!;
-  const request = /hx-get="\/pair\/scan\/status\?r=([0-9a-f]{12})"/.exec(html)![1]!;
+  const request = /hx-post="\/pair\/scan\/status\?r=([0-9a-f]{12})"/.exec(html)![1]!; // the poll is a POST (§16 #120)
   const pollCookie = cookieNamed(res, 'nalanda_pair')!;
-  return { token, digits, html, pollCookie, poll: () => send(`/pair/scan/status?r=${request}`, { cookie: pollCookie, htmx: true, ua: init.ua ?? WINDOWS_CHROME }) };
+  return { token, digits, html, pollCookie, poll: () => send(`/pair/scan/status?r=${request}`, { cookie: pollCookie, htmx: true, form: {}, ua: init.ua ?? WINDOWS_CHROME }) };
 }
 
 const pairing = () => rows<{ device: string; place: string | null; country: string | null; approved: string | null }>('SELECT device, place, country, approved_at AS approved FROM device_pairings');

@@ -190,9 +190,17 @@ export type TrashRow = {
 const TRASH_COLUMNS = `id, item_id AS itemId, library_id AS libraryId, library_name AS libraryName, media_type AS mediaType, title, creators,
   cover_key AS coverKey, deleted_at AS deletedAt, deleted_by AS deletedBy, deleted_by_key AS deletedByKey`;
 
-/** What the trash holds, newest first. */
+/**
+ * What the trash holds, newest first — what can still be restored. A row past TRASH_DAYS is not listed: the page is
+ * a GET and purges nothing (§16 #120), so such a row waits, unseen, for the next write that sweeps — a delete, or
+ * any button on the Trash page — which takes it and its cover's object.
+ */
 export async function listTrash(d1: D1Database): Promise<TrashRow[]> {
-  return (await d1.prepare(`SELECT ${TRASH_COLUMNS} FROM trash ORDER BY deleted_at DESC, id DESC`).all<TrashRow>()).results;
+  return (
+    await d1
+      .prepare(`SELECT ${TRASH_COLUMNS} FROM trash WHERE deleted_at >= datetime('now', '-${TRASH_DAYS} days') ORDER BY deleted_at DESC, id DESC`)
+      .all<TrashRow>()
+  ).results;
 }
 
 /** One trash row with its snapshot, and whether it is past TRASH_DAYS — then it is only waiting for the purge. */
@@ -317,13 +325,21 @@ async function shelfForRestore(d1: D1Database, id: number | null, name: string |
   return byName?.id ?? null;
 }
 
-/** Deletes one trash row for good: its cover's key, for the caller to delete the object. */
-export async function discardTrash(d1: D1Database, id: number): Promise<string | null> {
-  const row = await d1.prepare('DELETE FROM trash WHERE id = ?1 RETURNING cover_key AS coverKey').bind(id).first<{ coverKey: string | null }>();
-  return row?.coverKey ?? null;
+/**
+ * Deletes one trash row for good, and — in the same batch — every row past TRASH_DAYS, which the Trash page purged
+ * as it was opened until a GET stopped writing (§16 #120). The cover keys of all that went, for the caller to delete
+ * the objects.
+ */
+export async function discardTrash(d1: D1Database, id: number): Promise<string[]> {
+  const [old, , row] = await d1.batch([...purgeStatements(d1), d1.prepare('DELETE FROM trash WHERE id = ?1 RETURNING cover_key AS coverKey').bind(id)]);
+  const coverKey = (row?.results[0] as { coverKey: string | null } | undefined)?.coverKey ?? null;
+  return coverKey ? [...expiredKeys(old), coverKey] : expiredKeys(old);
 }
 
-/** Purges rows older than TRASH_DAYS, in one batch: the cover keys of what went, for the caller to delete the objects. */
+/**
+ * Purges rows older than TRASH_DAYS, in one batch: the cover keys of what went, for the caller to delete the objects.
+ * Called from POSTs only (§16 #120): a restore, beside the deletes and the discard that purge in their own batches.
+ */
 export async function purgeTrash(d1: D1Database): Promise<string[]> {
   const [old] = await d1.batch(purgeStatements(d1));
   return expiredKeys(old);

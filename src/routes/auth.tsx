@@ -395,19 +395,25 @@ auth.post('/pair', async (c) => {
 });
 
 /**
- * What the new device shows while it waits: htmx asks every two seconds, and the answer is nothing (204, which htmx
- * leaves alone) until the request is approved — a redirect into the app — or over, when this is swapped for saying so.
+ * What the new device shows while it waits: htmx asks every two seconds — a POST, since the answer that finds the
+ * request approved claims it and starts this device's session, and a GET writes nothing (§16 #120) — and the answer
+ * is nothing (204, which htmx leaves alone) until the request is approved — a redirect into the app — or over, when
+ * this is swapped for saying so. Without JavaScript the same form has a Continue button: approve on the phone, press it.
  * Nothing in it takes focus, and the live region isn't made anew on every poll. `request` is the start of the request's
  * poll hash, nothing secret: a newer request in another tab replaced the cookie, and this one then says it's over.
  */
 const PairWaiting = ({ request }: { request: string }) => {
   const { t } = useI18n();
   return (
-    <form hx-get={`/pair/scan/status?r=${request}`} hx-trigger="every 2s" hx-swap="outerHTML" class="pair-waiting">
+    <form method="post" action={`/pair/scan/status?r=${request}`} hx-post={`/pair/scan/status?r=${request}`} hx-trigger="every 2s" hx-swap="outerHTML" class="pair-waiting">
       <output aria-live="polite">{t('pair.waiting')}</output>
       <noscript>
+        <p>{t('pair.no_script')}</p>
         <p>
-          {t('pair.needs_script')} <a href="/pair">{t('login.with_code')}</a>
+          <button type="submit" class="btn-primary">
+            {t('pair.continue')}
+          </button>{' '}
+          <a href="/pair">{t('login.with_code')}</a>
         </p>
       </noscript>
     </form>
@@ -484,7 +490,17 @@ auth.post('/pair/scan', async (c) => {
   return page(c, t('pair.scan_title'), <ScanPage approveUrl={`${new URL(c.req.url).origin}/pair/approve/${approve}`} digits={digits} request={requestTag(pollHash)} />);
 });
 
-auth.get('/pair/scan/status', async (c) => {
+/**
+ * The new device asks whether its request was approved (§16 #99) — and, when it was, claims it: the session is made
+ * and the request deleted in one batch. That is a write, so this is a POST (§16 #120; it was a GET until then), sent
+ * by htmx every two seconds or by the form's Continue button. It is public — no session exists yet — and what
+ * guards it is what guarded the GET, plus the Origin check every POST passes (the middleware in src/index.ts runs
+ * before any route, public ones included): only the device holding the request's poll secret in its httpOnly,
+ * SameSite=Lax, /pair-scoped cookie is answered at all; the secret is 256 random bits kept as a hash, so there is
+ * nothing to guess and no counter to keep; the claim happens once (the batch deletes the row it reads); and making
+ * a request in the first place is what the scan throttle counts (POST /pair/scan).
+ */
+auth.post('/pair/scan/status', async (c) => {
   c.header('cache-control', 'no-store');
   const htmx = !!c.req.header('HX-Request');
   const poll = getCookie(c, PAIR_COOKIE);
@@ -507,7 +523,7 @@ auth.get('/pair/scan/status', async (c) => {
       return c.body(null);
     }
   }
-  // still waiting: nothing to swap
+  // still waiting: nothing to swap — and Continue pressed too soon shows the number again, to press once more
   if (status.state === 'waiting') return htmx ? c.body(null, 204) : page(c, t('pair.scan_title'), <ScanPage approveUrl={null} digits={status.matchDigits} request={requestTag(pollHash!)} />);
   deleteCookie(c, PAIR_COOKIE, { path: '/pair' });
   return over();

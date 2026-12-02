@@ -499,11 +499,11 @@ describe('the 30 days', () => {
     await env.DB.prepare("INSERT INTO loans (item_id, borrower, loaned_on) VALUES (?1, 'Priya', '2026-03-01')").bind(b.id).run();
     await deleteItem(env.DB, b.id, deleter(asha));
     await env.DB.prepare("UPDATE trash SET deleted_at = datetime('now', '-45 days')").run();
-    const [row] = await listTrash(env.DB);
+    const row = (await rows<{ id: number }>('SELECT id FROM trash'))[0];
+    expect(await listTrash(env.DB)).toEqual([]); // past its days it is no longer listed: it can't be restored
     expect((await getTrash(env.DB, row!.id))!.payload).toContain('private note');
-    // past its days, a restore is refused whatever the row still holds — by the function, and through the page
+    // a restore is refused whatever the row still holds
     expect(await restoreFromTrash(env.DB, row!.id, await members())).toEqual({ refused: 'expired' });
-    expect((await as(asha, `/trash/${row!.id}/restore`, { body: {} })).headers.get('location')).toBe('/trash?expired=1');
     expect(await rows("SELECT id FROM items WHERE title = 'Old secret'")).toEqual([]);
     // an ordinary edit of any item lets the snapshot go: the notes, the location, the borrower
     await updateItemWithTags(env.DB, other.id, { title: 'Other 2' }, [], undefined, asha.id, undefined, undefined, undefined, deleter(asha));
@@ -512,9 +512,13 @@ describe('the 30 days', () => {
     expect(stub.coverKey).toBe('old-secret'); // the line waits, with its cover's key, for the purge that deletes the object
     expect(await env.COVERS.get('old-secret')).not.toBeNull();
     expect(await restoreFromTrash(env.DB, row!.id, await members())).toEqual({ refused: 'expired' });
-    // the next delete — or the page — takes the line and the object
-    const last = await book(asha, { libraryId: shelf.id, title: 'Last' });
-    await as(asha, `/items/${last.id}/delete`, { body: {} });
+    // opening the page takes nothing — a GET writes nothing (§16 #120) — and doesn't show the line
+    expect(await html(asha, '/trash')).not.toContain('Old secret');
+    expect(await getTrash(env.DB, row!.id)).not.toBeNull();
+    expect(await env.COVERS.get('old-secret')).not.toBeNull();
+    // Restore pressed on it all the same — a tab left open since it was listed — is refused through the page, and
+    // that POST's sweep takes the line and the object
+    expect((await as(asha, `/trash/${row!.id}/restore`, { body: {} })).headers.get('location')).toBe('/trash?expired=1');
     expect(await getTrash(env.DB, row!.id)).toBeNull();
     expect(await env.COVERS.get('old-secret')).toBeNull();
     expect(await html(asha, '/trash?expired=1')).toContain('past its 30 days');
@@ -552,7 +556,7 @@ describe('the Trash page', () => {
     expect(await env.COVERS.get('cover-piranesi')).toBeNull();
   });
 
-  it('purges rows older than 30 days, covers included, when the page is opened', async () => {
+  it('never purges on a GET: a row past its 30 days is not listed, and goes — its cover’s object with it — with the next delete or either button', async () => {
     const asha = await member('asha', 'admin');
     const shelf = await createLibrary(env.DB, 'Fiction');
     await env.COVERS.put('old-cover', 'x');
@@ -563,14 +567,43 @@ describe('the Trash page', () => {
     await env.DB.prepare("UPDATE trash SET deleted_at = datetime('now', '-31 days') WHERE title = 'Old'").run();
     expect(await purgeTrash(env.DB)).toEqual(['old-cover']);
     expect((await listTrash(env.DB)).map((r) => r.title)).toEqual(['Fresh']);
-    // the page does the same sweep and deletes the objects
-    await env.COVERS.put('old-cover-2', 'x');
-    const older = await book(asha, { libraryId: shelf.id, title: 'Older', coverKey: 'old-cover-2' });
-    await deleteItem(env.DB, older.id, deleter(asha));
-    await env.DB.prepare("UPDATE trash SET deleted_at = datetime('now', '-31 days') WHERE title = 'Older'").run();
-    const text = await html(asha, '/trash');
-    expect(text).not.toContain('Older');
-    expect(text).toContain('Fresh');
+
+    const expire = async (title: string, coverKey: string) => {
+      await env.COVERS.put(coverKey, 'x');
+      const doomed = await book(asha, { libraryId: shelf.id, title, coverKey });
+      await deleteItem(env.DB, doomed.id, deleter(asha));
+      await env.DB.prepare("UPDATE trash SET deleted_at = datetime('now', '-31 days') WHERE title = ?1").bind(title).run();
+    };
+    const held = async () => (await rows<{ title: string }>('SELECT title FROM trash ORDER BY id')).map((r) => r.title);
+
+    // the page lists what can still be restored, says how many, and takes nothing: the row and its cover stay
+    await expire('Older', 'old-cover-2');
+    for (let i = 0; i < 2; i++) {
+      const text = await html(asha, '/trash');
+      expect(text).not.toContain('Older');
+      expect(text).toContain('Fresh');
+      expect(text).toMatch(/1 ITEM\b/i);
+    }
+    expect(await held()).toEqual(['Fresh', 'Older']);
+    expect(await env.COVERS.get('old-cover-2')).not.toBeNull();
+
+    // "Delete for good" on another row sweeps it in the same batch, and its cover's object goes after the response
+    const [row] = await listTrash(env.DB);
+    expect((await as(asha, `/trash/${row!.id}/discard`, { body: {} })).status).toBe(302);
+    expect(await held()).toEqual([]);
     expect(await env.COVERS.get('old-cover-2')).toBeNull();
+
+    // so does a Restore — here of a row that is already gone, which restores nothing
+    await expire('Oldest', 'old-cover-3');
+    expect((await as(asha, '/trash/99999/restore', { body: {} })).status).toBe(404);
+    expect(await held()).toEqual([]);
+    expect(await env.COVERS.get('old-cover-3')).toBeNull();
+
+    // and so does a delete anywhere in the app, in a household that never opens this page
+    await expire('Ancient', 'old-cover-4');
+    const last = await book(asha, { libraryId: shelf.id, title: 'Last' });
+    await as(asha, `/items/${last.id}/delete`, { body: {} });
+    expect(await held()).toEqual(['Last']);
+    expect(await env.COVERS.get('old-cover-4')).toBeNull();
   });
 });

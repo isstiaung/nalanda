@@ -112,7 +112,10 @@ src/routes/print.tsx  what is printed on paper (ARCH.md §16 #110): an item's ca
                    may carry is toCatalogueCard() in src/lib/cards.ts, a whitelist; the print rules are app.css's
 public/            app.css, boot.js (what runs before the first paint — <html class="js">, the table's hidden columns,
                    the data-confirm listener: the one script loaded without `defer`, where the layout's inline
-                   scripts went; no page has inline code, ARCH.md §16 #118), palette.js (the command palette's opening, closing and keyboard — ARCH.md §16 #111; its
+                   scripts went; no page has inline code, ARCH.md §16 #118),
+                   shown.js (posts the form a page carries for what it used to do as it was opened — mark Feed or
+                   Notifications seen, pull connections' news — once the page is visible, and sets the unread badges
+                   from the answer: a GET writes nothing, ARCH.md §16 #120), palette.js (the command palette's opening, closing and keyboard — ARCH.md §16 #111; its
                    dialog is views/palette.tsx, rendered by views/layout.tsx on every signed-in page, its answers
                    routes/palette.tsx, its one batch paletteMatches() in db/queries/items.ts), scanner.js, import.js, translations.js (the Members page reads a translation file in the
                    browser and posts it as JSON — ARCH.md §16 #93), qr.js (each share link's QR code, drawn on the Shared links

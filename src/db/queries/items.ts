@@ -288,7 +288,8 @@ export function asWriter(d1: D1Database, who: Writer | undefined, writes: D1Prep
   const sweep = d1.prepare(`DELETE FROM item_history WHERE at < datetime('now', '-${HISTORY_DAYS} days')`);
   // and the trash's snapshots past TRASH_DAYS (§16 #74) — the private part: notes, location, borrowers, everyone's
   // reads — so that retention holds in a household that deletes nothing for a month and never opens the page. The
-  // line stays, with its cover's key, for the next delete or Trash visit to purge with the object: a statement has no
+  // line stays, with its cover's key, for the next delete, or the next button pressed on the Trash page, to purge with the object (never a visit: a GET
+  // writes nothing, §16 #120): a statement has no
   // hand to delete objects with. A restore is refused by the row's date, whatever it holds.
   const letGo = d1.prepare(`UPDATE trash SET payload = '{}' WHERE deleted_at < datetime('now', '-${TRASH_DAYS} days') AND payload <> '{}'`);
   if (!who) return [...writes, sweep, letGo];
