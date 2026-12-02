@@ -52,7 +52,7 @@ src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's devi
                    summary, the export's reviews cell), loans.ts (the export's loans cell),
                    names.ts (display names, and names peers send), plays.ts (the household's play
                    log for games and records: which types take plays, the export's plays cell —
-                   ARCH.md §16 #54), series.ts (series names and numbers, the gaps, each member's next up;
+                   ARCH.md §16 #54 — and a board game's players and winners, §16 #108), series.ts (series names and numbers, the gaps, each member's next up;
                    its queries are in db/queries.ts, its pages in routes/series.tsx, ARCH.md §16 #52),
                    formats.ts (the forms an item is held in, per kind; "also held as" lines and their
                    CSV cells; what a provider's format words map to — ARCH.md §16 #75),
@@ -83,6 +83,9 @@ src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's devi
                    games.ts (a board game's weight bands, the play-tonight filters, and what "Refresh
                    from BGG" may fill; the filtering SQL is gamesForTonight in queries.ts, the page
                    routes/play.tsx, ARCH.md §16 #60),
+                   spin.ts (the records' twin: the spin-tonight filters — format, tag, decade, not played
+                   lately; the SQL is recordsForTonight in queries.ts, the page routes/spin.tsx, which
+                   shares play.tsx's list and pick — ARCH.md §16 #107),
                    money.ts (purchase prices: minor units, parsing, exact formatting, currency codes —
                    ARCH.md §16 #61),
                    custom.ts (the household's custom fields: what a value may be by kind, the item form's
@@ -99,17 +102,27 @@ src/federation/    connections between instances (docs/proposals/connections.md)
                    shelves/requests/Borrowed and the Loans-page section in routes/borrowing — Borrowed
                    is every household's page since ARCH.md §16 #82, its people section first,
                    in-app notifications in routes/notifications (recorded in src/db/federation.ts)
-public/            app.css, scanner.js, import.js, translations.js (the Members page reads a translation file in the
+src/routes/print.tsx  what is printed on paper (ARCH.md §16 #110): an item's catalogue card, a shelf page's cards
+                   (the shelf's own listing, shelfListing() in routes/libraries.tsx) and bookplates; what a card
+                   may carry is toCatalogueCard() in src/lib/cards.ts, a whitelist; the print rules are app.css's
+public/            app.css, palette.js (the command palette's opening, closing and keyboard — ARCH.md §16 #111; its
+                   dialog is views/palette.tsx, rendered by views/layout.tsx on every signed-in page, its answers
+                   routes/palette.tsx, its one batch paletteMatches() in db/queries/items.ts), scanner.js, import.js, translations.js (the Members page reads a translation file in the
                    browser and posts it as JSON — ARCH.md §16 #93), qr.js (each share link's QR code, drawn on the Shared links
                    page from the vendored qrcode.js — ARCH.md §16 #85), app.js (also shrinks a chosen cover photo before the form
                    sends it, ARCH.md §16 #73), covers.js (swaps a cover that fails to
-                   load for its media-icon box; app and share pages) + vendor/ (htmx, zxing, the Eczar and Tiro Tamil fonts)
+                   load for its media-icon box; app and share pages), spines.js (the spine view's colours: samples each cover on
+                   a canvas, picks an ink at AA, remembers it in localStorage by cover key — ARCH.md §16 #109; the
+                   shapes are src/lib/spines.ts, the markup src/views/spines.tsx) + vendor/ (htmx, zxing, the Eczar and Tiro Tamil fonts)
                    + the installed app (ARCH.md §16 #48): manifest.webmanifest, icons/, sw.js (keeps
                    only static files — never a page or API answer, never touches /share), offline.html
                    (static scan-only page), scan-queue.js (the device's IndexedDB queue of offline
                    scans: barcode + time only — offline, or with "Keep scanning" on, ARCH.md §16 #94) and
                    scan-review.js (the Add page's review list, and the "Add all" loop that posts
-                   held barcodes to POST /api/scans/add twenty a request)
+                   held barcodes to POST /api/scans/add twenty a request), stocktake.js (a stocktake's walk —
+                   its own IndexedDB list of barcode + time, the camera's sink, and the loop that posts the
+                   walk to POST /libraries/:id/stocktake/report 500 a request and joins the answers; the page and
+                   the report are routes/stocktake.tsx, the one batch src/db/queries/stocktake.ts — ARCH.md §16 #112)
                    + bgg/ (BGG's "Powered by BGG" logos, committed unmodified — its API terms
                    require them beside its data; src/views/attribution.tsx, ARCH.md §16 #44 —
                    Discogs' credit, text only, lives there too, §16 #63)

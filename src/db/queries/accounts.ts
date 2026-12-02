@@ -698,6 +698,9 @@ export async function deleteUser(d1: D1Database, id: number, by?: number): Promi
       d1.prepare('UPDATE quotes SET user_id = NULL WHERE user_id = ?1').bind(id), // their quotes stay, a former member's (§16 #77)
       // their plays are the household's and stay; only who logged them goes (its table would set null on its own too)
       d1.prepare('UPDATE plays SET logged_by = NULL WHERE logged_by = ?1').bind(id),
+      // and where they sat down to one, the seat stays — unnamed, its win kept — so the game's count of players and
+      // of wins doesn't change with the household (§16 #108); no name is copied anywhere
+      d1.prepare('UPDATE play_players SET user_id = NULL, name = NULL WHERE user_id = ?1').bind(id),
       // Their want list goes with them, and every gift list published of it (§16 #53): a want is a wish for later, not
       // history, and nobody's wish is nothing to keep — a link to it must not outlive them. shares.want_user_id has no
       // ON DELETE action (drizzle-kit drops it on ALTER TABLE), so it is cleared here, before the user row; wants would

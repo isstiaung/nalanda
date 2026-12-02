@@ -791,6 +791,28 @@ export const plays = sqliteTable(
 );
 
 /**
+ * Who sat down to a play of a board game, and who won (ARCH.md §16 #108): one row a player. A player is a member
+ * (`user_id`) or a guest whose name was typed by hand (`name`, with `user_id` NULL); a member removed since is neither
+ * — the row stays, unnamed, so the play still counts its players and its win. `won` on several rows is a tie or a
+ * co-op win. Private: nothing here reaches a share page, a feed, a gift list or a connection (docs/privacy.md).
+ */
+export const playPlayers = sqliteTable(
+  'play_players',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    playId: integer('play_id')
+      .notNull()
+      .references(() => plays.id, { onDelete: 'cascade' }),
+    // a member; NULL for a guest, or for a member removed since (then `name` is NULL too)
+    userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+    // a guest's name as typed, cleaned and capped (src/lib/plays.ts); NULL for a member
+    name: text('name'),
+    won: integer('won', { mode: 'boolean' }).notNull().default(false),
+  },
+  (t) => [index('idx_play_players_play').on(t.playId), index('idx_play_players_user').on(t.userId)],
+);
+
+/**
  * Each member's want list (§16 #53): what they want to read — or, for a record or a game, want — one row per member
  * per item. A member's own, changed only by them. Their finishing a book takes it off (closeRead, and the edit form's
  * Completed); removing the member clears their list, and deleting the item takes it off every list.
@@ -1255,6 +1277,7 @@ export type ReadingProgress = typeof readingProgress.$inferSelect;
 export type Read = typeof reads.$inferSelect;
 export type Review = typeof reviews.$inferSelect;
 export type Play = typeof plays.$inferSelect;
+export type PlayPlayer = typeof playPlayers.$inferSelect;
 export type ReadingGoal = typeof readingGoals.$inferSelect;
 export type Notification = typeof notifications.$inferSelect;
 export type RemoteActivity = typeof remoteActivities.$inferSelect;

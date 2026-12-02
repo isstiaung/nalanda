@@ -80,10 +80,12 @@ column adds its sentinel there, a new outside surface its crawl.
   **household's** (never a member's `users.locale`), and only their own strings are translated
   (§16 #93).
 - Share pages may show only these derived values: `inCollection` ("Not owned"); `readCount` from
-  two on; a game's or record's `playCount` (never a play's date or who logged it); series name and
+  two on; a game's or record's `playCount` (never a play's date, who logged it, who played or who won — §16 #108); series name and
   number on the item page (never the gaps or anyone's "next up", not on listings or to
   connections); the household rating (average) and latest review, no author; progress only with
   `progress_on_shares` on and only for a book being read now. A Not owned item never claims a read.
+- **The command palette** (`GET /palette`, §16 #111) searches notes and `location` like `/search`: it stays behind the
+  session middleware, never under `/share/*`, its rows never show what matched, its pages are the sidebar's (`navPages()`).
 - Never capture the **"Read by" filter** (`ReaderFilter`, kept out of `ItemFilters`) or the search
   box `q` (it matches `location`) in a share link or connection view.
 - Share tokens: random 128-bit, one per published view. `itemMatchesShare()` and `shareFilters()`
@@ -120,6 +122,10 @@ column adds its sentinel there, a new outside surface its crawl.
   `toPublicItem()`/`toConnectionItem()`, and never move a price into `details` (`toPublicItem()`
   strips `MONEY_DETAIL_KEYS`). Money is never a float (`parseMoney()`, `CAST(sum(…) AS TEXT)`,
   `formatMoney()`); never add two currencies together.
+- **Printed pages** (§16 #110) — an item's catalogue card, a shelf page's cards, bookplates — are signed-in pages
+  only. A card renders only `toCatalogueCard()` (`src/lib/cards.ts`): `location` is the one private field on it;
+  never notes, money, condition, loans, reads, reviews, the copy count or custom fields — it may stay in a book
+  that is lent. A bookplate's typed line is a GET parameter, escaped, never stored.
 - **Custom fields** (`items.custom`, never `details`) are private unless a field's own "Show on share
   pages" switch is on — then by name, on the share item page only (`toPublicItem(item, { customFields })`);
   never to connections (`ConnectionItem` omits the key). The export's `custom` cell is by name (§16 #95).
@@ -274,6 +280,9 @@ Long forms in [docs/conventions.md](docs/conventions.md).
   interface follows `site_settings.language` where shipped, a member's `users.locale` first; share
   pages the household's. Never translate item data or names; never render a string as raw HTML or in
   an inline handler. The reads ride in existing batches — a translated page costs no D1 call more.
+- **Stocktake** (ARCH.md §16 #112) keeps nothing on the server: the walk is the device's (`public/stocktake.js`, a
+  barcode and a time, the signed-in account's like held scans — `app.js` empties both together), the report one D1
+  batch for at most 500 codes a request (`stocktake()`), "Move here" the bulk move. Don't add a table for it.
 - `copies = 0` = catalogued, not owned: not lendable, badged "Not owned" everywhere incl. share
   pages. The Holding toggle spans only 0 and 1; the route refuses to zero 2+ copies (§16 #13, #27).
 

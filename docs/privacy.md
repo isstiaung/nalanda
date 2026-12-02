@@ -25,7 +25,9 @@ there; a new surface outside the app adds its crawl.
   and only of an item the household owns: **a Not owned item never claims a read** (§16 #13),
   so `toPublicItem()` adds neither `readCount` nor `progress` while `copies` is 0, whatever the
   household read of it — and, on a shared game's or record's page, `playCount`, the household's plays, never a play's
-  date or who logged it, §16 #54. And a shared item's page shows its series name and number —
+  date or who logged it, §16 #54 — nor who played or who won (`play_players`, §16 #108: members, guests' names typed
+  by hand, the game's tally): none of it is a key of `toPublicItem()`, `toGiftItem()` or `toConnectionItem()`, no
+  trigger watches the table, and `test/privacy-canary.spec.ts` carries a guest's name as a sentinel. And a shared item's page shows its series name and number —
   public catalogue data, like the publisher — only through `toPublicItem(item, { series })`,
   ARCH.md §16 #52: never the numbers missing from a series or anyone's "next up", and not on
   listings or to connections.)
@@ -83,6 +85,12 @@ there; a new surface outside the app adds its crawl.
 - A shelf's search box (`ItemFilters.q`) matches `location`, so share links and connection views
   must never capture `q` (`shareFilters()`, `shelfPage()` don't) — a view filtered by "loft" would
   publish where things are kept.
+- **The command palette** (ARCH.md §16 #111) searches the same index as `/search` — notes and
+  `location` included — so `GET /palette` is registered after the session middleware and stays
+  there: never before it, never under `/share/*`, never an answer the service worker keeps. Its
+  rows show a title, creators, kind and shelf name, never the note or location that matched; its
+  pages are the sidebar's (`navPages()`), so a member is offered no admin page; the dialog is
+  rendered only for a signed-in member past a temporary password.
 - **A share link's feeds** (ARCH.md §16 #86) — `/share/:token/feed.atom` and `.rss` — carry what
   `toPublicItem()` (or `toGiftItem()`) carries and nothing more, for the link's twenty newest
   items, each dated by the **day** of `added_at` — the day an item was added is public through a
@@ -267,6 +275,22 @@ there; a new surface outside the app adds its crawl.
   move a price into `details`. Money is never a float: parse with `parseMoney()`, sum in SQL as
   `CAST(sum(…) AS TEXT)`, format with `formatMoney()`, and never add two currencies together.
 
+## On paper: catalogue cards and bookplates
+
+- **A catalogue card renders only `toCatalogueCard()`** (`src/lib/cards.ts`, ARCH.md §16 #110): the accession
+  number, title, creators, publisher and year, ISBN and barcode, type and formats, series and number, tags, the
+  shelf — and `location`, the one private field on it. Location is allowed because the pages that print a card
+  (`/items/:id/card`, `/libraries/:id/cards`) are the household's own, behind the session middleware; it is
+  still never on a share page or sent to a connection.
+- **Never on a card**: notes, a price, a record's condition, a loan or its borrower, a read or its dates, a
+  rating or review, the copy count, custom fields, `added_by`. A card is paper and may be left in a book that is
+  lent out, so it is held to nearly what a share page shows, not to what the item page shows. Add a field to
+  `toCatalogueCard()` only on purpose; test/print-pages.spec.ts holds its keys.
+- **The line typed onto a bookplate** (`/bookplates?text=`) is rendered as escaped text and stored nowhere. The
+  name it replaces is the household's own (`federation_settings.household_name`), shown here only to its
+  signed-in members.
+- None of these pages is public, and no share page links to one.
+
 ## Covers and the installed app
 
 - `/covers/:key` is intentionally public — keys are random UUIDs; never make them
@@ -285,6 +309,13 @@ there; a new surface outside the app adds its crawl.
   (`scanOwner`) for anyone else. "Add all" sends the barcodes, the shelf and the device's stamp,
   nothing about anyone; nothing new leaves the app. Bump `VERSION` in sw.js when `STATIC` or its
   behaviour changes.
+- **A stocktake stores nothing on the server** (ARCH.md §16 #112): its walk is on the device — a
+  barcode and a time per scan, in a database of its own, and a note of which shelf and location it
+  is of — and is the signed-in account's exactly as held scans are: another account's pages and
+  logout empty it (`public/app.js`), and `POST /libraries/:id/stocktake/report` refuses another
+  account's `scanOwner`. The page, the check and the report are in the app only, behind the session
+  middleware (`no-store`); the report names a borrower only as the item's own page does, and none of
+  it — the location least of all — reaches a share page, a feed, a gift list or a connection.
 - **The browser keeps no signed-in answer either** (ARCH.md §16 #48, amended 2026-10-01): every
   response served behind the session middleware carries `Cache-Control: no-store` (set in
   `src/index.ts` after the handler), so Back or a restored tab on a shared device after a logout
@@ -292,3 +323,8 @@ there; a new surface outside the app adds its crawl.
   `Clear-Site-Data: "cache"`. Share pages, covers, static files and the login page are served
   before that middleware and cache as they did — never add `no-store` to `/share/*`, whose
   per-isolate cache (§16 #19) is a different thing and stays.
+- **The spine view's colours** (ARCH.md §16 #109) are the one thing a signed-in page leaves in
+  `localStorage` about the catalogue: `nalanda:spine:<cover key>` holding six hex digits. The key is
+  the cover's random UUID, already public by design; never key it by an item's id or title, and
+  never store anything beside the colour. The view itself is in the app only — a share page draws
+  no spine.

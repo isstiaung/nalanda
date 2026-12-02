@@ -3,8 +3,9 @@
 // or connection sees this page, and it never calls BGG. One handler, two renders: the whole page, or for htmx the
 // results alone, with the status line that announces them swapped in out of band.
 import { Hono } from 'hono';
-import type { FC } from 'hono/jsx';
+import type { Child, FC } from 'hono/jsx';
 import { gamesForTonight, pickGameForTonight, type TonightGame } from '../db/queries';
+import type { Item } from '../db/schema';
 import type { AppEnv } from '../env';
 import {
   anyFilter,
@@ -29,7 +30,7 @@ const play = new Hono<AppEnv>();
 export const TONIGHT_LIMIT = 60;
 
 /** The pick "Pick another" was pressed on, from `?not=` — anything but a positive id is none. */
-function shownPick(raw: string | undefined): number | null {
+export function shownPick(raw: string | undefined): number | null {
   const id = Number(raw);
   return raw && /^\d{1,12}$/.test(raw) && Number.isSafeInteger(id) && id > 0 ? id : null;
 }
@@ -74,7 +75,12 @@ const GameFacts: FC<{ game: TonightGame; today: string }> = ({ game, today }) =>
   );
 };
 
-const GameList: FC<{ list: TonightGame[]; today: string }> = ({ list, today }) => (
+/** What a row needs of an item, whatever it is: "What should we spin tonight?" lists records the same way (§16 #107). */
+export type TonightRow = Pick<Item, 'id' | 'title' | 'creators' | 'coverKey' | 'mediaType'>;
+
+/** The list both pages show: cover, title, who made it, and a line of facts the page supplies for each row. */
+export function TonightList<T extends TonightRow>({ list, facts }: { list: T[]; facts: (row: T) => Child }) {
+  return (
   <ul class="game-list">
     {list.map((g) => (
       <li class="game-row">
@@ -87,11 +93,60 @@ const GameList: FC<{ list: TonightGame[]; today: string }> = ({ list, today }) =
             {g.title}
           </a>
           {g.creators ? <small class="game-by">{g.creators}</small> : null}
-          <GameFacts game={g} today={today} />
+          {facts(g)}
         </div>
       </li>
     ))}
   </ul>
+  );
+}
+
+const GameList: FC<{ list: TonightGame[]; today: string }> = ({ list, today }) => (
+  <TonightList list={list} facts={(g) => <GameFacts game={g} today={today} />} />
+);
+
+/**
+ * Tonight's pick, with the form that draws another: the filters ride as hidden fields, `not` names this pick, and the
+ * button keeps its id across the swap so htmx gives focus back to it. `action` is the page's own path.
+ */
+export const TonightPick: FC<{
+  pick: TonightRow;
+  action: string;
+  params: URLSearchParams;
+  facts: Child;
+  again: string;
+  seeAll: { href: string; label: string };
+}> = ({ pick, action, params, facts, again, seeAll }) => (
+  <div class="panel read-next play-pick">
+    <a href={`/items/${pick.id}`} class="read-next-cover" tabindex={-1} aria-hidden="true">
+      <Cover coverKey={pick.coverKey} title={pick.title} mediaType={pick.mediaType} />
+    </a>
+    <div class="read-next-body">
+      <p class="eyebrow">Tonight’s pick</p>
+      <a href={`/items/${pick.id}`} class="read-next-title">
+        {pick.title}
+      </a>
+      {pick.creators ? <p class="read-next-by">{pick.creators}</p> : null}
+      {facts}
+      <p class="read-next-line">
+        <small class="acc-no">{accNo(pick.id)}</small>
+      </p>
+      <div class="read-actions">
+        <form method="get" action={action} hx-get={action} hx-target="#play-results" hx-swap="innerHTML">
+          {[...params].map(([k, v]) => (
+            <input type="hidden" name={k} value={v} />
+          ))}
+          <input type="hidden" name="pick" value="1" />
+          <input type="hidden" name="not" value={String(pick.id)} />
+          {/* keeps its id across the swap, so htmx gives focus back to it */}
+          <button type="submit" class="btn" id="play-again">
+            {again}
+          </button>
+        </form>
+        <a href={seeAll.href}>{seeAll.label}</a>
+      </div>
+    </div>
+  </div>
 );
 
 type ListView = { mode: 'list'; fit: TonightGame[]; fitTotal: number; unknown: TonightGame[]; unknownTotal: number };
@@ -114,15 +169,6 @@ export function statusLine(view: View, f: GameFilters): string {
   return `${view.fitTotal === 1 ? '1 game fits' : `${view.fitTotal} games fit`}${asked ? ` ${asked}` : ''}.${more}`;
 }
 
-/** Hidden fields carrying the filters, for the "Pick another" form. */
-const FilterFields: FC<{ f: GameFilters }> = ({ f }) => (
-  <>
-    {[...gameFilterParams(f)].map(([k, v]) => (
-      <input type="hidden" name={k} value={v} />
-    ))}
-  </>
-);
-
 const listHref = (f: GameFilters) => {
   const qs = gameFilterParams(f).toString();
   return `/play${qs ? `?${qs}` : ''}`;
@@ -132,34 +178,14 @@ const Results: FC<{ view: View; f: GameFilters; today: string }> = ({ view, f, t
   if (view.mode === 'pick') {
     const pick = view.pick;
     return pick ? (
-      <div class="panel read-next play-pick">
-        <a href={`/items/${pick.id}`} class="read-next-cover" tabindex={-1} aria-hidden="true">
-          <Cover coverKey={pick.coverKey} title={pick.title} mediaType={pick.mediaType} />
-        </a>
-        <div class="read-next-body">
-          <p class="eyebrow">Tonight’s pick</p>
-          <a href={`/items/${pick.id}`} class="read-next-title">
-            {pick.title}
-          </a>
-          {pick.creators ? <p class="read-next-by">{pick.creators}</p> : null}
-          <GameFacts game={pick} today={today} />
-          <p class="read-next-line">
-            <small class="acc-no">{accNo(pick.id)}</small>
-          </p>
-          <div class="read-actions">
-            <form method="get" action="/play" hx-get="/play" hx-target="#play-results" hx-swap="innerHTML">
-              <FilterFields f={f} />
-              <input type="hidden" name="pick" value="1" />
-              <input type="hidden" name="not" value={String(pick.id)} />
-              {/* keeps its id across the swap, so htmx gives focus back to it */}
-              <button type="submit" class="btn" id="play-again">
-                Pick another
-              </button>
-            </form>
-            <a href={listHref(f)}>{view.fitTotal === 1 ? 'See the game that fits' : `See all ${view.fitTotal} that fit`}</a>
-          </div>
-        </div>
-      </div>
+      <TonightPick
+        pick={pick}
+        action="/play"
+        params={gameFilterParams(f)}
+        facts={<GameFacts game={pick} today={today} />}
+        again="Pick another"
+        seeAll={{ href: listHref(f), label: view.fitTotal === 1 ? 'See the game that fits' : `See all ${view.fitTotal} that fit` }}
+      />
     ) : (
       <p class="muted play-empty">
         {view.unknownTotal ? (

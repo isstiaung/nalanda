@@ -200,7 +200,7 @@ describe('mobile bar', () => {
     const cookie = await sessionCookie('member');
     const bar = (html: string) => html.slice(html.indexOf('<header class="mobile-bar">'), html.indexOf('</header>'));
     const home = bar(await (await instanceA(env).get('/', cookie)).text());
-    expect(home).toContain('<a href="/search" class="mobile-action" aria-label="Search">');
+    expect(home).toContain('<a href="/search" class="mobile-action" aria-label="Jump to…" data-palette-open="">');
     expect(home).toContain('<a href="/add" class="mobile-action" aria-label="Add items">');
     expect(home).not.toContain('aria-current');
     // the icons are drawings, hidden: each link's name is its label
@@ -513,7 +513,10 @@ describe('an item page’s head', () => {
     expect(head).toContain('<h1>Piranesi</h1>');
     // Edit straight after the title, where it is drawn; the head first in the article, before the cover and its form,
     // so Tab and a screen reader meet the title first
-    expect(head).toContain(`</hgroup><div class="item-head-actions"><a href="/items/${item.id}/edit" class="btn">Edit</a></div>`);
+    // — and the catalogue card's link after it, quieter (§16 #110)
+    expect(head).toContain(
+      `</hgroup><div class="item-head-actions"><a href="/items/${item.id}/edit" class="btn">Edit</a><a href="/items/${item.id}/card" class="btn btn-quiet">Print catalogue card</a></div>`,
+    );
     expect(html).toContain('<article class="item-detail"><header class="item-head">');
     expect(html.indexOf('<div class="item-detail-cover">')).toBeGreaterThan(html.indexOf('</header>', html.indexOf('<header class="item-head">')));
     expect(html.match(new RegExp(`href="/items/${item.id}/edit"`, 'g'))).toHaveLength(1);

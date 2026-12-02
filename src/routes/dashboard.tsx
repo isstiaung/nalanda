@@ -63,6 +63,8 @@ dashboard.get('/', async (c) => {
   const hasBooks = !!books && books.owned + books.notOwned > 0;
   // "What should we play tonight?" (§16 #60) is for games in the collection: linked once there is one, at no D1 cost
   const gamesOwned = holdings.find((h) => h.mediaType === 'boardgame')?.owned ?? 0;
+  // and "What should we spin tonight?" (§16 #107) for its records, from the same rows
+  const recordsOwned = holdings.find((h) => h.mediaType === 'vinyl')?.owned ?? 0;
   const typeLine = (pick: (h: (typeof holdings)[number]) => number) =>
     holdings
       .filter((h) => pick(h) > 0)
@@ -133,6 +135,18 @@ dashboard.get('/', async (c) => {
           <p class="game-night">
             <a href="/play">{t('overview.play_tonight')}</a>{' '}
             <span class="muted">{gamesOwned === 1 ? t('overview.one_game') : t('overview.pick_games', { count: gamesOwned })}</span>
+          </p>
+        </section>
+      ) : null}
+
+      {recordsOwned > 0 ? (
+        <section aria-labelledby="record-night-head">
+          <p class="eyebrow" id="record-night-head">
+            {t('overview.record_night')}
+          </p>
+          <p class="game-night">
+            <a href="/spin">{t('overview.spin_tonight')}</a>{' '}
+            <span class="muted">{recordsOwned === 1 ? t('overview.one_record') : t('overview.pick_records', { count: recordsOwned })}</span>
           </p>
         </section>
       ) : null}

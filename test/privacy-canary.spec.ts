@@ -48,6 +48,8 @@ const NEVER = {
   otherReadBegan: '2011-02-03', // a read that isn't the household's summary: its dates are nobody's business
   otherReadEnded: '2011-03-04',
   playedOn: '2017-05-06',
+  guestPlayer: 'CANARY-GUESTPLAYER', // who sat down to a game, and who won (§16 #108): a guest typed by hand
+  playersKey: /"(players|winners|won|guest)"\s*:|play-players|play-tally|Former member/,
   privateQuote: 'CANARY-QUOTE-PRIVATE',
   quoteNote: 'CANARY-QUOTENOTE',
   privateField: 'CanaryPrivateField',
@@ -109,7 +111,13 @@ async function household() {
 
   // a game: played
   const game = await createItem(env.DB, { ...secret, libraryId: shelf.id, mediaType: 'boardgame', title: 'Canary Game' });
-  await logPlay(env.DB, game.id, NEVER.playedOn, asha.id);
+  // …by both members and a guest, one of each a winner: usernames and the guest's name are in NEVER, and the
+  // admin's display name must not ride along with a play either (the game has no review to sign)
+  await logPlay(env.DB, game.id, NEVER.playedOn, asha.id, [
+    { userId: asha.id, name: null, won: true },
+    { userId: ravi.id, name: null, won: false },
+    { userId: null, name: NEVER.guestPlayer, won: true },
+  ]);
 
   // a book not owned: wanted by the admin, with a shop link, and borrowed from someone
   const wanted = await createItem(env.DB, { ...secret, libraryId: shelf.id, mediaType: 'book', title: 'Canary Wanted', copies: 0 });
@@ -158,7 +166,7 @@ describe('the canaries', () => {
   it('are really in the household: its own pages show them (so a clean page outside means something)', async () => {
     const h = await household();
     const own = (await Promise.all(Object.values(h.items).map((i) => html(h.asha, `/items/${i.id}`)))).join('\n') + (await html(h.asha, '/loans'));
-    for (const seen of [NEVER.notes, NEVER.location, NEVER.borrower, NEVER.lender, NEVER.privateQuote, NEVER.privateFieldValue, SHARED_FIELD.value, LINK]) {
+    for (const seen of [NEVER.notes, NEVER.location, NEVER.borrower, NEVER.lender, NEVER.privateQuote, NEVER.privateFieldValue, NEVER.guestPlayer, SHARED_FIELD.value, LINK]) {
       expect(own, seen).toContain(seen);
     }
     expect(own).toMatch(NEVER.price);
@@ -181,6 +189,10 @@ describe('the canaries', () => {
       expect(misses(body, { ...NEVER, ...NEVER_ON_SHARES, link: LINK }), path).toEqual([]);
       expect(body, path).not.toMatch(/href="\/(items|libraries|loans|account|search|login)\b/); // no way into the app
     }
+    // the game's own page says how many times it was played and nothing of who: not even the display name names are on for
+    const gamePage = pages.get(`/share/${h.shelfShare.token}/items/${h.items.game.id}`)!;
+    expect(gamePage).toContain('<dt>Played</dt>');
+    expect(gamePage).not.toContain('Asha of the Hill');
   });
 
   it('never reach a gift list — which shows the shop link and nothing else of the item’s', async () => {
@@ -228,6 +240,9 @@ describe('the canaries', () => {
       expect(misses(body, { ...NEVER, link: LINK, sharedField: SHARED_FIELD.value, sharedFieldName: SHARED_FIELD.name }), path).toEqual([]);
       expect(body, path).not.toMatch(/"(notes|location|copies|custom|addedBy|borrower|dueOn|username)"\s*:/);
     }
+    // the game goes to a connection with no play on it at all — so no player, winner or name with one (§16 #54, #108)
+    const gameServed = served.get(`/federation/item?view=${view.id}&id=${h.items.game.id}`)!;
+    expect(gameServed).not.toMatch(/play|Asha of the Hill/i);
   });
 
   it('never reach anyone signed out, anywhere else', async () => {

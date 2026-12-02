@@ -11,6 +11,7 @@ import { scanQueueOwner } from '../lib/auth';
 import { CSS_FORMATS, displayFaceOf, type DisplayFace } from '../lib/fonts';
 import { resolveLocale, translator, type StringKey, type Translator } from '../i18n';
 import { I18n, useI18n } from './i18n';
+import { PaletteDialog, PaletteOpener, type PalettePage } from './palette';
 
 type NavLibrary = Library & { itemCount: number };
 
@@ -42,7 +43,7 @@ export const HouseholdFace: FC = () => {
   return css ? <style dangerouslySetInnerHTML={{ __html: css }} /> : null;
 };
 
-const Head: FC<{ title: string }> = ({ title }) => (
+const Head: FC<{ title: string; palette?: boolean }> = ({ title, palette }) => (
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -91,6 +92,8 @@ const Head: FC<{ title: string }> = ({ title }) => (
     />
     <script src="/vendor/htmx.min.js" defer></script>
     <script src="/app.js" defer></script>
+    {/* the command palette (§16 #111), on the signed-in pages that carry its dialog */}
+    {palette ? <script src="/palette.js" defer></script> : null}
     {/* a cover that fails to load falls back to its media icon — shared with the public share pages */}
     <script src="/covers.js" defer></script>
   </head>
@@ -188,6 +191,28 @@ export function navCookieSections(value: string | undefined): NavSectionId[] {
 type NavEntry = { href: string; label: string; count?: number; unread?: number; exact?: boolean };
 type NavGroup = { id: NavSectionId; label: string; links: NavEntry[] };
 
+/** The links pinned above the sections: always in view, in no section. */
+const pinnedLinks = (t: (key: StringKey) => string): NavEntry[] => [
+  { href: '/', label: t('nav.overview'), exact: true },
+  // what's open now — the books being read, the games and records played lately (§16 #104): a daily stop, so it's
+  // pinned rather than folded into Reading
+  { href: '/now', label: t('nav.now') },
+  { href: '/add', label: t('nav.add') },
+  { href: '/search', label: t('nav.search') },
+];
+
+/**
+ * The app's own pages as this member's sidebar links them — the pinned ones, then each section's — for the command
+ * palette (§16 #111): the sidebar's list, not a second one, so a link a member isn't shown isn't offered either.
+ * Shelves aren't pages of the app: the palette finds those by name.
+ */
+export function navPages(user: SessionUser, federation: boolean, t: (key: StringKey) => string): PalettePage[] {
+  return [
+    ...pinnedLinks(t).map((l) => ({ href: l.href, label: l.label })),
+    ...navGroups(user, [], federation, NONE_UNREAD, t).flatMap((g) => g.links.map((l) => ({ href: l.href, label: l.label, section: g.label }))),
+  ];
+}
+
 /** What each section holds for this member. A link they can't use is absent, and so is a section left empty. */
 function navGroups(user: SessionUser, libraries: NavLibrary[], federation: boolean, unread: Unread, t: (key: StringKey) => string): NavGroup[] {
   const admin = user.role === 'admin';
@@ -241,6 +266,7 @@ function navGroups(user: SessionUser, libraries: NavLibrary[], federation: boole
       label: t('nav.settings'),
       links: only(
         { href: '/import', label: t('nav.import') },
+        { href: '/bookplates', label: t('nav.bookplates') },
         admin && { href: '/settings/users', label: t('nav.members') },
         admin && { href: '/trash', label: t('nav.trash') },
         { href: '/account', label: t('nav.account') },
@@ -286,20 +312,20 @@ const Sidebar: FC<{
   federation: boolean;
   unread: Unread;
   navOpen: readonly NavSectionId[];
-}> = ({ user, path, libraries, federation, unread, navOpen }) => {
+  palette: boolean;
+}> = ({ user, path, libraries, federation, unread, navOpen, palette }) => {
   const { t } = useI18n();
   return (
     <aside class="sidebar" id="sidebar">
       <Brand />
+      {/* the command palette (§16 #111): a link to Search as served, a button once palette.js is there */}
+      {palette ? <PaletteOpener /> : null}
       <nav class="nav" aria-label={t('nav.main')}>
         {/* pinned: always in view, in no section */}
         <div class="nav-pinned">
-          <NavLink href="/" label={t('nav.overview')} path={path} exact />
-          {/* what's open now — the books being read, the games and records played lately (§16 #104): a daily stop,
-              so it's pinned rather than folded into Reading */}
-          <NavLink href="/now" label={t('nav.now')} path={path} />
-          <NavLink href="/add" label={t('nav.add')} path={path} />
-          <NavLink href="/search" label={t('nav.search')} path={path} />
+          {pinnedLinks(t).map((l) => (
+            <NavLink href={l.href} label={l.label} path={path} exact={l.exact} />
+          ))}
         </div>
         {navGroups(user, libraries, federation, unread, t).map((g) => (
           // open if this device keeps it open, and always when it holds the page being shown
@@ -336,10 +362,12 @@ export const Layout: FC<
 > = ({ title, user, path = '/', libraries = [], federation = false, unread = NONE_UNREAD, scanOwner, navOpen = [], children }) => {
   const i18n = useI18n();
   const { t } = i18n;
+  // a temporary password reaches only Account (src/index.ts), GET /palette included: no palette to open until it's changed
+  const palette = !!user && !user.mustChangePassword;
   return (
     // the page's language (§16 #93): the member's choice, else the household's — what every string below is in
     <html lang={i18n.locale}>
-      <Head title={title} />
+      <Head title={title} palette={palette} />
       {user ? (
         <body data-scan-owner={scanOwner}>
           {/* the first Tab stop on every page: past the sidebar, straight to the page itself */}
@@ -347,7 +375,7 @@ export const Layout: FC<
             {t('app.skip')}
           </a>
           <div class="app">
-            <Sidebar user={user} path={path} libraries={libraries} federation={federation} unread={unread} navOpen={navOpen} />
+            <Sidebar user={user} path={path} libraries={libraries} federation={federation} unread={unread} navOpen={navOpen} palette={palette} />
             <div>
               <header class="mobile-bar">
                 <button type="button" id="nav-toggle" class="btn-quiet" aria-label={t('nav.menu')} aria-controls="sidebar" aria-expanded="false">
@@ -370,9 +398,14 @@ export const Layout: FC<
                     </a>
                   ) : null}
                   {/* what a phone is reached for most — finding something and adding something — one tap from any page */}
-                  <a href="/search" class="mobile-action" aria-label={t('nav.search')} aria-current={path === '/search' ? 'page' : undefined}>
-                    <Icon d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.2 15.2 20 20" />
-                  </a>
+                  {palette ? (
+                    // the palette's opener (§16 #111): the same link to Search until palette.js makes it a button
+                    <PaletteOpener bar current={path === '/search'} />
+                  ) : (
+                    <a href="/search" class="mobile-action" aria-label={t('nav.search')} aria-current={path === '/search' ? 'page' : undefined}>
+                      <Icon d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.2 15.2 20 20" />
+                    </a>
+                  )}
                   <a href="/add" class="mobile-action" aria-label={t('nav.add')} aria-current={path === '/add' ? 'page' : undefined}>
                     <Icon d="M12 5v14M5 12h14" />
                   </a>
@@ -386,6 +419,8 @@ export const Layout: FC<
               <output id="app-status" class="app-status" aria-live="polite"></output>
             </div>
           </div>
+          {/* closed until palette.js opens it; it already holds the app's pages, so opening it asks the server nothing */}
+          {palette ? <PaletteDialog pages={navPages(user, federation, t)} /> : null}
         </body>
       ) : (
         <body>

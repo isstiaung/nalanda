@@ -35,6 +35,7 @@ import {
   moveReview,
   pastLoansForItem,
   playLog,
+  setPlayPlayers,
   readingLog,
   seriesNames,
   seriesWithVolumes,
@@ -69,7 +70,7 @@ import { scanQueueOwner } from '../lib/auth';
 import { isRecord, parseGrade } from '../lib/condition';
 import { deleteCover, isDiscogsUrl, isUploadableCover, storeCover, storeUploadedCover } from '../lib/covers';
 import { bggIdOf, fillGame, type GameFill } from '../lib/games';
-import { isPlayable, MAX_PLAYS_PER_ITEM, playDateProblem } from '../lib/plays';
+import { hasPlayers, isPlayable, MAX_PLAYS_PER_ITEM, playDateProblem, playersFromForm, RECENT_PLAYS } from '../lib/plays';
 import { fillPressing, recordBarcode, releaseIdOf, type Filled } from '../lib/pressing';
 import { checkPurchaseLink, MAX_LINKS_PER_ITEM } from '../lib/links';
 import { isCurrencyCode, isStoredPrice, parseMoney } from '../lib/money';
@@ -97,6 +98,7 @@ import {
   ItemStatusPills,
   LendingHistory,
   AllPlays,
+  PlayersFields,
   Pagination,
   PlaysSection,
   PressingSwap,
@@ -809,7 +811,7 @@ async function itemPage(c: Context<AppEnv>, id: number, reviewError?: string, li
     // with its want list and purchase links, in the same call (§16 #53), and Recommend to…'s (§16 #58)
     itemPageLog(c.env.DB, id, [...recommend.statements, ...history]),
     pastLoansForItem(c.env.DB, id),
-    playLog(c.env.DB, id),
+    playLog(c.env.DB, id, RECENT_PLAYS, 0, hasPlayers(item.mediaType)), // with each person's plays and wins of a game (§16 #108), in its one call
     // its series, with the viewer's own reading of every volume (§16 #52): one call, only for an item in one
     item.seriesId !== null ? seriesWithVolumes(c.env.DB, item.seriesId, viewer.id) : null,
   ]);
@@ -846,6 +848,9 @@ async function itemPage(c: Context<AppEnv>, id: number, reviewError?: string, li
         <div class="item-head-actions">
           <a href={`/items/${item.id}/edit`} class="btn">
             {t('item.edit')}
+          </a>
+          <a href={`/items/${item.id}/card`} class="btn btn-quiet">
+            {t('item.print_card')}
           </a>
         </div>
         {tags.length ? (
@@ -1011,7 +1016,7 @@ async function itemPage(c: Context<AppEnv>, id: number, reviewError?: string, li
 
         {/* a game's or record's plays (§16 #54) — and any item's that has some, from before its type changed */}
         {isPlayable(item.mediaType) || plays.count ? (
-          <PlaysSection item={item} count={plays.count} plays={plays.plays} today={today} viewer={viewer} people={people} />
+          <PlaysSection item={item} count={plays.count} plays={plays.plays} tally={plays.tally} today={today} viewer={viewer} people={people} />
         ) : null}
 
         {buyIsShown(item, log.want.wanters) || link ? (
@@ -1529,13 +1534,15 @@ async function playsResponse(c: Context<AppEnv>, id: number, error?: string, bac
   let plays: Awaited<ReturnType<typeof playLog>>;
   let people: Person[];
   try {
-    [item, plays, people] = await Promise.all([getItem(c.env.DB, id), playLog(c.env.DB, id), listPeople(c.env.DB)]);
+    [item, plays, people] = await Promise.all([getItem(c.env.DB, id), playLog(c.env.DB, id, RECENT_PLAYS, 0, true), listPeople(c.env.DB)]);
   } catch {
     c.header('HX-Redirect', `/items/${id}`);
     return c.body(null, 200);
   }
   if (!item) return c.notFound();
-  return c.html(<PlaysSection item={item} count={plays.count} plays={plays.plays} today={todayOf(c)} viewer={viewerOf(c)} people={people} error={error} />);
+  return c.html(
+    <PlaysSection item={item} count={plays.count} plays={plays.plays} tally={plays.tally} today={todayOf(c)} viewer={viewerOf(c)} people={people} error={error} />,
+  );
 }
 
 /** "Played": a play of a board game or a record, today or on the date given, logged by the signed-in person. */
@@ -1543,11 +1550,13 @@ items.post('/items/:id/plays', async (c) => {
   const item = await getItem(c.env.DB, Number(c.req.param('id')));
   if (!item) return c.notFound();
   if (!isPlayable(item.mediaType)) return c.text('Plays are for board games and records. A book has reads.', 400);
-  const body = await c.req.parseBody();
+  const body = await c.req.parseBody({ all: true }); // "Who played?" ticks several boxes of one name (§16 #108)
   const playedOn = formDate(body['date']) ?? todayOf(c);
   const problem = playDateProblem(playedOn);
   if (problem) return playsResponse(c, item.id, problem, body['back'], 'date');
-  const logged = await logPlay(c.env.DB, item.id, playedOn, c.get('user').id);
+  // who played is optional and a board game's only; the INSERT checks both again, and that each member is one
+  const players = hasPlayers(item.mediaType) ? playersFromForm(body) : [];
+  const logged = await logPlay(c.env.DB, item.id, playedOn, c.get('user').id, players);
   return playsResponse(c, item.id, logged ? undefined : 'This has as many plays as it can hold.', body['back'], logged ? undefined : 'plays');
 });
 
@@ -1582,6 +1591,63 @@ items.get('/items/:id/plays', async (c) => {
   );
 });
 
+/** Where the plays page's forms come back to: that page, on the page of it they were sent from — nothing else. */
+const playsBack = (back: unknown): string | null => (typeof back === 'string' && /^plays(\?page=\d{1,6})?$/.test(back) ? back : null);
+
+/**
+ * A play's players and winners (§16 #108): a page of its own, a plain form — every member, the guests, who won. Any
+ * member may set them on any play: the log is the household's, and who sat down is not the logger's alone to know.
+ * (Removing a play stays its logger's or an admin's.) Board games only: a record's play has no players.
+ */
+items.get('/items/:id/plays/:playId/players', async (c) => {
+  const id = Number(c.req.param('id'));
+  const [item, play, people] = await Promise.all([getItem(c.env.DB, id), getPlay(c.env.DB, id, Number(c.req.param('playId'))), listPeople(c.env.DB)]);
+  if (!item || !play) return c.notFound();
+  if (!hasPlayers(item.mediaType)) return c.text('Players are for a board game’s plays.', 400);
+  const back = playsBack(c.req.query('back'));
+  const when = ledgerDate(play.playedOn);
+  return page(
+    c,
+    `Players · ${item.title}`,
+    <>
+      <div class="page-head">
+        <div>
+          <h1>Who played</h1>
+          <span class="sub">
+            <a href={`/items/${item.id}`}>{item.title}</a> ·{' '}
+            <time class="mono" datetime={play.playedOn}>
+              {when}
+            </time>
+          </span>
+        </div>
+      </div>
+      <form method="post" action={`/items/${item.id}/plays/${play.id}/players`} class="panel form-card players-form">
+        {back ? <input type="hidden" name="back" value={back} /> : null}
+        <PlayersFields people={people} players={play.players} />
+        <p class="muted form-note">Tick everyone who won for a tie or a co-operative win. Players and winners stay in the app: share pages only ever say how many times a game was played.</p>
+        <div class="form-actions">
+          <button type="submit" class="btn">
+            Save players
+          </button>
+          <a href={back ? `/items/${item.id}/${back}` : `/items/${item.id}#plays`}>Cancel</a>
+        </div>
+      </form>
+    </>,
+  );
+});
+
+items.post('/items/:id/plays/:playId/players', async (c) => {
+  const id = Number(c.req.param('id'));
+  const [item, play] = await Promise.all([getItem(c.env.DB, id), getPlay(c.env.DB, id, Number(c.req.param('playId')))]);
+  if (!item || !play) return c.notFound();
+  if (!hasPlayers(item.mediaType)) return c.text('Players are for a board game’s plays.', 400);
+  const body = await c.req.parseBody({ all: true });
+  const former = play.players.filter((p) => p.userId === null && p.name === null).length;
+  await setPlayPlayers(c.env.DB, item.id, play.id, playersFromForm(body, former));
+  const back = playsBack(body['back']);
+  return c.redirect(back ? `/items/${item.id}/${back}` : `/items/${item.id}#plays`);
+});
+
 /**
  * Removes a play — one the signed-in person logged, or any for an admin. From the plays page (`back`), the form posts
  * and returns there; from the item page, htmx swaps the section.
@@ -1595,8 +1661,8 @@ items.post('/items/:id/plays/:playId/delete', async (c) => {
     return c.text('That play was logged by someone else: only they or an admin can remove it.', 403);
   }
   if (play) await deletePlay(c.env.DB, id, play.id, viewer);
-  const back = c.req.query('back');
-  if (back && /^plays(\?page=\d{1,6})?$/.test(back)) return c.redirect(`/items/${id}/${back}`);
+  const back = playsBack(c.req.query('back'));
+  if (back) return c.redirect(`/items/${id}/${back}`);
   return playsResponse(c, id);
 });
 

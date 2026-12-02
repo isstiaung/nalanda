@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import type { Context } from 'hono';
 import type { FC } from 'hono/jsx';
 import type { ItemStatus, MediaType, Share } from '../db/schema';
 import { ITEM_STATUSES, MEDIA_TYPES } from '../db/schema';
@@ -37,6 +38,7 @@ import {
   STATUS_LABEL,
 } from '../views/components';
 import { BulkBar, BulkNotice } from '../views/bulk';
+import { SpineShelf } from '../views/spines';
 import { Fill, mediaLabel, statusLabel, useI18n, visibilityLabel } from '../views/i18n';
 import { page, todayOf } from '../views/layout';
 import { ALL_FORMATS, FORMATS } from '../lib/formats';
@@ -258,15 +260,19 @@ libraries.post('/libraries', async (c) => {
   return c.redirect(`/libraries/${lib.id}`);
 });
 
-libraries.get('/libraries/:id', async (c) => {
-  const id = Number(c.req.param('id'));
+/**
+ * A shelf's page of items as its address asks for it — the filter bar's query, or a saved view's stored one, and the
+ * page — with what was read on the way. The shelf page draws it as a table, covers or spines; the catalogue cards'
+ * sheet (routes/print.tsx, §16 #110) prints the same sixty. Null for a shelf that isn't there.
+ */
+export async function shelfListing(c: Context<AppEnv>, id: number) {
   // Every shelf with its count, and every shelf's totals — what the household paid (§16 #61) and the types it holds —
   // in one call, one pass over the items (§16 #68): this shelf, bulk edit's "Move to shelf" and the shelf a move's
   // notice links to (§16 #47), the sidebar's list (handed to page()), and — on an unfiltered view — the count the
   // pages are worked out from, so the shelf's items aren't counted a second time.
   const { shelves, totals, views } = await shelvesWithTotals(c.env.DB);
   const lib = shelves.find((l) => l.id === id);
-  if (!lib) return c.notFound();
+  if (!lib) return null;
 
   const user = c.get('user');
   const people = await listPeople(c.env.DB);
@@ -275,8 +281,6 @@ libraries.get('/libraries/:id', async (c) => {
   const savedViews = views.filter((v) => v.libraryId === id);
   const active = savedViews.find((v) => v.id === Number(url.searchParams.get('saved')));
   const q = parseShelfQuery(active ? new URLSearchParams(active.params) : url.searchParams, user.id, people);
-  const { mediaTypes, statuses, ownedSel, owned, formatsSel, name, reader, readBy, sort, filtered } = q;
-  const view = url.searchParams.get('view') === 'grid' ? 'grid' : 'table';
   const pageNum = Number.parseInt(url.searchParams.get('page') ?? '1', 10) || 1;
   // the decluttering filters, dated by the device's day (#69)
   const stale: StaleFilter | undefined =
@@ -289,18 +293,31 @@ libraries.get('/libraries/:id', async (c) => {
     c.env.DB,
     id,
     {
-      mediaTypes,
-      statuses,
-      owned,
-      formats: formatsSel,
-      q: name,
-      sort,
+      mediaTypes: q.mediaTypes,
+      statuses: q.statuses,
+      owned: q.owned,
+      formats: q.formatsSel,
+      q: q.name,
+      sort: q.sort,
       page: pageNum,
     },
-    reader,
-    filtered ? undefined : lib.itemCount,
+    q.reader,
+    q.filtered ? undefined : lib.itemCount,
     stale,
   );
+  return { shelves, totals, lib, people, url, savedViews, active, q, items, total, current, pages };
+}
+
+libraries.get('/libraries/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  const listing = await shelfListing(c, id);
+  if (!listing) return c.notFound();
+  const { shelves, totals, lib, people, url, savedViews, active, q, items, total, current, pages } = listing;
+  const user = c.get('user');
+  const { mediaTypes, statuses, ownedSel, owned, formatsSel, name, reader, readBy, sort, filtered } = q;
+  // the display — table, covers, or spines on a shelf (§16 #109) — is the URL's own: a saved view keeps none
+  const viewQ = url.searchParams.get('view');
+  const view = viewQ === 'grid' || viewQ === 'spines' ? viewQ : 'table';
   const ids = items.map((i) => i.id);
   const [{ onLoan: onLoanIds, wanted: wantedIds, borrowed: borrowedIds }, tagsMap] = await Promise.all([
     shelfFlags(c.env.DB, ids), // loans and the "Wanted" badge (§16 #53), one call
@@ -363,6 +380,24 @@ libraries.get('/libraries/:id', async (c) => {
               {t('shelf.play_tonight')}
             </a>
           ) : null}
+          {/* and the records: "What should we spin tonight?" (§16 #107) */}
+          {mediaTypes.includes('vinyl') || items.some((i) => i.mediaType === 'vinyl') ? (
+            <a href="/spin" class="btn">
+              {t('shelf.spin_tonight')}
+            </a>
+          ) : null}
+          {/* this page's items as catalogue cards on a sheet (§16 #110): the same filters, sort and page */}
+          {items.length ? (
+            <a href={makeHref(current, 'table').replace(`/libraries/${id}`, `/libraries/${id}/cards`)} class="btn">
+              {t('shelf.print_cards')}
+            </a>
+          ) : null}
+          {/* walk along it scanning, and see what is missing (§16 #112) */}
+          {shelfCount > 0 ? (
+            <a href={`/libraries/${id}/stocktake`} class="btn">
+              {t('shelf.stocktake')}
+            </a>
+          ) : null}
           <a href="/add" class="btn">
             {t('shelf.add_items')}
           </a>
@@ -412,6 +447,9 @@ libraries.get('/libraries/:id', async (c) => {
               </a>
               <a href={makeHref(1, 'grid')} class={view === 'grid' ? 'active' : undefined}>
                 {t('shelf.covers')}
+              </a>
+              <a href={makeHref(1, 'spines')} class={view === 'spines' ? 'active' : undefined}>
+                {t('shelf.spines')}
               </a>
             </span>
           </span>
@@ -482,8 +520,10 @@ libraries.get('/libraries/:id', async (c) => {
       {items.length ? (
         view === 'table' ? (
           <ItemTable items={items} onLoanIds={onLoanIds} wantedIds={wantedIds} borrowedIds={borrowedIds} tagsMap={tagsMap} selectable />
-        ) : (
+        ) : view === 'grid' ? (
           <ItemGrid items={items} onLoanIds={onLoanIds} wantedIds={wantedIds} borrowedIds={borrowedIds} selectable />
+        ) : (
+          <SpineShelf items={items} onLoanIds={onLoanIds} wantedIds={wantedIds} borrowedIds={borrowedIds} />
         )
       ) : total === 0 && !filtered ? (
         <p class="muted">
@@ -492,7 +532,8 @@ libraries.get('/libraries/:id', async (c) => {
       ) : (
         <p class="muted">{t('shelf.no_match')}</p>
       )}
-      {items.length ? (
+      {/* a spine is a link and nothing else: selecting for bulk edit is the table's and the covers' */}
+      {items.length && view !== 'spines' ? (
         <BulkBar back={makeHref(current)} admin={user.role === 'admin'} libraries={shelves} currentLibrary={id} />
       ) : null}
       <Pagination page={current} pages={pages} makeHref={(p) => makeHref(p)} />

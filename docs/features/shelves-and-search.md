@@ -24,8 +24,14 @@ Completed, Abandoned, with a book being re-read under In progress and Completed 
 Owned, Logged — not owned, Borrowed from someone; **Format**; **Read by**, once the household has
 more than one member — me, not me, a member by name, anyone, or being read now; and a sort — newest
 first, title A–Z, author A–Z, highest rated, date completed. Within a filter the choices are any-of;
-between filters, all must hold. Sixty items a page, as a table or as covers, with a **Play tonight**
-button on a shelf showing board games.
+between filters, all must hold. Sixty items a page, as a table, as covers or as spines, with a
+**Play tonight** button on a shelf showing board games.
+
+**Spines** draws the page as books standing on a shelf
+([#109](../decisions/109-spine-view.md)): a book as wide as its page count, a record a thin sleeve, a
+game a wide box, each in the colour of its own cover — worked out in your browser and remembered
+there. Every spine is a link named in full; reading, lent and not owned are marked with a shape and
+said in words. Bulk edit stays with the table and the covers.
 
 **Author A–Z** sorts by the first creator's surname — "Le Guin, Ursula K." and "Ursula K. Le Guin"
 both under Le Guin — then the full name, then the title; items with nobody named come last
@@ -64,6 +70,17 @@ a tag**, **Remove a tag**, **Move to shelf**, **Mark owned** and **Mark not owne
 and not owned skip an item held in two or more copies, and a copy out on loan, and say how many they
 skipped. Admins can **Delete** in bulk, after a page naming the count and the first titles; the
 items go to the trash. It works without JavaScript.
+
+## Stocktake
+
+**Stocktake** on a shelf page checks the shelf against the catalog
+([#112](../decisions/112-stocktake.md)). Choose the whole shelf or one location on it, then walk
+along it scanning every barcode — with the camera, a handheld scanner, or by typing. Each scan is
+listed and said in words. **Show the report** sorts the walk into **Here**, **Missing** (owned, has
+a barcode, not scanned — with who has it on loan), **Elsewhere** (with **Move here**), **Not
+catalogued** (hand those to Add items) and **Can't be scanned** (no barcode: tick off by eye). One
+scan counts for every copy. The scans stay on the device, up to 2,000, until you start over;
+nothing is stored on the server.
 
 ## Search
 

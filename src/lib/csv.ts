@@ -26,7 +26,7 @@ import { DEFAULT_LANGUAGE, languageFromProvider } from './language';
 import { formatQuotesCell, parseQuotesCell, type CellQuote, type PersonQuote } from './quotes';
 import { formatCustomCell, parseCustomCell } from './custom';
 import { formatLoansCell, parseLoansCell, type LoanDraft } from './loans';
-import { formatPlaysCell, parsePlaysCell, type CellPlay, type PersonPlay } from './plays';
+import { formatPlaysCell, normalizePlayers, parsePlaysCell, type CellPlay, type PersonPlay, type PlayerDraft } from './plays';
 import { formatReviewsCell, parseReviewsCell, summarizeReviews, type CellReview, type PersonReview } from './reviews';
 import { cleanSeriesName, formatSeriesNumber, parseSeriesNumber, parseSeriesTotal, parseTitleSeries, type SeriesDraft } from './series';
 import { languageCode } from './search';
@@ -718,7 +718,20 @@ export function attributePeople(
   }
   // Who logged each play (§16 #54) resolves as a read's reader does. Plays aren't in the preview's tally: who pressed
   // Played is kept for auditing and removal, not as anyone's history.
-  const plays = m.plays?.map(({ by, ...play }) => ({ ...play, loggedBy: resolve(by) }));
+  // Its players (§16 #108) are different: a player is never "whoever imports". A name that is a member's here is that
+  // member — in an admin's import; in a member's, only their own — and any other name sat at the table all the same,
+  // so it stays, as a guest of that name. No name at all is a member removed before the export: an unnamed player.
+  const player = (p: NonNullable<CellPlay['players']>[number]): PlayerDraft => {
+    if (p.guest !== undefined) return { userId: null, name: p.guest, won: p.won };
+    if (p.by === undefined) return { userId: null, name: null, won: p.won };
+    const id = members.get(p.by);
+    return id !== undefined && (keepNames || id === importer) ? { userId: id, name: null, won: p.won } : { userId: null, name: p.by, won: p.won };
+  };
+  const plays = m.plays?.map(({ by, players, ...play }) => ({
+    ...play,
+    loggedBy: resolve(by),
+    ...(players?.length ? { players: normalizePlayers(players.map(player)) } : {}),
+  }));
   // Wants (§16 #53) by the same rule: a member of that name here in an admin's import, else the importer. A want is
   // always someone's — there is no former member's — and one each: two names landing on one person keep the earliest.
   let wants: Array<{ userId: number; at: string | null }> | undefined;

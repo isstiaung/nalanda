@@ -445,6 +445,11 @@ async function furnish(admin, member) {
   await post(admin, `/settings/users/${adminId}/display-name`, { displayName: 'Lakshmi' });
   if (!raviId || !adminId) throw new Error('Could not find the members on /settings/users');
   await post(admin, `/settings/users/${raviId}/display-name`, { displayName: 'Ravi' });
+  // who played the game's oldest play, and who won (§16 #108): both members and a guest — the item page then names
+  // them on the play and shows its tally. The oldest, since the Play log step below removes the newest.
+  const playId = [...(await html(admin, `/items/${game}`)).matchAll(/\/plays\/(\d+)\/players/g)].at(-1)?.[1];
+  if (!playId) throw new Error('furnishing: the game\'s plays have no Players link');
+  await post(admin, `/items/${game}/plays/${playId}/players`, { player: String(raviId), winner: String(adminId), guest0: 'Meera', guestWon0: '1' });
   // this year's reading goal for the admin: the Overview's goal card and /goals show it
   await post(admin, '/goals', { userId: String(adminId), year: today().slice(0, 4), target: '12' });
 
@@ -528,6 +533,14 @@ async function furnish(admin, member) {
   await post(admin, `/items/${reading}/quotes`, { text: 'A line worth keeping, for the audit.', page: 'p. 12', note: 'And a note on it.', shared: '1' });
   // one item deleted, so the trash has a row to show (§16 #74)
   await post(admin, '/items', { title: 'Doomed Volume', libraryId: String(shelves.books), mediaType: 'book', creators: 'Nobody Much' });
+  // A stocktake's report with a row in every group (§16 #112). The seed's books carry no ISBN, so these do, all on
+  // the books shelf: at one location, one to be scanned (Here), one never scanned (Missing) and one with nothing to
+  // scan (Can't be scanned); at another, one scanned all the same (Elsewhere).
+  const bay = { libraryId: String(shelves.books), mediaType: 'book', creators: 'A. Counter', location: 'Audit bay' };
+  await post(admin, '/items', { ...bay, title: 'Stocktake: Here', isbn13: '9780306406157' });
+  await post(admin, '/items', { ...bay, title: 'Stocktake: Missing', isbn13: '9780804429573' });
+  await post(admin, '/items', { ...bay, title: 'Stocktake: By eye' });
+  await post(admin, '/items', { ...bay, title: 'Stocktake: Elsewhere', isbn13: '9780060512750', location: 'Another bay' });
   const doomed = await find('Doomed Volume');
   if (!doomed) throw new Error('furnishing: the doomed volume was not added');
   await post(admin, `/items/${doomed}/delete`, {});
@@ -543,7 +556,7 @@ async function furnish(admin, member) {
   // a saved view (ARCH.md §16 #81) on the books shelf — the admin's context is the one signed in at this point
   const viewId = Number((await post(admin, `/libraries/${shelves.books}/views`, { name: 'Unread audit', params: 'status=not_started&sort=title' })).headers().location?.match(/saved=(\d+)/)?.[1]);
   if (!viewId) throw new Error('Could not save a view on the books shelf');
-  return { shelves, wishlist, seriesId, creator, publisher, book, game, record, reading, reread, overdue, join, shares, giftToken, wanted, raviId, member, viewId };
+  return { shelves, wishlist, seriesId, creator, publisher, book, game, record, reading, reread, overdue, join, shares, giftToken, wanted, raviId, member, viewId, playId };
 }
 
 // ── pages ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -558,6 +571,9 @@ function pageList(ids) {
     ['Shelf: books, covers', `/libraries/${s.books}?view=grid`],
     ['Shelf: games, table', `/libraries/${s.games}`],
     ['Shelf: vinyl, covers', `/libraries/${s.vinyl}?view=grid`],
+    ['Shelf: books, spines', `/libraries/${s.books}?view=spines`], // §16 #109: tones, and covers' own colours once sampled
+    ['Shelf: games, spines', `/libraries/${s.games}?view=spines`],
+    ['Shelf: vinyl, spines', `/libraries/${s.vinyl}?view=spines`],
     ['Shelf: filtered, nothing matches', `/libraries/${s.vinyl}?type=book`],
     ['Shelf: a saved view', `/libraries/${s.books}?saved=${ids.viewId}`],
     ['Shelf: unread for years', `/libraries/${s.books}?owned=1&status=not_started&addedYears=3`],
@@ -566,7 +582,13 @@ function pageList(ids) {
     ['Shelf: by author', `/libraries/${s.books}?sort=author`],
     ['Shelf: empty', `/libraries/${ids.wishlist}`],
     ['Shelf: books, second page', `/libraries/${s.books}?page=2`],
+    ['Stocktake: a shelf, nothing scanned', `/libraries/${s.books}/stocktake`],
     ['Item: book, being read', `/items/${ids.reading}`],
+    // on paper (§16 #110): the previews as the screen shows them
+    ['Print: a catalogue card', `/items/${ids.reading}/card`],
+    ['Print: a shelf page’s cards', `/libraries/${s.books}/cards?sort=title`],
+    ['Print: bookplates', '/bookplates'],
+    ['Print: bookplates, twelve with a typed line', '/bookplates?per=12&text=From+the+shelves+of+Asha'],
     ['Item: book, read twice', `/items/${ids.reread}`],
     ['Item: book with cover', `/items/${ids.book}`],
     ['Item: board game (BGG)', `/items/${ids.game}`],
@@ -576,6 +598,10 @@ function pageList(ids) {
     ['Edit: board game', `/items/${ids.game}/edit`],
     ['Edit: record (grades)', `/items/${ids.record}/edit`],
     ['Plays: every play of a game', `/items/${ids.game}/plays`],
+    ['Players: who played a game, and who won', `/items/${ids.game}/plays/${ids.playId}/players`], // §16 #108
+    ['Spin tonight: the records that fit', '/spin'], // §16 #107
+    ['Spin tonight: a pick', '/spin?pick=1'],
+    ['Spin tonight: nothing fits', '/spin?format=cassette&rest=never'],
     ['Series', '/series'],
     ['Series: one series', `/series/${ids.seriesId}`],
     ['Creators', '/creators'],
@@ -999,6 +1025,9 @@ async function interactions(context, ids, variant) {
     await step('Shelf → Holding toggle', async () => {
       const toggle = `button[hx-post="/items/${ids.book}/mark-not-owned"]`;
       const back = `button[hx-post="/items/${ids.book}/mark-owned"]`;
+      // the shelf narrowed to the book by name: unnarrowed, the stocktake's four books (added in the same second as
+      // each other) could push it onto the second page, and the toggle was never there to press
+      const shelf = `/libraries/${ids.shelves.books}?q=${encodeURIComponent('The Audit Book')}`;
       if (variant.width < 641) {
         // A phone's list leaves an owned item's toggle out (#103), so the book goes to Not owned from its own page, and
         // comes back from the list — where a not-owned item's toggle shows, and stays in sight once it says Owned.
@@ -1006,13 +1035,13 @@ async function interactions(context, ids, variant) {
         await htmxDone(page, back, () => page.locator(toggle).press('Enter'));
         await axe(page, where('Item → Holding toggled to Not owned'), variant.name);
         await focusKept(page, where('Item → Holding toggle'));
-        await open(page, `/libraries/${ids.shelves.books}`);
+        await open(page, shelf);
         await htmxDone(page, toggle, () => page.locator(back).press('Enter'));
         await axe(page, where('Shelf → Holding toggled back to Owned'), variant.name);
         await focusKept(page, where('Shelf → Holding toggle'));
         return;
       }
-      await open(page, `/libraries/${ids.shelves.books}`);
+      await open(page, shelf);
       await htmxDone(page, back, () => page.locator(toggle).press('Enter'));
       await axe(page, where('Shelf → Holding toggled to Not owned'), variant.name);
       await focusKept(page, where('Shelf → Holding toggle'));
@@ -1026,6 +1055,17 @@ async function interactions(context, ids, variant) {
       await htmxDone(page, '#read-next', () => page.locator('#read-next-another').press('Enter'));
       await axe(page, where('Overview → Read next → Another'), variant.name);
       await focusKept(page, where('Overview → Read next → Another'));
+    });
+
+    // "What should we spin tonight?" (§16 #107): the filter form swaps #play-results, and "Not this one" draws again
+    // with focus kept on the button
+    await step('Spin tonight → Show records → Not this one', async () => {
+      await open(page, '/spin');
+      await htmxDone(page, '#play-results', () => page.locator('.play-filters button[name="pick"]').press('Enter'));
+      await axe(page, where('Spin tonight → Pick one for us'), variant.name);
+      await htmxDone(page, '#play-results', () => page.locator('#play-again').press('Enter'));
+      await axe(page, where('Spin tonight → Not this one'), variant.name);
+      await focusKept(page, where('Spin tonight → Not this one'));
     });
 
     // A failed htmx request (§16 #65): Another answered 500 by the browser itself, so nothing on the server changes.
@@ -1054,6 +1094,9 @@ async function interactions(context, ids, variant) {
         await axe(page, where(`Play log → ${label}`), variant.name);
         await focusKept(page, where(`Play log → ${label}`));
       };
+      // "Who played?" (§16 #108), opened: every member's boxes and the guest rows, inside the log form
+      await page.locator('#plays .play-who > summary').press('Enter');
+      await axe(page, where('Play log → Who played? open'), variant.name);
       await swapPlays('Played', () => plays.getByRole('button', { name: 'Played' }).press('Enter'));
       await swapPlays('Remove a play', () => plays.locator('.play-log button', { hasText: 'Remove' }).first().press('Enter'));
     });
@@ -1139,6 +1182,38 @@ async function interactions(context, ids, variant) {
       await axe(page, 'Add → scans held offline, the review list', variant.name);
       if (variant.scheme === 'light') await keyboard(page, 'Add → scans held offline, the review list', variant.name);
       await page.evaluate(() => window.nalandaScanQueue.clear());
+    });
+
+    // a shelf's stocktake (ARCH.md §16 #112), narrowed to one location: three barcodes typed as a handheld scanner
+    // types them — one that location holds, one another location holds, one nothing has — each said in the live line
+    // and listed, then the report the page builds from the server's answer, a row in every group: Here, Missing,
+    // Elsewhere (with its Move here), Not catalogued and Can't be scanned
+    await step('Stocktake → scans and the report', async () => {
+      const walk = `/libraries/${ids.shelves.books}/stocktake?location=Audit+bay`;
+      await open(page, walk);
+      await page.locator('#stocktake[data-stocktake="ready"], #stocktake[data-stocktake="other"]').waitFor({ timeout: 10_000 });
+      await page.evaluate(() => window.nalandaStocktake.clear());
+      await open(page, walk);
+      await page.locator('#stocktake[data-stocktake="ready"]').waitFor({ timeout: 10_000 });
+      const field = page.locator('#stocktake-code');
+      for (const code of ['9780306406157', '9780060512750', '9780000009999']) {
+        await field.fill(code);
+        await field.press('Enter');
+        await page.locator(`#stocktake-list li[data-code="${code}"][data-where]`).waitFor({ timeout: 10_000 });
+      }
+      const said = await page.locator('#stocktake-live').textContent();
+      if (!/\b3\b/.test(said ?? '')) failures.push(`state · Stocktake → scans and the report [${variant.name}]: the live line doesn't count the third scan: "${said}"`);
+      await axe(page, 'Stocktake → three scans on the list', variant.name);
+      await page.locator('#stocktake-report-button').click();
+      await page.locator('#stocktake-report [data-group="unscannable"] li').waitFor({ timeout: 10_000 });
+      for (const name of ['here', 'missing', 'elsewhere', 'unknown']) {
+        if (!(await page.locator(`#stocktake-report [data-group="${name}"] li`).count())) failures.push(`state · Stocktake → scans and the report [${variant.name}]: the report's "${name}" group has no row`);
+      }
+      const focus = await page.evaluate(() => document.activeElement?.id ?? '');
+      if (focus !== 'stocktake-report-title') failures.push(`state · Stocktake → scans and the report [${variant.name}]: focus is on ${focus || 'nothing'} once the report is in, not its heading`);
+      await axe(page, 'Stocktake → the report', variant.name);
+      if (variant.scheme === 'light') await keyboard(page, 'Stocktake → the report', variant.name);
+      await page.evaluate(() => window.nalandaStocktake.clear());
     });
 
     // ── the browser's state machines (ARCH.md §16 #105, docs/state-machines.md) ──
@@ -1317,6 +1392,45 @@ async function interactions(context, ids, variant) {
         });
       });
     }
+
+    // The command palette (§16 #111). Closed, it is a button on every page already audited. Opened from the keyboard
+    // it is a modal dialog holding a combobox and its listbox: audited open on the app's pages, and again with what
+    // the server found for a query swapped in. Focus stays in the field throughout — the arrow keys move the active
+    // option, never focus — and Escape closes it and hands focus back to where it was.
+    await step('Command palette', async () => {
+      await open(page, '/');
+      const opener = page.locator(variant.width < 881 ? '.mobile-bar [data-palette-open]' : '.sidebar [data-palette-open]');
+      if ((await opener.evaluate((el) => el.tagName)) !== 'BUTTON') throw new Error('the opener is still a link: palette.js has not run');
+      await axe(page, where('Command palette, closed'), variant.name);
+      await opener.focus();
+      await page.keyboard.press('Control+k');
+      await page.locator('#palette[open] #palette-input').waitFor({ state: 'visible', timeout: 5000 });
+      const at = () =>
+        page.evaluate(() => ({
+          focus: document.activeElement?.id ?? '',
+          active: document.getElementById('palette-input').getAttribute('aria-activedescendant'),
+          chosen: document.querySelector('#palette [role="option"][aria-selected="true"]')?.id ?? null,
+          status: document.getElementById('palette-status').textContent,
+        }));
+      const fail = (msg) => failures.push(`keyboard · ${where('Command palette')} [${variant.name}]: ${msg}`);
+      let now = await at();
+      if (now.focus !== 'palette-input') fail(`opened, focus is on ${now.focus || 'nothing'}, not the field`);
+      if (!now.active || now.active !== now.chosen) fail(`opened, the field names ${now.active ?? 'no option'} as active and ${now.chosen ?? 'none'} is selected`);
+      await axe(page, where('Command palette, open on the pages'), variant.name);
+      await htmxDone(page, '#palette-results', () => page.keyboard.type('le guin'));
+      await axe(page, where('Command palette, results'), variant.name);
+      now = await at();
+      if (now.focus !== 'palette-input') fail(`after the swap, focus is on ${now.focus || 'nothing'}, not the field`);
+      if (now.active !== 'palette-o-0' || now.chosen !== 'palette-o-0') fail('after the swap, the first option is not the active one');
+      if (!/\d/.test(now.status)) fail(`the live region does not say how many results there are ("${now.status}")`);
+      await page.keyboard.press('ArrowDown');
+      now = await at();
+      if (now.focus !== 'palette-input' || now.active !== 'palette-o-1' || now.chosen !== 'palette-o-1') fail('ArrowDown did not move the active option with focus still in the field');
+      await page.keyboard.press('Escape');
+      await page.locator('#palette').waitFor({ state: 'hidden', timeout: 5000 });
+      const back = await opener.evaluate((el) => el === document.activeElement);
+      if (!back) fail('Escape did not hand focus back to the button it was opened from');
+    });
 
     // the phone drawer: open, it's the page's navigation; Escape closes it and hands focus back
     if (variant.width < 881) {

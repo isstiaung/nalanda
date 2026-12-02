@@ -23,8 +23,11 @@ import { page } from '../views/layout';
 
 const bulk = new Hono<AppEnv>();
 
-/** The pages the bar lives on — a shelf or search results, with their query. Anything else goes home: no open redirect. */
-const BACK = /^\/(?:libraries\/\d{1,15}|search)(?:\?[^#\\\s]*)?$/;
+/**
+ * The pages the bar lives on — a shelf or search results, with their query — and a shelf's stocktake, whose "Move
+ * here" is this route's move (§16 #112). Anything else goes home: no open redirect.
+ */
+const BACK = /^\/(?:libraries\/\d{1,15}(?:\/stocktake)?|search)(?:\?[^#\\\s]*)?$/;
 const safeBack = (raw: string) => (BACK.test(raw) ? raw : '/');
 
 /** The query keys a notice uses, cleared from the page's own query before a new notice is set. */
@@ -110,7 +113,11 @@ bulk.post('/bulk', async (c) => {
       const raw = one(body['libraryId']);
       const lib = /^\d{1,15}$/.test(raw) ? await getLibrary(c.env.DB, Number(raw)) : null;
       if (!lib) return refuse(c, 400, 'Choose the shelf to move them to.', back);
-      result = await bulkMove(c.env.DB, ids, lib.id, writerOf(c));
+      // a stocktake narrowed to one location (§16 #112) also puts them there: the location as that shelf already
+      // spells it, taken as sent — tidied, it would no longer be the one the stocktake is of
+      const location = typeof body['location'] === 'string' ? body['location'] : '';
+      if (location.length > 500) return refuse(c, 400, 'That location is too long.', back);
+      result = await bulkMove(c.env.DB, ids, lib.id, writerOf(c), location || undefined);
       to = lib.id;
       break;
     }

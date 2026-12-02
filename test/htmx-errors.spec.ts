@@ -55,6 +55,7 @@ describe('a request with no session', () => {
       ['/?not=1', false], // Read next's Another
       [`/items/${b.id}`, false],
       ['/play?pick=1', false],
+      ['/spin?pick=1', false],
       [`/items/${b.id}/mark-not-owned`, true], // the Holding toggle
       [`/items/${b.id}/reads/start`, true],
       [`/items/${b.id}/want`, true],

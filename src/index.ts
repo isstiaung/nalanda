@@ -22,16 +22,20 @@ import goalRoutes from './routes/goals';
 import nowRoutes from './routes/now';
 import importExportRoutes from './routes/importexport';
 import itemRoutes from './routes/items';
+import printRoutes from './routes/print';
 import libraryRoutes from './routes/libraries';
 import loanRoutes from './routes/loans';
 import { MISSING_ASSET, notFound } from './routes/notfound';
 import notificationsRoutes from './routes/notifications';
+import paletteRoutes from './routes/palette';
 import playRoutes from './routes/play';
+import spinRoutes from './routes/spin';
 import recommendationsRoutes from './routes/recommendations';
 import searchRoutes from './routes/search';
 import settingsRoutes from './routes/settings';
 import stringsRoutes from './routes/strings';
 import shareRoutes, { clearSharePageCache } from './routes/share';
+import stocktakeRoutes from './routes/stocktake';
 import shareAdminRoutes from './routes/shares';
 import seriesRoutes from './routes/series';
 import creatorRoutes from './routes/creators';
@@ -190,9 +194,12 @@ app.route('/', goalRoutes);
 app.route('/', nowRoutes); // what's being read and played, in the app only (§16 #104)
 app.route('/', yearReviewRoutes); // in the app only: never on share pages or to connections (§16 #59)
 app.route('/', playRoutes);
+app.route('/', spinRoutes); // the records' twin of it (§16 #107)
 app.route('/', libraryRoutes);
+app.route('/', stocktakeRoutes); // a shelf checked against what was scanned along it, in the app only (§16 #112)
 app.route('/', shareAdminRoutes);
 app.route('/', itemRoutes);
+app.route('/', printRoutes); // catalogue cards and bookplates, on paper (§16 #110)
 app.route('/', bulkRoutes);
 app.route('/', addRoutes);
 app.route('/', loanRoutes);
@@ -204,6 +211,7 @@ app.route('/', discoverRoutes); // new from your authors, in the app only (§16 
 app.route('/', quoteRoutes); // a member's quotes, in the app only (§16 #77)
 app.route('/', wantRoutes);
 app.route('/', searchRoutes);
+app.route('/', paletteRoutes); // the command palette's answers, in the app only (§16 #111): the index matches notes and locations
 app.route('/', importExportRoutes);
 app.route('/', accountRoutes);
 app.route('/', stringsRoutes); // the interface strings as JSON, for translators (§16 #93): signed in, any member
