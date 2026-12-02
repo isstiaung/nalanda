@@ -74,9 +74,11 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   of 0064–0066 needs a backup beyond your usual one, and no switch you had is changed.
 - **Pages now carry a Content-Security-Policy** (see Added). Nothing to do on a `workers.dev` address or a plain
   custom domain. If your library is on a custom domain **proxied by Cloudflare with features that inject code into
-  pages**, switch them off for it, or the browser will refuse what they add (and say so in its console): **Rocket
-  Loader** and **Email Address Obfuscation** (Speed and Scrape Shield settings), and **Web Analytics**' automatic
-  setup (use it without the injected snippet, or not at all). The same goes for any other proxy, extension-like
+  pages**, switch them off **for the library's hostname only**, or the browser will refuse what they add (and say so
+  in its console). The rest of the domain keeps them: a **Configuration Rule** (Rules → Configuration Rules) matching
+  the library's hostname (`http.host eq "library.example.com"`) with **Rocket Loader** and **Email Obfuscation** off,
+  and a **Web Analytics** rule (Manage site → Advanced options) that doesn't inject on that hostname. Of the three,
+  Rocket Loader is the one that breaks pages; the other two, left on, only fail quietly. The same goes for any other proxy, extension-like
   "optimiser" or snippet that adds scripts or styles to the HTML. Pages can also no longer be shown inside a frame
   on another page of the same address (`X-Frame-Options: DENY`); nothing in Nalanda did.
 - The installed app's service worker updates itself (version 5): two small scripts joined what it keeps for scanning
