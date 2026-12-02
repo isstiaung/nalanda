@@ -235,7 +235,8 @@ describe('the tick', () => {
       // the same page again: the device still described, the number not echoed, the box not ticked for them
       expect(textOf(html)).toContain('Device Chrome · Windows Where near Pune, Maharashtra, India');
       expect(html).not.toContain(`value="${laptop.digits}"`);
-      expect(html).not.toContain('checked');
+      // (the exact tag above has no `checked`; the page also carries the command palette's own ticked box)
+      expect(html).not.toMatch(/name="mine"[^>]*checked/);
     }
     expect((await pairing())[0]!.approved).toBeNull();
     expect((await laptop.poll()).status).toBe(204); // still waiting: not approved, not over
