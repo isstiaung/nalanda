@@ -119,7 +119,8 @@ describe('a shared item', () => {
     expect(t['og:image']).toBe('http://nalanda.test/covers/cover-piranesi');
     expect(t['og:image:alt']).toBe('Cover of Piranesi');
     expect(t['og:url']).toBe(`http://nalanda.test/share/${token}/items/${b.id}`);
-    const head = text.slice(0, text.indexOf('<body>'));
+    // without the link's own token: thirty-two random hex digits now and then spell one of these
+    const head = text.slice(0, text.indexOf('<body>')).replaceAll(token, '');
     for (const leak of ['SECRET', '499', 'INR', 'asha', '3 cop']) expect(head).not.toContain(leak);
   });
 
