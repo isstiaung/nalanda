@@ -471,6 +471,48 @@ describe('through the Import page', () => {
     expect(await tagsOf(here.id)).toEqual(['audio', 'classics', 'science fiction']);
   });
 
+  it('a new book twice in one batch is added once and adds up, as it does across two batches — whatever the boundary', async () => {
+    const asha = await member('asha', 'admin');
+    const dune = (extra: Record<string, string>) => calibre({ title: 'Dune', authors: 'Frank Herbert', ...extra });
+    const epub = dune({ formats: '/books/Dune.epub', tags: 'Classics', isbn: '9780441013593', rating: '8', series: 'Dune', series_index: '1', publisher: 'Ace' });
+    const mp3 = dune({ formats: '/books/Dune.mp3', tags: 'Audio, Classics', identifiers: 'isbn:9781427201430', rating: '4', series: 'Other', publisher: 'Macmillan Audio' });
+    // the third, by the first's ISBN alone under another title: the same book, planned or already here
+    const third = calibre({ title: 'Dune (Unabridged)', authors: 'Somebody Else', identifiers: 'isbn:9780441013593', formats: '/books/Dune.m4b', tags: 'Listened' });
+    const look = async () => {
+      const books = await rows<Record<string, unknown>>("SELECT i.id, i.title, i.formats, i.isbn13, i.publisher, i.series_number, (SELECT name FROM series WHERE id = i.series_id) AS series FROM items i WHERE i.media_type = 'book' ORDER BY id");
+      return {
+        books: books.map(({ id: _id, ...b }) => b),
+        tags: books.length ? await tagsOf(books[0]!['id']) : [],
+        editions: await rows('SELECT format, isbn FROM editions ORDER BY id'),
+        reviews: await rows('SELECT user_id, rating FROM reviews ORDER BY id'),
+      };
+    };
+    const counts = (a: Answer) => ({ inserted: a['inserted'] ?? a['fresh'], merged: a['merged'], ...a.calibre!.added, unchanged: a.calibre!.unchanged });
+    const sum = (a: Record<string, unknown>, b: Record<string, unknown>) => Object.fromEntries(Object.keys(a).map((k) => [k, Number(a[k]) + Number(b[k])]));
+
+    const shelf = await createLibrary(env.DB, 'One batch');
+    const preview = await call(asha, { libraryId: shelf.id, rows: [epub, mp3, third], dryRun: true });
+    const once = await call(asha, { libraryId: shelf.id, rows: [epub, mp3, third] });
+    expect(counts(preview)).toEqual(counts(once));
+    expect(counts(once)).toEqual({ inserted: 1, merged: 2, formats: 1, isbns: 0, editions: 1, series: 0, tags: 2, ratings: 0, unchanged: 0 });
+    const oneBatch = await look();
+    expect(oneBatch).toEqual({
+      // the first row's fields stand; the later ones only add what it lacked
+      books: [{ title: 'Dune', formats: 'ebook,audiobook', isbn13: '9780441013593', publisher: 'Ace', series: 'Dune', series_number: 1 }],
+      tags: ['audio', 'classics', 'listened'],
+      editions: [{ format: 'audiobook', isbn: '9781427201430' }],
+      reviews: [{ user_id: asha.id, rating: 8 }],
+    });
+
+    // the same rows over two batches: the same book, and the same counts summed
+    await env.DB.prepare('DELETE FROM items').run();
+    await env.DB.prepare('DELETE FROM series').run();
+    const first = await call(asha, { libraryId: shelf.id, rows: [epub] });
+    const second = await call(asha, { libraryId: shelf.id, rows: [mp3, third] });
+    expect(await look()).toEqual(oneBatch);
+    expect(sum(counts(first), counts(second))).toEqual(counts(once));
+  });
+
   it('an ISBN-10 here and the file’s ISBN-13 for the same edition are one number: no "also held as" edition for it', async () => {
     const asha = await member('asha', 'admin');
     const shelf = await createLibrary(env.DB, 'Fiction');

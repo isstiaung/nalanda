@@ -99,7 +99,8 @@ only where it is missing:
 - your rating, if you had given none.
 
 Never its title, authors, description, publisher, shelf, date added, copies, or a rating or series
-already there.
+already there. A book the file itself adds is matched the same way by its later rows — two Calibre
+entries for one book (an EPUB and an MP3) make one book, counted once as new and once as matched.
 
 ## New books arrive without covers
 
