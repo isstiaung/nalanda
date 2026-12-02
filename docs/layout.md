@@ -40,7 +40,9 @@ src/i18n/          the interface strings (ARCH.md §16 #93): strings.ts the Engl
 src/db/            schema.ts (Drizzle) + queries.ts — the ONLY code touching D1. queries.ts is the public face of
                    queries/, one module per domain (core, settings, accounts, libraries, shares, items, series,
                    bulk, loans, reads, quotes, reviews, wants, plays, yearreview, importexport, trash, custom, kosync):
-                   import from queries.ts, never from a module (ARCH.md §16 #106)
+                   import from queries.ts, never from a module (ARCH.md §16 #106); a new query goes in its
+                   module and, if the app calls it, in queries.ts's list; a constant read at load time lives
+                   in core.ts. src/db/federation.ts holds the connections' queries
 src/metadata/      provider.ts + index.ts (chain/merge) + openlibrary, googlebooks, bgg,
                    discogs, itunes, musicbrainz — nothing else calls external APIs
 src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's device name from its User-Agent —
