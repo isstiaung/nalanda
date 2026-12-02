@@ -175,6 +175,11 @@ column adds its sentinel there, a new outside surface its crawl.
   to a household whose `accepts` lists `Recommend` (a new directed type: advertise it in `ACCEPTS`,
   check `peerAccepts()`). The receiver's want/dismiss is never sent back. A peer's cover: raster
   types only, no redirects, served with a sandboxing CSP.
+- **KOReader's sync** (`/kosync`, §16 #116) authenticates each request by its own username and key, never a cookie,
+  before the session middleware and skipped by the Origin check by path alone; it writes only a page on the device
+  owner's own open read of a book they linked. Devices and reported files are private (never shared, exported or sent
+  to connections), bound to `accountIdentity()`, removed in `deleteUser()`'s batch; failures count in
+  `kosync_attempts`, never `login_attempts`; a GET counts nothing.
 - Strings from another instance render only as escaped text — never inside an inline handler such
   as `onsubmit="confirm('…')"`. A comment thread is shown only to its two households.
 - `/covers/:key` is public by design: keys are random UUIDs — never enumerable or derived from item

@@ -23,6 +23,8 @@ import goalRoutes from './routes/goals';
 import nowRoutes from './routes/now';
 import importExportRoutes from './routes/importexport';
 import itemRoutes from './routes/items';
+import koreaderRoutes from './routes/koreader';
+import kosyncRoutes, { isKosyncPath } from './routes/kosync';
 import printRoutes from './routes/print';
 import libraryRoutes from './routes/libraries';
 import loanRoutes from './routes/loans';
@@ -88,6 +90,12 @@ app.use(async (c, next) => {
 // Sec-Fetch-Site is the primary signal (sent by all modern browsers, immune to
 // referrer-policy quirks); the Origin comparison is the legacy fallback.
 app.use(async (c, next) => {
+  // KOReader's sync (§16 #116) is no browser and holds no session: each request carries its own username and key, which
+  // are what protect it — never this check, which must not refuse a device for a header a browser would send. Exempt
+  // by path, narrowly: only /kosync and what is under it, every one of which answers before the session middleware and
+  // reads no cookie. A browser can't use the exemption for anything: a cross-site form can only POST, and the one POST
+  // there is registration, always refused; a PUT or a custom header needs a CORS preflight nothing here answers.
+  if (isKosyncPath(c.req.path)) return next();
   const method = c.req.method;
   const mutation = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
   if (mutation) {
@@ -142,6 +150,10 @@ app.route('/', federationRoutes);
 
 // ---- the read-only API (ARCH.md §16 #88): a member's token, never a cookie — so it sits before the session middleware ----
 app.route('/', apiRoutes);
+
+// ---- KOReader's progress sync (ARCH.md §16 #116): a device's username and key on each request, never a cookie ----
+// Everything under /kosync answers here, a route or a 404, so no request there ever reaches the session middleware.
+app.route('/', kosyncRoutes);
 
 // ---- front door: with HOME_SHARE_TOKEN set, anonymous "/" lands on that share ----
 // The token lives in a secret so the front page can be repointed (e.g. after a share
@@ -256,6 +268,7 @@ app.route('/', searchRoutes);
 app.route('/', paletteRoutes); // the command palette's answers, in the app only (§16 #111): the index matches notes and locations
 app.route('/', importExportRoutes);
 app.route('/', accountRoutes);
+app.route('/', koreaderRoutes); // a member's KOReader devices and the books they report, under /account (§16 #116)
 app.route('/', stringsRoutes); // the interface strings as JSON, for translators (§16 #93): signed in, any member
 app.route('/', settingsRoutes);
 app.route('/', connectionsRoutes);

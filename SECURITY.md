@@ -59,6 +59,18 @@ links, `npm run reset-admin`'s among them. Held by it, with password login: devi
 `/setup`. Every statement on the table reads a range of one index, so a check costs the same
 few rows however many attempts came before.
 
+**KOReader's progress sync** (ARCH.md §16 #116) is a second token type, under `/kosync`, that can
+write one thing: a page on its member's own open read of a book they linked. Each request carries a
+generated sync username and the MD5 of a generated 99-bit password (`x-auth-user`, `x-auth-key`, as
+KOReader sends them); Nalanda keeps the SHA-256 of that MD5 — one fast hash, since the secret is random,
+not a person's — bound to the account's id and key, revocable per device and removed with the member.
+Registration through the protocol is refused. A failed PUT is counted, before it is answered, in a table
+of its own (`kosync_attempts`): five per sync username and twenty per address (an IPv6 /64) in an hour,
+thirty across the instance, then 429 — never in `login_attempts`, so it touches neither login's ceiling
+nor a member's account. A failed GET is answered 401 and counted nowhere (a GET never writes, below);
+guesses sent that way are bounded by the key's 99 bits, not the five. A wrong key and an unknown name
+are answered alike, and the key is hashed whatever the name. Bodies are read to 4 KB at most.
+
 **CSRF.** `SameSite=Lax` cookies plus an Origin-check middleware on every mutation. All
 mutations are POSTs; a state-changing GET would itself be a bug — and since ARCH.md §16 #120 a
 test finds one: `test/get-never-writes.spec.ts` asks every GET route the app registers (read
@@ -68,6 +80,13 @@ with an API token and as a signed peer, and fails on any `INSERT`, `UPDATE`, `DE
 the same. What a page used to do as it was opened — mark notifications or the feed seen, purge
 the trash, pull connections' news, claim an approved device pairing — is a POST the page (or
 its button, without JavaScript) sends, and passes the Origin check like any other.
+
+The Origin check skips one prefix, by path: **`/kosync` and what is under it** (§16 #116). A KOReader
+device is no browser; its username and key are what protect it, and nothing there reads a cookie. A
+browser gains nothing from the exemption: a cross-site form can only POST, and the one POST there is
+registration, always refused; a PUT, or a request carrying `x-auth-*`, needs a CORS preflight that the
+prefix answers 404 without CORS headers. `test/kosync.spec.ts` posts cross-site with an admin's cookie to
+every kosync path and finds nothing written.
 
 One write is exempt, by name, and it is the only one: **a device session's slide**. The session
 middleware records that a signed-in device was used, at most once a day, on whatever request

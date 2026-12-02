@@ -390,6 +390,21 @@ its routes 404; with it on, each page carries what its switch is for and nothing
   up once by miniflare — so a local approve page shows the developer's own city on both sides.) The page says a location is
   approximate and can be wrong behind a VPN.
 
+## KOReader's progress sync
+
+- **A member's KOReader devices and the files they report are theirs alone** (ARCH.md §16 #116): `kosync_devices`
+  (a name, a generated sync username, the SHA-256 of the MD5 the device sends — never the password) and
+  `kosync_documents` (a file's hash, the device's model name, the last position and percentage, the book it is linked
+  to). Read only by that member's Account page and by their device's own requests under `/kosync`, by the account's
+  id **and** key: another member — an admin included — gets "not found". Never on a share page, a feed, a gift list or
+  to a connection; not exported (settings about a device, like API tokens); in backups; gone in `deleteUser()`'s batch.
+- **A device's GET hands back only what its own member's devices last sent for that file**; a wrong key and an
+  unknown username get the same 401, and no answer names a member, a book or a title.
+- **What a sync writes is the member's own reading** — a read started, a page on it — and reaches share pages and
+  connections only as any page typed in the app does, by the existing switches and summaries. It clears the share
+  cache when it writes a page, as a signed-in progress entry does.
+- `test/privacy-canary.spec.ts` holds a device name, sync username, document hash and model name.
+
 ## Covers and the installed app
 
 - `/covers/:key` is intentionally public — keys are random UUIDs; never make them

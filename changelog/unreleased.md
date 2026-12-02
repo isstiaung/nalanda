@@ -45,6 +45,11 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   `SELECT id, title FROM items WHERE length(title) > 500 OR length(creators) > 500 OR length(publisher) > 500 OR
   length(location) > 500 OR length(original_title) > 500 OR length(description) > 10000 OR length(notes) > 10000 OR
   length(review) > 10000;` — a household that never pasted a very long text into one of these has none.
+- **Migration 0069** adds three empty tables for KOReader's progress sync — `kosync_devices`, `kosync_documents` and
+  `kosync_attempts` — and their indexes. It changes no data and needs no backup beyond your usual one. `npm run backup`
+  now carries the first two (the third is transient, as `login_attempts` is). KOReader talks to `/kosync/…` on your
+  library's own address; if a Cloudflare rule or a proxy in front of it challenges or blocks non-browser clients
+  (Bot Fight Mode, a WAF challenge), allow that path.
 - **Nothing already imported changes.** The new rule for unrecognised CSV columns (above) applies to imports
   from now on; there is no migration, and whatever an earlier import put into an item's details stays there and
   stays public. To see what your share pages show from details, open any shared item's page signed out — or look
@@ -188,6 +193,15 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Added
 
+- **Reading progress from KOReader.** KOReader — free reading software for Kobo, Kindle and PocketBook e-readers and
+  for Android — can now send the page you reach in an e-book to Nalanda, so your reading moves on as you read. Under
+  **Account → KOReader**, add a device: Nalanda shows a server address, a username and a password, once, to type into
+  KOReader's **Progress sync** (Custom sync server, then Login). Each book KOReader reports is listed there as "A book
+  on Kobo, 41% through" — KOReader never sends a title — until you say which of your books it is; from then on its
+  page is recorded on your own reading: a read started for you if you had none, pages forward only, one entry a book
+  a day. Two devices of yours keep each other's place through Nalanda. A device can do nothing else; revoke it on
+  Account, and it goes with the member. Nothing new reaches share pages or connections beyond the reading itself,
+  under the switches you already have (ARCH.md §16 #116).
 - **Ratings and reviews on a share link — off until you turn it on.** A new switch under **Shared links** gives every
   shelf and tag link a Ratings and reviews page (`/share/…/reviews`) and an Atom and an RSS feed, linked from its share
   page: each member's rating and review of the items inside that link, a rating alone included, newest first, with

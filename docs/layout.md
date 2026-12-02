@@ -14,7 +14,11 @@ src/routes/        pages + htmx partials + /api/lookup, /api/import; share.tsx (
                    trash.tsx (what was deleted in the last 30 days, admin-only; the snapshot and
                    restore are trashItems()/restoreFromTrash() in db/queries.ts, ARCH.md §16 #74);
                    now.tsx (Now reading & playing: every open read and the games and records played
-                   lately, pinned in the sidebar; its one call is nowReadingAndPlaying() — ARCH.md §16 #104)
+                   lately, pinned in the sidebar; its one call is nowReadingAndPlaying() — ARCH.md §16 #104);
+                   kosync.ts (KOReader's progress sync, /kosync/…, mounted before the session middleware and
+                   skipped by the Origin check — a device's username and key, never a cookie — §16 #116) and
+                   koreader.tsx (the member's side under /account: devices, linking a reported book; the panel
+                   and the picker are views/koreader.tsx, the statements db/queries/kosync.ts)
 src/views/         hono/jsx layout + components (page() helper wraps Layout + doctype)
 src/routes/        pages + htmx partials + /api/lookup, /api/import + discover.tsx (new from your
                    api.tsx is the read-only token API (/api/v1/…, ARCH.md §16 #88), mounted before the session
@@ -35,7 +39,7 @@ src/i18n/          the interface strings (ARCH.md §16 #93): strings.ts the Engl
                    sessionAccount(), householdLocale(), shareWithLocale() in db/queries.ts
 src/db/            schema.ts (Drizzle) + queries.ts — the ONLY code touching D1. queries.ts is the public face of
                    queries/, one module per domain (core, settings, accounts, libraries, shares, items, series,
-                   bulk, loans, reads, quotes, reviews, wants, plays, yearreview, importexport, trash, custom):
+                   bulk, loans, reads, quotes, reviews, wants, plays, yearreview, importexport, trash, custom, kosync):
                    import from queries.ts, never from a module (ARCH.md §16 #106)
 src/metadata/      provider.ts + index.ts (chain/merge) + openlibrary, googlebooks, bgg,
                    discogs, itunes, musicbrainz — nothing else calls external APIs
@@ -43,7 +47,9 @@ src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's devi
                    ARCH.md §16 #98), codes.ts (codes read off one screen and typed on another: the alphabet,
                    making one, reading it back — §16 #99, #100), pairing.ts (signing in from another device:
                    the code, the digits the phone types — §16 #99; the pages in routes/auth.tsx
-                   and routes/account.tsx), recovery.ts (an admin's recovery code — §16 #100), share.ts (public whitelist), csv.ts
+                   and routes/account.tsx), recovery.ts (an admin's recovery code — §16 #100), kosync.ts (KOReader's protocol fields: a report
+                   parsed, a fraction as a page, the generated username and password, the key's hash, the
+                   throttle's limits — §16 #116), share.ts (public whitelist), csv.ts
                    (export + libib, Goodreads, StoryGraph and LibraryThing mappings, whose reads an import brings), covers.ts (with
                    fonts.ts, the only R2 code), fonts.ts (a household's display fonts: the sniffer, the
                    1 KB–2 MB caps, store, delete, serve, the checked face a page's font stylesheet takes — ARCH.md

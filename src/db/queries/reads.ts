@@ -468,7 +468,19 @@ export async function addProgress(
   reader: number | null,
   today: string = todayUtc(), // a route passes the device's day; the default is for calls with no device (tests)
 ): Promise<boolean> {
-  const results = await d1.batch([
+  const results = await d1.batch(addProgressStatements(d1, itemId, page, reader, today));
+  return (results[ADDED_PROGRESS]?.meta.changes ?? 0) > 0;
+}
+
+/** Which of addProgressStatements() inserts the page: its result's `changes` says whether it was recorded. */
+export const ADDED_PROGRESS = 3;
+
+/**
+ * addProgress()'s batch, as statements, for a caller that must add to that batch what depends on the page (a KOReader
+ * sync remembers which entry it made, §16 #116). The page is statement ADDED_PROGRESS; the last refreshes the item.
+ */
+export function addProgressStatements(d1: D1Database, itemId: number, page: number, reader: number | null, today: string): D1PreparedStatement[] {
+  return [
     d1
       .prepare(
         `INSERT INTO reads (item_id, reader_id, status, began_on)
@@ -494,8 +506,7 @@ export async function addProgress(
       .bind(itemId, reader, page),
     // updated_at is deliberately untouched: connections see it, and a page is its own entry, not an edit of the book
     refreshReadState(d1, [itemId]),
-  ]);
-  return (results[3]?.meta.changes ?? 0) > 0;
+  ];
 }
 
 /** How many pages `reader`'s open read of an item has recorded — what tells a refused page apart from no read open. */
