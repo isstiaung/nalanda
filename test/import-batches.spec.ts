@@ -182,7 +182,7 @@ describe('a Calibre catalogue’s rows left out (§16 #123, #124)', () => {
     return page.status.textContent;
   }
 
-  it('says each reason — no title by Calibre’s own words, too long by the field — in the preview and the result', async () => {
+  it('says each reason — no title by Calibre’s own words, too long by the field — in the preview and the result, and names the ASIN only when there is one', async () => {
     const admin = await createUser(env.DB, { username: 'admin', passwordHash: 'pbkdf2$1$x$y', role: 'admin', mustChangePassword: false });
     const cookie = `${SESSION_COOKIE}=${await createSessionToken(env.SESSION_SECRET, admin, Math.floor(Date.now() / 1000))}`;
     page.library.value = String((await createLibrary(env.DB, 'E-books')).id);
@@ -191,6 +191,10 @@ describe('a Calibre catalogue’s rows left out (§16 #123, #124)', () => {
     const said = await preview(csv, cookie);
     expect(said).toContain('All 3 rows: 1 maps cleanly, 1 would be skipped (no title).');
     expect(said).toContain('1 row would be left out: a title longer than 500 characters.');
+    expect(said).toContain('for the books the file adds will become private custom fields');
+    expect(said).not.toContain('ASIN'); // the file has none
+    const withAsin = await preview(csv.replace('Fine,Asha,Asha,u1,,sf', 'Fine,Asha,Asha,u1,amazon:B000FC11GA,sf'), cookie);
+    expect(withAsin).toContain('(a Kindle book’s ASIN among them, kept as a private field named ASIN)');
 
     await importFile(csv, cookie);
     expect(page.status.textContent).toMatch(/^Done: 1 item added, 1 row skipped \(no title\)\./);

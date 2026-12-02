@@ -322,7 +322,9 @@ for (const id of ['import-form', 'kindle-form']) {
       ? `${data.pricesLeft} ${data.pricesLeft === 1 ? 'price' : 'prices'} couldn’t be read as ${data.currency} and will stay in the item’s details, never shown on share pages.`
       : `${data.pricesLeft} ${data.pricesLeft === 1 ? 'price stays' : 'prices stay'} in the item’s details, never shown on share pages: no household currency is set. An admin sets it under Members, before importing, to bring them in as purchase prices.`);
     // a reading-site row that matches a book already here brings its reading and nothing else, as ever
-    sayUnknown(data.unknown, true, data.format === 'nalanda' || data.format === 'libib' ? inSample : `${inSample}, for the books the file adds${data.format === 'calibre' ? ' (a Kindle book’s ASIN among them, kept as a private field named ASIN)' : ''}`);
+    // the ASIN named only when the file brings one that becomes a field (§16 #124) — never for a catalogue with none
+    const asin = data.format === 'calibre' && (data.unknown?.created ?? []).includes('ASIN');
+    sayUnknown(data.unknown, true, data.format === 'nalanda' || data.format === 'libib' ? inSample : `${inSample}, for the books the file adds${asin ? ' (a Kindle book’s ASIN among them, kept as a private field named ASIN)' : ''}`);
     for (const s of data.sample) {
       append(`  · [${s.mediaType}] ${s.title}${s.creators ? ` — ${s.creators}` : ''}${s.tags.length ? ` (${s.tags.join(', ')})` : ''}`);
     }
