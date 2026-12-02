@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { writerOf } from './items';
-import { cleanKindleBook, kindleBookTooLong, MAX_KINDLE_BOOKS_PER_REQUEST, MAX_KINDLE_HIGHLIGHTS_PER_REQUEST, type KindleBook } from '../lib/quotes';
+import { cleanKindleBook, kindleBookTooLong, MAX_KINDLE_BOOKS_PER_REQUEST, MAX_KINDLE_HIGHLIGHTS_PER_REQUEST } from '../lib/quotes';
 import type { MediaType, NewItem } from '../db/schema';
 import { MEDIA_TYPES } from '../db/schema';
 import {
@@ -470,7 +470,13 @@ importexport.post('/api/import/kindle', async (c) => {
   if (!isJsonObject(body)) return c.json({ error: 'Invalid JSON body.' }, 400);
   const sent = Array.isArray(body.books) ? body.books : [];
   if (sent.length > MAX_KINDLE_BOOKS_PER_REQUEST) return c.json({ error: `Send at most ${MAX_KINDLE_BOOKS_PER_REQUEST} books per request.` }, 400);
-  const books = sent.map(cleanKindleBook).filter((b): b is KindleBook => b !== null);
+  // each book kept with where it was in the batch posted: one left out (too long, or nothing in it) shifts the rest,
+  // and the page ties a suggestion to its book by that place (§16 #123, #125)
+  const kept = sent.flatMap((raw: unknown, at: number) => {
+    const book = cleanKindleBook(raw);
+    return book ? [{ at, book }] : [];
+  });
+  const books = kept.map((k) => k.book);
   if (books.reduce((n, b) => n + b.highlights.length, 0) > MAX_KINDLE_HIGHLIGHTS_PER_REQUEST) {
     return c.json({ error: `Send at most ${MAX_KINDLE_HIGHLIGHTS_PER_REQUEST} highlights per request.` }, 400);
   }
@@ -479,7 +485,12 @@ importexport.post('/api/import/kindle', async (c) => {
   if (!(await getLibrary(c.env.DB, libraryId))) return c.json({ error: 'No such shelf.' }, 400);
   const result = await importKindle(c.env.DB, books, { libraryId, userId: c.get('user').id, today: todayOf(c) }, body.dryRun === true);
   // books left out for a title or an author longer than an item's may be (§16 #123): counted among `skipped`, and by themselves
-  return c.json({ ...result, skipped: sent.length - books.length, tooLong: sent.filter(kindleBookTooLong).length });
+  return c.json({
+    ...result,
+    suggestions: result.suggestions.map((s) => ({ ...s, i: kept[s.i]!.at })),
+    skipped: sent.length - books.length,
+    tooLong: sent.filter(kindleBookTooLong).length,
+  });
 });
 
 /**

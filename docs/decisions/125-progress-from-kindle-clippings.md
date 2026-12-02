@@ -32,6 +32,10 @@ when. **The owner approved** using that for reading progress; the rules below we
   marker**, and no migration was to be added, so the same batch deletes the `activity_log` and `member_activity`
   entries that the page's insert made — identified by the page's item, reader, page and clipping time. A page from a
   file is never connections' news, dated today or in the past. `updated_at` is not touched.
+- **Field limits (#123).** A book whose title or author is over 500 characters is left out whole before anything
+  is matched (`kindleBookTooLong()`): no quotes, no suggestion, no read or page, counted as `tooLong` in the preview
+  and the result. A suggestion names its book by its place in the batch the page posted — the route maps the place
+  among the books it kept back to that, so a book left out never moves a suggestion onto its neighbour.
 - **Budget.** One more D1 call per request than before: the importer's reads of the matched books, read once with
   their open read's furthest page. Still one batch per book.
 
@@ -39,5 +43,5 @@ when. **The owner approved** using that for reading progress; the rules below we
 importer; moving a reading backwards or before it began; a feed entry for an imported page; writing without the
 preview's tick; suggestions for books the file creates.
 
-Touches #34, #39, #40, #41, #69 (the device's day), #77 and #116. `test/kindle-progress.spec.ts` holds it, with
+Touches #34, #39, #40, #41, #69 (the device's day), #77, #116 and #123. `test/kindle-progress.spec.ts` holds it, with
 [runbooks/import-from-kindle.md](../../runbooks/import-from-kindle.md).

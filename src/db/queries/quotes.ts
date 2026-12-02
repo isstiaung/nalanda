@@ -74,7 +74,10 @@ export async function quotesOf(d1: D1Database, userId: number, pageNum: number):
   return { quotes: rows.slice(0, QUOTES_PER_PAGE).map((q) => ({ ...q, shared: !!q.shared })), more: rows.length > QUOTES_PER_PAGE };
 }
 
-/** A matched book's reading suggestions as the preview shows them: `i` is the book's place in the batch posted. */
+/**
+ * A matched book's reading suggestions as the preview shows them: `i` is the book's place among the books handed in,
+ * which the route turns into its place in the batch posted (a book it left out shifts the rest).
+ */
 export type KindleSuggestion = { i: number; title: string } & ClippingSuggestion;
 
 export type KindleImportResult = {

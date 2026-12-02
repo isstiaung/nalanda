@@ -197,4 +197,18 @@ describe('the Kindle import’s reading suggestions', () => {
     expect(run).toMatchObject({ started: 0, pages: 0 });
     expect(await rows('SELECT id FROM reads')).toEqual([]);
   });
+
+  it('a book left out for a title too long (§16 #123) suggests nothing, and the next book’s suggestion keeps its place in the batch', async () => {
+    const { asha, shelf, here } = await setup();
+    const long = { title: 'x'.repeat(501), author: 'Susanna Clarke', highlights: [hl('p. 300', at(3))], accept: { start: true, page: true } };
+    const piranesi = { title: 'Piranesi', author: 'Susanna Clarke', highlights: [hl('p. 145', at(4))] };
+    const preview = await postKindle(asha, { libraryId: shelf.id, dryRun: true, books: [long, piranesi] });
+    expect(preview).toMatchObject({ skipped: 1, tooLong: 1, matched: 1 });
+    // the page ties a suggestion to the book at its place in what it posted: Piranesi is the second
+    expect(preview.suggestions).toEqual([{ i: 1, title: 'Piranesi', start: daysAgo(4), page: { page: 145, at: at(4), on: daysAgo(4) } }]);
+    const run = await postKindle(asha, { libraryId: shelf.id, books: [long, { ...piranesi, accept: { start: true, page: true } }] });
+    expect(run).toMatchObject({ started: 1, pages: 1, tooLong: 1 });
+    expect((await progressOf(here.id)).map((p) => p.page)).toEqual([145]);
+    expect(await rows('SELECT title FROM items ORDER BY id')).toEqual([{ title: 'Piranesi' }]);
+  });
 });
