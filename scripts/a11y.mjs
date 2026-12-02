@@ -580,6 +580,7 @@ function pageList(ids) {
     ['Overview', '/'],
     ['Now reading & playing', '/now'], // a read in progress with pages, plays (§16 #104)
     ['Now: a page refused', `/now?refused=${ids.reading}&why=page`], // the alert naming the item
+    ['Now: a percentage refused, no page count', `/now?refused=${ids.reading}&why=nolength`], // the alert with its link to the edit form (§16 #126)
     ['Shelf: books, table', `/libraries/${s.books}`],
     ['Shelf: books, covers', `/libraries/${s.books}?view=grid`],
     ['Shelf: games, table', `/libraries/${s.games}`],
@@ -1014,6 +1015,11 @@ async function interactions(context, ids, variant) {
       await swap('Record a page', async () => {
         await reading.getByLabel('Page reached').fill('150');
         await reading.getByRole('button', { name: 'Record' }).press('Enter');
+      });
+      // a percentage of its 387 pages, which the server records as a page (§16 #126)
+      await swap('Record a percentage', async () => {
+        await reading.getByLabel('Page reached').fill('45%');
+        await reading.getByLabel('Page reached').press('Enter');
       });
       await swap('Remove a page', () => own().locator('.progress-log button', { hasText: 'Remove' }).first().press('Enter'));
       await reading.locator('summary', { hasText: 'Add a past read' }).press('Enter');

@@ -16,6 +16,13 @@
   ],
   "shortcuts": [
     {
+      "name": "Reading now",
+      "short_name": "Reading",
+      "description": "Record the page you reached",
+      "url": "/now",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
       "name": "Scan a barcode",
       "short_name": "Scan",
       "url": "/add",

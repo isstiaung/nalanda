@@ -112,7 +112,7 @@ describe('a page or a play from the Now page', () => {
       expect(refused.headers.get('location'), page).toBe(`/now?refused=${it.id}&why=page`);
     }
     expect(await html(asha, `/now?refused=${it.id}&why=page`)).toContain(
-      `<p class="error" role="alert">Nothing was recorded for <a href="/items/${it.id}">Reading</a>: a page is a whole number from 1 to 100,000.</p>`,
+      `<p class="error" role="alert">Nothing was recorded for <a href="/items/${it.id}">Reading</a>: give a page from 1 to 100,000, or how far as a percentage, such as 47%.</p>`,
     );
     // finished, so no read is open (a book never read takes a page as its first read starting)
     const shut = await book(asha, { title: 'Not open' });

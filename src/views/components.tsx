@@ -7,7 +7,7 @@ import { GRADE_NAME, isRecord } from '../lib/condition';
 import { releaseIdOf, splitPressing, trackCount, type Track } from '../lib/pressing';
 import { goalPace, goalPercent, paceLabel, pacePercent } from '../lib/goals';
 import { currencyDigits, formatCount, formatMoney, isStoredPrice, minorToDecimal, type CurrencyTotal } from '../lib/money';
-import { progressPercent } from '../lib/progress';
+import { PROGRESS_PATTERN, progressPercent } from '../lib/progress';
 import { linkHost } from '../lib/links';
 import { GUEST_ROWS, hasPlayers, isPlayable, MAX_GUEST_NAME, MAX_PLAYERS_PER_PLAY } from '../lib/plays';
 import { latestReadDate, ordinal, summarizeReads, type ReadDraft, type ReadRow } from '../lib/reads';
@@ -527,7 +527,9 @@ export const ReadingSection: FC<{
   people: Person[];
   grouped: boolean;
   error?: string;
-}> = ({ item, reads, entries, today, viewer, people, grouped, error }) => {
+  // the error is about the book's missing page count: it links to the edit form, where the count is set (§16 #126)
+  errorEdit?: boolean;
+}> = ({ item, reads, entries, today, viewer, people, grouped, error, errorEdit }) => {
   const me = personalReading(item, reads, entries, viewer.id);
   const { mine, open } = me;
   const base = `/items/${item.id}`;
@@ -549,8 +551,24 @@ export const ReadingSection: FC<{
       {open || !mine.length ? (
         <form method="post" action={`${base}/progress`} class="inline-form" {...htmxTo(`${base}/progress`)}>
           {/* the id: htmx puts focus back on the page field after the section swaps (anything else, app.js) */}
-          <input id="reading-page" name="page" inputmode="numeric" pattern="[0-9]+" class="mono" size={6} placeholder="Page" aria-label="Page reached" required />
+          {/* a page, or a percentage of the book's page count (§16 #126): the text keyboard, since no numeric one has % */}
+          <input
+            id="reading-page"
+            name="page"
+            inputmode="text"
+            autocomplete="off"
+            pattern={PROGRESS_PATTERN}
+            class="mono"
+            size={9}
+            placeholder="Page or %"
+            aria-label="Page reached, or percentage read"
+            aria-describedby="reading-page-hint"
+            required
+          />
           {item.length ? <span class="muted">of {item.length}</span> : null}
+          <small id="reading-page-hint" class="muted">
+            {item.length ? 'A page, or how far as a percentage: 212 or 47%.' : 'A page. A percentage needs the book’s page count.'}
+          </small>
           {/* each form's own action is primary (a plain submit); Stop is secondary (.btn), Delete a danger action */}
           <button type="submit">Record</button>
         </form>
@@ -559,6 +577,12 @@ export const ReadingSection: FC<{
       {error ? (
         <p class="error" role="alert">
           {error}
+          {errorEdit ? (
+            <>
+              {' '}
+              <a href={`${base}/edit`}>Add its page count</a>
+            </>
+          ) : null}
         </p>
       ) : null}
 

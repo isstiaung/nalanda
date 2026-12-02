@@ -74,7 +74,7 @@ import { hasPlayers, isPlayable, MAX_PLAYS_PER_ITEM, playDateProblem, playersFro
 import { fillPressing, recordBarcode, releaseIdOf, type Filled } from '../lib/pressing';
 import { checkPurchaseLink, MAX_LINKS_PER_ITEM } from '../lib/links';
 import { isCurrencyCode, isStoredPrice, parseMoney } from '../lib/money';
-import { MAX_PROGRESS_PAGE, MAX_PROGRESS_PER_READ } from '../lib/progress';
+import { MAX_PROGRESS_PER_READ, parseProgressInput } from '../lib/progress';
 import { isReadStatus, readDateProblem, summarizeReads, type ReadDraft } from '../lib/reads';
 import { reviewText } from '../lib/reviews';
 import { cleanSeriesName, formatSeriesNumber, parseSeriesNumber, type SeriesDraft } from '../lib/series';
@@ -1206,7 +1206,7 @@ items.get('/items/:id/edit', async (c) => {
  * Where a page or a play posted without htmx lands: the Now page when it came from there (`back=now`, §16 #104) —
  * with which item was refused and a fixed code for why, which the page says in its own words — else the item's page.
  */
-export type NowRefusal = 'page' | 'full' | 'closed' | 'date' | 'plays';
+export type NowRefusal = 'page' | 'nolength' | 'full' | 'closed' | 'date' | 'plays';
 const landing = (id: number, back: unknown, why?: NowRefusal) => (back === 'now' ? (why ? `/now?refused=${id}&why=${why}` : '/now') : `/items/${id}`);
 
 async function readingResponse(c: Context<AppEnv>, id: number, error?: string, back?: unknown, why?: NowRefusal) {
@@ -1234,6 +1234,7 @@ async function readingResponse(c: Context<AppEnv>, id: number, error?: string, b
           people={people}
           grouped={showsPeople(people, viewer, log)}
           error={error}
+          errorEdit={why === 'nolength'}
         />
       ) : (
         <ReadsByPerson item={item} reads={log.reads} viewer={viewer} people={people} today={todayOf(c)} error={error} />
@@ -1259,9 +1260,11 @@ async function bookFor(c: Context<AppEnv>, anyType = false): Promise<Item | null
 const formDate = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
 /**
- * Records a page, in the signed-in person's own open read. A bad number re-renders the section with the reason, and
- * htmx swaps the section either way; without htmx the form posts and lands back on the item page (the browser's
- * pattern check stops most junk before it's sent).
+ * Records a page, in the signed-in person's own open read — typed as a page or as a percentage of the book's page
+ * count, which becomes a page (parseProgressInput, §16 #126; 100% is the last page, never a finish). A bad entry
+ * re-renders the section with the reason — a percentage for a book with no page count with a link to set one — and
+ * htmx swaps the section either way; without htmx the form posts and lands back on the item page, or on Now with the
+ * refusal's code (the browser's pattern check stops most junk before it's sent).
  */
 items.post('/items/:id/progress', async (c) => {
   const id = Number(c.req.param('id'));
@@ -1270,25 +1273,27 @@ items.post('/items/:id/progress', async (c) => {
   if (item.mediaType !== 'book') return c.text('Reading progress is for books', 400);
 
   const body = await c.req.parseBody();
-  const raw = (body['page'] ?? '').toString().trim();
-  const page = Number(raw);
-  const invalid = !/^\d+$/.test(raw) || !Number.isSafeInteger(page) || page < 1 || page > MAX_PROGRESS_PAGE;
+  const parsed = parseProgressInput((body['page'] ?? '').toString(), item.length);
+  const invalid = !parsed.ok;
+  const noLength = !parsed.ok && parsed.why === 'no_length';
   // a finished or stopped book has no open read to record into: reading it again starts with "Read again"; a read
   // that holds all the pages it can takes no more
-  const recorded = !invalid && (await addProgress(c.env.DB, id, page, c.get('user').id, todayOf(c)));
+  const recorded = parsed.ok && (await addProgress(c.env.DB, id, parsed.page, c.get('user').id, todayOf(c)));
   const full = !invalid && !recorded && (await openReadPages(c.env.DB, id, c.get('user').id)) >= MAX_PROGRESS_PER_READ;
   return readingResponse(
     c,
     id,
-    invalid
-      ? 'Give a whole page number, from 1 to 100,000.'
-      : full
+    noLength
+      ? 'This book has no page count, so a percentage can’t become a page: give the page, or add the count.'
+      : invalid
+        ? 'Give a page from 1 to 100,000, or how far as a percentage, such as 47%.'
+        : full
         ? `This read has as many pages recorded as it can hold (${MAX_PROGRESS_PER_READ.toLocaleString('en')}). Finish it, or remove an entry.`
         : !recorded
           ? 'This book isn’t being read now. Start a new read first, then record its pages.'
           : undefined,
     body['back'],
-    invalid ? 'page' : full ? 'full' : !recorded ? 'closed' : undefined,
+    noLength ? 'nolength' : invalid ? 'page' : full ? 'full' : !recorded ? 'closed' : undefined,
   );
 });
 

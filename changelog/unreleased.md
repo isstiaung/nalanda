@@ -160,6 +160,11 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Added
 
+- **Record progress as a percentage.** The page field on **Now** and on a book's page also takes how far through
+  you are — `47%` — and records it as the page it is of the book's page count (100% is the last page; finishing is
+  still its own button). A book with no page count says so and links to where you add it. Long-pressing the
+  installed app's icon now offers **Reading now** beside Scan (ARCH.md §16 #126).
+
 - **Your reading, from your Kindle highlights.** Previewing a `My Clippings.txt` now also suggests, for each book
   already in Nalanda, the furthest page your clippings reached — "You reached at least page 212 on …" — and, if you
   had no read of it, a read started on the day of your first clipping. Each is a ticked box you can untick; only

@@ -1987,6 +1987,8 @@ a.want-note { text-decoration: underline; text-underline-offset: 2px; }
 .now-body > .progress-track { margin: 0.3rem 0 0; }
 .now-action { margin-top: 0.6rem; }
 .now-action input[name='page'] { width: 6.5rem; }
+/* "Page or %" (§16 #126) fits the field a phone's card has room for, beside the count and Record */
+.now-action input[name='page']::placeholder { font-size: 13px; }
 
 /* ── phones (640px and under) ────────────────────────────────────────────────
    Last in the file, so these win over the wide screen's rules of the same weight wherever they meet. */
