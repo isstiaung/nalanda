@@ -36,9 +36,15 @@ export function calibreJsonRows(text) {
   const columns = [];
   for (const b of books) for (const k of Object.keys(b)) if (!columns.includes(k)) columns.push(k);
   const name = (k) => (k.startsWith('*') ? `#${k.slice(1)}` : k);
+  // a list of people is joined as Calibre joins them, " & " — never ", ", which reads as one "Last, First". Whether
+  // calibredb writes authors as a list at all is unverified against a real export; a string passes as it is.
+  const people = (k) => /^(authors?|author_sort)$/i.test(k);
   return books.map((b) => {
     const row = {};
-    for (const k of columns) row[name(k)] = cell(b[k]);
+    for (const k of columns) {
+      const v = b[k];
+      row[name(k)] = people(k) && Array.isArray(v) ? v.map(cell).filter(Boolean).join(' & ') : cell(v);
+    }
     return row;
   });
 }

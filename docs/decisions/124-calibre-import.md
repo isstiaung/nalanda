@@ -101,7 +101,8 @@ to hand — see **Unverified**, which is the part to check.
   "undefined" date's year;
 - **custom columns'** prefix in the CSV (`#name` assumed) and in `calibredb list` (`*name` assumed);
 - `calibredb list --for-machine`'s field names and shapes (`authors` a string, `formats` and `tags` lists,
-  `identifiers` an object), and the `-f all` flag;
+  `identifiers` an object), and the `-f all` flag — an `authors` or `author_sort` list, if one comes, is joined with
+  Calibre's own " & " (a ", " would read two people as one "Last, First");
 - the columns known and dropped on a guess: `last_modified`, `series_sort`, `path`, `ondevice`, `marked`,
   `template`, `au_map`, `book_producer`, `has_cover`. One that is spelled otherwise becomes a custom field —
   private, but it would use one of the ten.

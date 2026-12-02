@@ -275,6 +275,16 @@ describe('calibredb’s JSON (public/calibre.js)', () => {
     expect(accepted(list[1]!).item).toMatchObject({ title: 'Good Omens', creators: 'Terry Pratchett, Neil Gaiman', rating: null });
   });
 
+  // UNVERIFIED against a real export: whether calibredb ever writes `authors` as a list. If it does, a list is people,
+  // and Calibre's own separator between people is " & " — joined with ", " the two would read as one "Last, First".
+  it('reads authors given as a list as the people Calibre would have joined with " & "', () => {
+    const [row] = calibreJsonRows(JSON.stringify([{ title: 'Good Omens', authors: ['Terry Pratchett', 'Neil Gaiman'], author_sort: ['Pratchett, Terry', 'Gaiman, Neil'], tags: ['Fantasy', 'Humour'] }]))!;
+    expect(row).toMatchObject({ authors: 'Terry Pratchett & Neil Gaiman', author_sort: 'Pratchett, Terry & Gaiman, Neil', tags: 'Fantasy, Humour' });
+    expect(accepted(row!).item.creators).toBe('Terry Pratchett, Neil Gaiman');
+    const [sorted] = calibreJsonRows(JSON.stringify([{ title: 'Good Omens', author_sort: ['Pratchett, Terry', 'Gaiman, Neil'] }]))!;
+    expect(accepted(calibre(sorted!)).item.creators).toBe('Terry Pratchett, Neil Gaiman');
+  });
+
   it('is nothing for a CSV, for JSON that isn’t a list of books, and for text that isn’t JSON', () => {
     expect(calibreJsonRows(catalog)).toBeNull();
     expect(calibreJsonRows('{"title":"x"}')).toBeNull();
