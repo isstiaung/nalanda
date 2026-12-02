@@ -48,7 +48,11 @@ a goal never reached one.
 - **A card where it is pasted** (#71): `og:title` "Our 2026 in books — 42 finished" (or "…in records and games"
   for a year of plays alone), the link's name beneath, the year's own URL. No picture: none is generated (#38).
 - **Cost:** two D1 calls for a year's page — the link's row with the switches, then one batch of eight statements
-  (nine with goals); three at `/year`, which first asks which years there are.
+  (nine with goals); three at `/year`, which first asks which years there are. Every count reads the link's years
+  too, and the isolate keeps them by token beside the page counts (#19 — aged, capped and emptied with the cache):
+  after that, a year the link doesn't have is the unknown-path 404 for the link's row alone, never another batch.
+  A 404 is never cached, so before this any year a link's holder typed cost the whole count, every time; and `/year`
+  with the list known is two calls.
 
 **What was decided — reading goals (`site_settings.goals_on_shares`):**
 - **A second switch,** off for every instance, shown greyed out on Shared links while names are off. It takes effect
@@ -77,5 +81,5 @@ either on a gift list; starting a new instance with either on.
 `test/share-year.spec.ts` holds it: off on a new and an upgraded instance; 404s with the unknown-path body and
 every other page byte for byte; the figures, a not-owned book among them, and nothing outside the link; no name, no date, no
 fastest read; the card; this year worked out at run time, and 1 January; the app's counter and the link's agreeing;
-the D1 calls; goals under every combination of the three switches, a rename, a removal, a games-only link; the
+the D1 calls, and none for a year the link is known not to have; goals under every combination of the three switches, a rename, a removal, a games-only link; the
 admin-only switches. `test/privacy-canary.spec.ts` crawls the pages with the switches off and on.

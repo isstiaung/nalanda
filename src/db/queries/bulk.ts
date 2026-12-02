@@ -2,6 +2,7 @@
 import { SELECTED } from './core';
 import { asWriter, normalizeTags, type Writer } from './items';
 import { type Deleter, trashItems } from './trash';
+import { assertTags, assertText, ITEM_TEXT_LIMITS, MAX_TAGS_PER_ITEM } from '../../lib/limits';
 
 // ---------- bulk edit (ARCH.md §16 #47) ----------
 
@@ -41,28 +42,43 @@ function tallied(t: Tally | undefined, covers: string[] = []): BulkResult {
   return { found, changed, same: found - changed - skipped, skipped, covers };
 }
 
-/** Adds each of `names` (normalized, as every tag write) to every selected item that lacks it, in one batch. */
+/**
+ * Adds each of `names` (normalized, as every tag write) to every selected item that lacks it, in one batch. An item
+ * the new tags would take past MAX_TAGS_PER_ITEM — the most its edit form saves — gets none of them and is counted
+ * `skipped` (§16 #123): never some of a list, and never a book its own form then refuses.
+ */
 export async function bulkAddTags(d1: D1Database, ids: number[], names: string[]): Promise<BulkResult> {
+  assertTags(names); // the last guard (§16 #123)
   const json = JSON.stringify(ids);
   const tags = JSON.stringify(normalizeTags(names));
-  const lacks = `EXISTS (SELECT 1 FROM json_each(?2) n WHERE NOT EXISTS (
+  const missing = `(SELECT count(*) FROM json_each(?2) n WHERE NOT EXISTS (
     SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id WHERE it.item_id = items.id AND t.name = n.value))`;
+  const lacks = `${missing} > 0`;
+  const fits = `(SELECT count(*) FROM item_tags it WHERE it.item_id = items.id) + ${missing} <= ${MAX_TAGS_PER_ITEM}`;
   const [tally] = await d1.batch([
-    d1.prepare(`SELECT count(*) AS found, sum(${lacks}) AS changed FROM items WHERE ${SELECTED}`).bind(json, tags),
-    // a tag is created only for an item that will carry it: a selection of nothing adds no tag
     d1
       .prepare(
-        `INSERT INTO tags (name) SELECT value FROM json_each(?2) WHERE EXISTS (SELECT 1 FROM items WHERE ${SELECTED})
+        `SELECT count(*) AS found, sum(${lacks} AND ${fits}) AS changed, sum(${lacks} AND NOT (${fits})) AS skipped
+         FROM items WHERE ${SELECTED}`,
+      )
+      .bind(json, tags),
+    // a tag is created only for an item that will carry it: a selection of nothing, or of full items, adds no tag
+    d1
+      .prepare(
+        `INSERT INTO tags (name) SELECT value FROM json_each(?2)
+         WHERE EXISTS (SELECT 1 FROM items WHERE ${SELECTED} AND ${lacks} AND ${fits})
          ON CONFLICT (name) DO NOTHING`,
       )
       .bind(json, tags),
     // stamped before the links go in, while "lacks" still tells the changed items from the rest
-    d1.prepare(`UPDATE items SET updated_at = datetime('now') WHERE ${SELECTED} AND ${lacks}`).bind(json, tags),
+    d1.prepare(`UPDATE items SET updated_at = datetime('now') WHERE ${SELECTED} AND ${lacks} AND ${fits}`).bind(json, tags),
+    // "fits" can't change as the links go in: each one adds one to the item's count and takes one off its missing
+    // (the WHERE is there because an upsert's SELECT needs one before ON CONFLICT)
     d1
       .prepare(
         `INSERT INTO item_tags (item_id, tag_id)
          SELECT items.id, tags.id FROM items JOIN tags ON tags.name IN (SELECT value FROM json_each(?2))
-         WHERE items.${SELECTED} ON CONFLICT DO NOTHING`,
+         WHERE items.${SELECTED} AND ${fits} ON CONFLICT DO NOTHING`,
       )
       .bind(json, tags),
   ]);
@@ -97,6 +113,7 @@ export async function bulkRemoveTags(d1: D1Database, ids: number[], names: strin
  * counts as moved.
  */
 export async function bulkMove(d1: D1Database, ids: number[], libraryId: number, who?: Writer, location?: string): Promise<BulkResult> {
+  assertText('location', location, ITEM_TEXT_LIMITS.location); // the last guard (§16 #123)
   const json = JSON.stringify(ids);
   const there = location === undefined ? 'library_id <> ?2' : '(library_id <> ?2 OR location IS NOT ?3)';
   const moves = `${there} AND EXISTS (SELECT 1 FROM libraries WHERE id = ?2)`;

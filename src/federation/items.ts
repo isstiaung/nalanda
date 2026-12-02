@@ -11,6 +11,7 @@ import { MAX_PROGRESS_PAGE, progressPercent } from '../lib/progress';
 import { toPublicItem, type PublicItem } from '../lib/share';
 import { MAX_DETAIL_TEXT_CHARS, MAX_FEED_REVIEW_CHARS, MAX_FEED_TEXT_CHARS } from './config';
 import { RECOMMEND_ID_KEYS, recommendId, type RecommendedItem, type RecommendIds } from './messages';
+import { cutUnits } from '../lib/limits';
 
 /**
  * Share-page fields, plus what connections need on top: when it was last finished and changed, and how many
@@ -92,16 +93,16 @@ export function toFeedItem(
     {
       id: c.id,
       mediaType: c.mediaType,
-      title: c.title.slice(0, MAX_FEED_TEXT_CHARS),
-      creators: c.creators?.slice(0, MAX_FEED_TEXT_CHARS) ?? null,
-      published: c.published?.slice(0, MAX_SHORT_TEXT) ?? null,
+      title: cutUnits(c.title, MAX_FEED_TEXT_CHARS),
+      creators: cutUnits(c.creators, MAX_FEED_TEXT_CHARS),
+      published: cutUnits(c.published, MAX_SHORT_TEXT),
       coverKey: c.coverKey,
       rating: c.rating,
-      review: long ? c.review!.slice(0, MAX_FEED_REVIEW_CHARS) : c.review,
+      review: long ? cutUnits(c.review!, MAX_FEED_REVIEW_CHARS) : c.review,
       reviewTruncated: long,
       inCollection: c.inCollection,
       // the household's last finish on its own entries; never on a member's (named or not), where it would be their read's date
-      completedOn: person ? null : (c.completedOn?.slice(0, MAX_SHORT_TEXT) ?? null),
+      completedOn: person ? null : (cutUnits(c.completedOn, MAX_SHORT_TEXT)),
       stamp,
       progress: progressPage ? { page: progressPage, percent: progressPercent(progressPage, item.length) } : null,
       // a page: the finished reads before its own read; anything else: all of them
@@ -314,9 +315,9 @@ export function toShelfItem(item: Item, available: boolean, stamp: string, wante
   return {
     id: c.id,
     mediaType: c.mediaType,
-    title: c.title.slice(0, MAX_FEED_TEXT_CHARS),
-    creators: c.creators?.slice(0, MAX_FEED_TEXT_CHARS) ?? null,
-    published: c.published?.slice(0, MAX_SHORT_TEXT) ?? null,
+    title: cutUnits(c.title, MAX_FEED_TEXT_CHARS),
+    creators: cutUnits(c.creators, MAX_FEED_TEXT_CHARS),
+    published: cutUnits(c.published, MAX_SHORT_TEXT),
     coverKey: c.coverKey,
     rating: c.rating,
     inCollection: c.inCollection,
@@ -338,9 +339,9 @@ export function toRecommendedItem(item: Item, stamp: string, view: number): Reco
     stamp,
     view,
     mediaType: c.mediaType,
-    title: c.title.slice(0, MAX_FEED_TEXT_CHARS),
-    creators: c.creators?.slice(0, MAX_FEED_TEXT_CHARS) ?? null,
-    published: c.published?.slice(0, MAX_SHORT_TEXT) ?? null,
+    title: cutUnits(c.title, MAX_FEED_TEXT_CHARS),
+    creators: cutUnits(c.creators, MAX_FEED_TEXT_CHARS),
+    published: cutUnits(c.published, MAX_SHORT_TEXT),
     coverKey: c.coverKey,
     ids: recommendIds(c.details),
   };
@@ -381,7 +382,7 @@ function plainDetails(details: Record<string, unknown>): Record<string, string |
   const out: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(details).slice(0, 30)) {
     if (key.length > 40) continue;
-    if (typeof value === 'string') out[key] = value.slice(0, 500);
+    if (typeof value === 'string') out[key] = cutUnits(value, 500);
     else if ((typeof value === 'number' && Number.isFinite(value)) || typeof value === 'boolean') out[key] = value;
   }
   return out;
@@ -398,16 +399,16 @@ export function toItemDetail(
   const c = toConnectionItem(item, { wanted });
   return {
     ...c,
-    title: c.title.slice(0, MAX_FEED_TEXT_CHARS),
-    creators: c.creators?.slice(0, MAX_FEED_TEXT_CHARS) ?? null,
-    publisher: c.publisher?.slice(0, MAX_FEED_TEXT_CHARS) ?? null,
-    published: c.published?.slice(0, MAX_SHORT_TEXT) ?? null,
-    description: c.description?.slice(0, MAX_DETAIL_TEXT_CHARS) ?? null,
-    review: c.review?.slice(0, MAX_DETAIL_TEXT_CHARS) ?? null,
-    completedOn: c.completedOn?.slice(0, MAX_SHORT_TEXT) ?? null,
+    title: cutUnits(c.title, MAX_FEED_TEXT_CHARS),
+    creators: cutUnits(c.creators, MAX_FEED_TEXT_CHARS),
+    publisher: cutUnits(c.publisher, MAX_FEED_TEXT_CHARS),
+    published: cutUnits(c.published, MAX_SHORT_TEXT),
+    description: cutUnits(c.description, MAX_DETAIL_TEXT_CHARS),
+    review: cutUnits(c.review, MAX_DETAIL_TEXT_CHARS),
+    completedOn: cutUnits(c.completedOn, MAX_SHORT_TEXT),
     details: plainDetails(c.details),
     available: c.inCollection && available,
-    tags: tags.slice(0, 50).map((t) => t.slice(0, 50)),
+    tags: tags.slice(0, 50).map((t) => cutUnits(t, 50)),
     stamp,
     // with names off the key is absent, so the page serializes exactly as before
     ...(reviews
@@ -415,7 +416,7 @@ export function toItemDetail(
           reviews: reviews.slice(0, MAX_NAMED_REVIEWS).map((r) => ({
             by: r.by,
             rating: r.rating,
-            review: r.review?.slice(0, MAX_DETAIL_TEXT_CHARS) ?? null,
+            review: cutUnits(r.review, MAX_DETAIL_TEXT_CHARS),
           })),
         }
       : {}),

@@ -21,6 +21,8 @@ import {
   type PairScanAsking,
   deleteSession,
   type DeviceRow,
+  koreaderFrom,
+  koreaderStatements,
 } from '../db/queries';
 import type { AppEnv } from '../env';
 import { hashLinkToken, hasSessionSecret, hashApiToken, hashPassword, isLinkToken, newApiToken, verifyPassword } from '../lib/auth';
@@ -35,8 +37,10 @@ import { MAX_DISPLAY_NAME, normalizeDisplayName } from '../lib/names';
 import { DRAFT_LOCALES, isLocale, LOCALE_NAMES, locales, resolveLocale } from '../i18n';
 import { VERSION } from '../version';
 import { invalid } from '../views/components';
+import { type FreshKoreader, KoreaderPanel, type KoreaderPanelProps } from '../views/koreader';
 import { Fill, useI18n } from '../views/i18n';
 import { page } from '../views/layout';
+import { longerThan } from '../lib/limits';
 
 const account = new Hono<AppEnv>();
 
@@ -289,6 +293,7 @@ const Form = ({
   tokens,
   freshToken,
   tokenError,
+  koreader,
 }: {
   mustChange: boolean;
   error?: string;
@@ -307,6 +312,7 @@ const Form = ({
   tokens?: Array<{ id: number; name: string; createdAt: string }>; // none on a refused password change: the section is below it
   freshToken?: { name: string; token: string } | null;
   tokenError?: string;
+  koreader?: KoreaderPanelProps | null; // KOReader devices and the books they reported (§16 #116)
 }) => {
   const { t } = useI18n();
   return (
@@ -344,6 +350,7 @@ const Form = ({
       {mustChange ? null : <DevicesForm done={devicesDone} devices={devices ?? []} current={current ?? null} pair={pair} />}
       {mustChange || !recovery ? null : <RecoveryForm {...recovery} />}
       {mustChange ? null : <TokensForm tokens={tokens ?? []} fresh={freshToken} error={tokenError} />}
+      {mustChange || !koreader ? null : <KoreaderPanel {...koreader} />}
       <p class="muted version-line">
         Nalanda <span class="mono">v{VERSION}</span> ·{' '}
         <a href={`https://github.com/isstiaung/nalanda/releases/tag/v${VERSION}`}>{t('account.release_notes')}</a>
@@ -352,12 +359,17 @@ const Form = ({
   );
 };
 
+/** The address a member types into KOReader as its custom sync server (§16 #116): this instance's, under /kosync. */
+export const kosyncServer = (requestUrl: string): string => `${new URL(requestUrl).origin}/kosync`;
+
 /** The Account page, with the member's tokens — and, right after one is made, the token itself, this once (§16 #88). */
-async function accountPage(
+export async function accountPage(
   c: Parameters<typeof page>[0],
   extras: {
     freshToken?: { name: string; token: string } | null;
     tokenError?: string;
+    koreaderFresh?: FreshKoreader;
+    koreaderError?: string;
     pair?: PairCode;
     recovery?: { code: string; tag: string };
     recoveryNotice?: string;
@@ -365,12 +377,19 @@ async function accountPage(
   } = {},
 ) {
   const user = c.get('user');
-  const { displayName, locale, tokens, devices, recoveryMade, recoveryTag: storedTag } = await userWithTokens(c.env.DB, user.id); // one call, as getUserById was
+  // one call, as getUserById was — KOReader's devices and books (§16 #116) in it, but for a temporary password
+  const { displayName, locale, tokens, devices, recoveryMade, recoveryTag: storedTag, more } = await userWithTokens(
+    c.env.DB,
+    user.id,
+    user.mustChangePassword ? [] : koreaderStatements(c.env.DB, user),
+  );
+  const kosync = user.mustChangePassword ? null : koreaderFrom(more);
   const { t } = c.get('i18n');
   // a password just changed took the recovery code with it (§16 #100): say so, beside the button that makes another
   const passwordChanged = c.req.query('ok') === '1';
   const recoveryNotice = extras.recoveryNotice ?? (passwordChanged && !recoveryMade ? t('recovery.after_password') : undefined);
   const devicesQuery = c.req.query('devices');
+  const koreaderQuery = c.req.query('koreader');
   return page(
     c,
     c.get('i18n').t('account.title'),
@@ -401,6 +420,17 @@ async function accountPage(
       tokens={tokens}
       freshToken={extras.freshToken ?? null}
       tokenError={extras.tokenError}
+      koreader={
+        kosync
+          ? {
+              ...kosync,
+              server: kosyncServer(c.req.url),
+              fresh: extras.koreaderFresh ?? null,
+              error: extras.koreaderError,
+              notice: koreaderQuery === 'linked' ? t('koreader.linked') : koreaderQuery === 'gone' ? t('koreader.gone') : undefined,
+            }
+          : null
+      }
     />,
   );
 }
@@ -412,9 +442,11 @@ account.post('/account/tokens', async (c) => {
   const user = c.get('user');
   if (user.mustChangePassword) return c.redirect('/account');
   const body = await c.req.parseBody();
-  const name = String(body['name'] ?? '').trim().slice(0, MAX_TOKEN_NAME);
+  const name = String(body['name'] ?? '').trim();
   const { t } = c.get('i18n');
   if (!name) return accountPage(c, { tokenError: t('account.token_name_required') });
+  // refused over its length, never cut (§16 #123): the cut was in UTF-16 units, through an emoji now and then
+  if (longerThan(name, MAX_TOKEN_NAME)) return accountPage(c, { tokenError: t('account.token_name_long', { max: MAX_TOKEN_NAME }) });
   const token = newApiToken();
   const id = await createApiToken(c.env.DB, user, name, await hashApiToken(token));
   if (id === null) return accountPage(c, { tokenError: t('account.tokens_full', { max: MAX_API_TOKENS }) });

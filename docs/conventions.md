@@ -2,8 +2,42 @@
 
 The working conventions in full. [CLAUDE.md](../CLAUDE.md) keeps each one in short form, every "never"
 included; this file has the whole rule, the functions that carry it and the ARCH.md §16 decision behind
-it. The styling, test and D1-budget notes here are the long form of CLAUDE.md's Stack and Hard
-constraints bullets.
+it. The stack, platform, styling, test and D1-budget notes here are the long form of CLAUDE.md's Stack and
+Hard constraints bullets.
+
+## Stack and platform
+
+Settled — don't re-litigate without updating ARCH.md.
+
+- TypeScript on Cloudflare Workers. Hono + `hono/jsx` SSR, htmx partials. No SPA, no React,
+  no client-side bundler (ARCH.md §17).
+- D1 (SQLite) + **Drizzle ORM**: schema in `src/db/schema.ts`; `drizzle-kit generate` emits SQL
+  into `migrations/`; **wrangler** applies them (one runner). FTS5 + its sync triggers are a
+  hand-written `drizzle-kit generate --custom` migration — Drizzle's DSL can't express them (Migrations, below).
+- R2 for cover art. Metadata providers behind `src/metadata/provider.ts`: Open Library + Google
+  Books (books, keyless-capable), BoardGameGeek XML API2 (games: name search only, no barcode
+  lookup, needs `BGG_TOKEN` — registration-only since 2025), Discogs (vinyl, **has** barcode
+  search, needs `DISCOGS_TOKEN`). A record's stored cover comes only from the Cover Art Archive via
+  MusicBrainz (`recordCover()`, keyless, one request a second) — **never a Discogs image**
+  (Restricted Data); `fetchCover()` refuses discogs.com hosts on every path (ARCH.md §16 #67).
+- htmx and ZXing-WASM are pinned devDependencies copied to `public/vendor/` by
+  `scripts/vendor.mjs` (postinstall) — never hotlinked from a CDN, never imported into the
+  Worker bundle.
+- Runtime npm deps: `hono`, `drizzle-orm`, `fast-xml-parser` (BGG is XML; Workers has no
+  DOMParser). Adding another needs a strong reason.
+- Free plans only: Workers, D1, R2. Never introduce paid CF features (Images, Queues, paid
+  Durable Objects) or any AWS service.
+- **10 ms CPU per request** (ARCH.md §12): no server-side image processing; no server-side bulk parsing — CSV
+  imports are parsed in the browser and posted as JSON batches; the Export button fetches
+  `/export.csv` 250 items a request (`?after=<id>`) and joins them in the browser (ARCH.md §16
+  #38). A page also ends at 1,000 loans, and an import batch closes at 1,000 (§16 #57).
+- Password hashing is WebCrypto PBKDF2 only (100k iterations — also workerd's cap). Never add
+  bcrypt/argon2 packages (pure-JS, blows the CPU budget).
+- Workers is not Node: no `fs`/`net`/native modules, no `nodejs_compat` flag — fetch, WebCrypto
+  and Web Streams only.
+- Data portability: every user-visible field must round-trip through `/export.csv`; a new column
+  isn't done until export and import mapping cover it (docs/adding-a-column.md). Reading goals are the
+  exception: about people, not items; backups carry them (ARCH.md §16 #49).
 
 ## Commits and releases
 
@@ -58,7 +92,9 @@ constraints bullets.
   anything a member typed are never translated. A translated string is text: hono/jsx escapes it,
   and it never goes inside an inline handler (confirmations use `data-confirm`). The pages' own
   language is the resolved locale on `<html lang>`; share pages carry the household's, never a
-  member's. The reads cost no call: the session's batch, the share lookup's batch, Members' settings
+  member's. The interface follows `site_settings.language` where shipped, a member's `users.locale`
+  first; share pages the household's. Never render a string as raw HTML. The reads cost no call — a
+  translated page costs no D1 call more: the session's batch, the share lookup's batch, Members' settings
   batch (`sessionAccount()`, `shareWithLocale()`, `membersSettings()`).
 
 ## Writes, accounts and permissions
@@ -83,9 +119,10 @@ constraints bullets.
   go NULL for any other reason in that batch, or a real failure reads as a refusal. A WHERE-gated
   statement plus a check afterwards is not a guard: the rest of the batch has already landed.
   Cookies set `Secure` only on https so local dev login works.
-- Auth model (ARCH.md §8): admin creates member accounts with one-time temp passwords
-  (`must_change_password`); roles are just `admin`/`member` — no permission matrix.
-  User ids are reused (no AUTOINCREMENT), so a session names the id **and** `users.session_key`
+- Auth model (ARCH.md §8): roles are just `admin`/`member` — no permission matrix; admins invite members,
+  and reset a forgotten password, with **one-time links** (`/join/<secret>`, ARCH.md §16 #97) — kept as a hash,
+  bound to the account's id and key, a week, used once — never a password an admin sees (a temporary password
+  from before #97 still forces its change at first sign-in, `must_change_password`). User ids are reused (no AUTOINCREMENT), so a session names the id **and** `users.session_key`
   (random, set in the insert, never changed — ARCH.md §16 #56). Every path that
   inserts a user sets a key; anything else that remembers a person across time (an HMAC
   stamp, a cache) binds `accountIdentity()`, never the bare id. Which of an account's sessions
@@ -94,6 +131,26 @@ constraints bullets.
   "Sign out other devices" (Account), a password change and an admin's reset each add one in the
   statement that writes — the device acting re-issues its own cookie with `signIn()` from the row
   returned. The key is never rotated for this: the identity stamps hang from it.
+- **Device sessions** (ARCH.md §16 #98): each sign-in is also a `sessions` row the cookie names: live only in the
+  account's key and generation and within 30 days of its last use (moved at most daily), ended by Log out or
+  Account's per-device Sign out; `signIn()` makes the row, and whatever moves the generation deletes the account's
+  rows in its batch.
+- **Signing in from another device** (ARCH.md §16 #99): a code from Account typed at `/pair`, or the new device's QR
+  approved on a signed-in phone by typing its number — five minutes, once, hashed, bound to key and generation; the
+  approve page shows the asking device (name, `request.cf`'s rough place — untrusted text, on the pairing row only —
+  and when) and takes a server-checked tick, without which the POST neither approves nor ends it (§16 #122; its
+  privacy rules are docs/privacy.md, "Signing in a device"). Opening the code's QR or the approve page signs nobody
+  in; only the new device's poll, with its cookie, claims, in one batch.
+- **An admin's recovery code** (ARCH.md §16 #100) is made with the account at setup, shown once, kept hashed, used
+  once at `/recover` and replaced in that batch; making one on Account takes the password, and any other new
+  password (a change, a reset, a link) deletes it in its batch.
+- **The login throttle** (ARCH.md §16 #121): login and the current-password check are throttled by
+  `recordLoginAttempt()`: ten failures in ten minutes per IP (an IPv6 address by its /64, `addressKey()`) and per
+  account, and thirty across everyone (a lockout anyone can cause, chosen; signed-in checks, a right recovery code
+  and links pass it), counted in the statement that checks, *before* the password is verified, answered 429; every
+  statement on `login_attempts` reads a range of its one index; an unknown username is checked against
+  `DUMMY_HASH`. A temporary-password session reaches only `GET /account` and `POST /account/password`
+  (`mustChangeMayReach()`).
 - Members change their own reads, pages and review; admins anyone's, and only admins move
   one to another member. Check it in the route (403 with a reason) *and* in the statement
   that writes (the `Actor` guards in `src/db/queries/core.ts`). No permission matrix beyond this.
@@ -121,6 +178,21 @@ constraints bullets.
 
 ## Catalogue data
 
+- **A free-text field takes its limit from `src/lib/limits.ts`** (ARCH.md §16 #123) — a new one adds its limit
+  there, never a number in a route or a form — and all four places read it: the form's `maxlength`, the route's
+  refusal, the import's skipped row (`importRowProblem()`), and the writing function's last guard (`assertItemText()`,
+  `assertText()`, `assertTags()`, which throw `FieldTooLongError`). Count characters with `longerThan()` /
+  `charCount()` — code points, never `.length`. **Refuse, never cut**: a form answers 400 with `tooLongSentence()` as
+  its `role="alert"`, the field marked with `invalid()` and holding what was typed; an import leaves the row out
+  whole and counts it in `tooLong`. Never `slice` a string that is stored — a cut can leave half a character. The
+  one text that is shortened is text nobody here typed: a provider's goes through `fitCandidate()` and
+  `cleanDescription()`, another household's through `fitItemText()` — at a sentence or a word, with an ellipsis. A
+  description from a member's own file (Calibre's `comments`) is the member's: `tidyDescription()`, kept whole. A
+  guard checks only the columns a write sets, so an item stored over a limit before limits existed can still be
+  moved, tagged, lent, deleted and restored (`importItems(…, { stored: true })` is the trash's alone); its edit form
+  refuses until the field is shortened. Request bodies have ceilings of their own in `src/lib/body.ts`: a new public
+  POST joins `PUBLIC_POSTS`, and `test/body-limits.spec.ts` finds one that didn't.
+
 - Barcode routing lives in `src/metadata/index.ts`: EAN-13 starting `978`/`979` → book
   providers (Open Library + Google Books merged); an ISBN-10 — nine digits and a check digit,
   which can be `X` — the same, recorded as `isbn10Upc` beside the ISBN-13 it stands for (Google
@@ -132,6 +204,16 @@ constraints bullets.
   (ARCH.md §16 #13). The Holding toggle spans **only 0 and 1** — an item held in 2+ copies
   renders a plain count, and the route refuses to zero it, because `copies` round-trips
   through `/export.csv` (ARCH.md §16 #27).
+- **Stocktake** (ARCH.md §16 #112) keeps nothing on the server: the walk is the device's (`public/stocktake.js`, a
+  barcode and a time, the signed-in account's like held scans — `app.js` empties both together), the report one D1
+  batch for at most 500 codes a request (`stocktake()`), "Move here" the bulk move. Don't add a table for it.
+
+## State machines
+
+- **A status column that moves declares its moves** (ARCH.md §16 #105, [state-machines.md](state-machines.md)) in
+  `src/lib/lifecycles.ts`, and `src/db` takes `to`/`from` from there — never a status literal written by hand
+  (`test/lifecycles.spec.ts` refuses one). A new move goes in the table first. In the browser, a request in flight
+  is `aria-busy` (`public/app.js`); a script's own states live in one variable, mirrored as a `data-*` attribute.
 
 ## Reading and reviews
 
@@ -214,6 +296,8 @@ constraints bullets.
   `reset()` and re-applies migrations before every test, and outbound `fetch` is stubbed
   by `test/fetch-mock.ts` rather than the removed `fetchMock` (ARCH.md §16 #25). Config is
   a plain Vitest config plus the `cloudflareTest()` plugin — `defineWorkersConfig` is gone.
+- `npm run test:ahead` runs the suite a month and a year from now (`SHIFT_DAYS=N npm test`: both clocks move);
+  the weekly CI run does it too.
 
 ## The D1 call budget
 

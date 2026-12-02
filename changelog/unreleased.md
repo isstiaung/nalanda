@@ -5,6 +5,13 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Security
 
+- **Forms no longer read a request body of any size.** The forms anyone can post without signing in — login, setup,
+  pairing a device, a one-time link, the recovery code — read the whole body they were sent, however large, before
+  doing anything else. Each now reads at most 16 KB, counted as it arrives (so a body sent in chunks, or one that
+  lies about its length, is counted too), and answers 413 past that before touching the database or hashing a
+  password. Signed-in requests have ceilings as well: 1 MB for a form, 8 MB for a photo or font upload or a batch of
+  import rows (ARCH.md §16 #123).
+
 - **The login throttle can no longer be made to spend the day's database reads.** Someone with an IPv6 line — which
   has 2^64 addresses to itself — could send each login from a new address under a made-up username: neither count of
   ten ever filled, every request hashed a password and left a row, and every check read the whole table, so about
@@ -30,6 +37,19 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Upgrading
 
+- **No migration for the new length limits, and nothing stored is changed or cut.** An item saved before with a
+  value over a limit keeps it: it still shows, searches, exports, lends, moves and comes back from the trash as it
+  was. Its **edit form will refuse to save until that field is shortened** — the message names the field and its
+  length, with the whole value in the field — and an export of it is left out, by name, when imported. To find them
+  first, run this against your database (`npm run wrangler:remote -- d1 execute DB --command "…"`, read-only):
+  `SELECT id, title FROM items WHERE length(title) > 500 OR length(creators) > 500 OR length(publisher) > 500 OR
+  length(location) > 500 OR length(original_title) > 500 OR length(description) > 10000 OR length(notes) > 10000 OR
+  length(review) > 10000;` — a household that never pasted a very long text into one of these has none.
+- **Migration 0069** adds three empty tables for KOReader's progress sync — `kosync_devices`, `kosync_documents` and
+  `kosync_attempts` — and their indexes. It changes no data and needs no backup beyond your usual one. `npm run backup`
+  now carries the first two (the third is transient, as `login_attempts` is). KOReader talks to `/kosync/…` on your
+  library's own address; if a Cloudflare rule or a proxy in front of it challenges or blocks non-browser clients
+  (Bot Fight Mode, a WAF challenge), allow that path.
 - **Nothing already imported changes.** The new rule for unrecognised CSV columns (above) applies to imports
   from now on; there is no migration, and whatever an earlier import put into an item's details stays there and
   stays public. To see what your share pages show from details, open any shared item's page signed out — or look
@@ -54,15 +74,30 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   of 0064–0066 needs a backup beyond your usual one, and no switch you had is changed.
 - **Pages now carry a Content-Security-Policy** (see Added). Nothing to do on a `workers.dev` address or a plain
   custom domain. If your library is on a custom domain **proxied by Cloudflare with features that inject code into
-  pages**, switch them off for it, or the browser will refuse what they add (and say so in its console): **Rocket
-  Loader** and **Email Address Obfuscation** (Speed and Scrape Shield settings), and **Web Analytics**' automatic
-  setup (use it without the injected snippet, or not at all). The same goes for any other proxy, extension-like
+  pages**, switch them off **for the library's hostname only**, or the browser will refuse what they add (and say so
+  in its console). The rest of the domain keeps them: a **Configuration Rule** (Rules → Configuration Rules) matching
+  the library's hostname (`http.host eq "library.example.com"`) with **Rocket Loader** and **Email Obfuscation** off,
+  and a **Web Analytics** rule (Manage site → Advanced options) that doesn't inject on that hostname. Of the three,
+  Rocket Loader is the one that breaks pages; the other two, left on, only fail quietly. The same goes for any other proxy, extension-like
   "optimiser" or snippet that adds scripts or styles to the HTML. Pages can also no longer be shown inside a frame
   on another page of the same address (`X-Frame-Options: DENY`); nothing in Nalanda did.
 - The installed app's service worker updates itself (version 5): two small scripts joined what it keeps for scanning
   offline. Nothing to do.
 
 ### Changed
+
+- **Every text field now has a length limit, and a value over it is refused — never cut** (ARCH.md §16 #123). A
+  title, original title, creators, publisher and location take 500 characters; a description, private notes and a
+  review 10,000; a tag 100; a series' name 200; a share link's name 500; a borrower's or lender's name and contact
+  200. Characters are counted as you see them — an emoji or a Tamil letter is one. A form that is over says which
+  field, how long it is and the most it takes, and shows everything you typed again so nothing is lost. **An import
+  leaves out a row with an over-long value, whole,** and the preview and the result say how many and why ("3 rows
+  left out: a title longer than 500 characters") — shorten the value in the file and import those rows again. A
+  description that comes from Open Library, Google Books or another household and is too long is shortened at the
+  end of a sentence, with an ellipsis, so adding a book from a scan never fails on it (BoardGameGeek's, which must
+  not be altered, is left out instead). A saved view's name, a borrow's details and an API token's name, which used
+  to be cut silently, are now refused the same way. Until now most of these fields took any length, and one very
+  long title made every page that lists it slow for everyone.
 
 - **Opening a page no longer changes anything.** Four pages used to write as they were opened; now each asks with a
   small request of its own once you are looking at it (ARCH.md §16 #120). **Notifications** and **Feed** are marked
@@ -157,8 +192,48 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   month: on 30 or 31 March, "a month ago" came out as 2 or 3 March, so a game played four weeks earlier was listed as
   not played in the last month; and on 29 February "three years ago" was 1 March. They now count back to the same day
   of the earlier month, or its last day (28 February from 31 March), from your device's today.
+- **An import or a bulk "Add a tag" never gives a book more tags than its edit form takes.** The form takes 50, but
+  bulk edit could add a tag to a book that already had 50, and an imported row could
+  bring any number, and a Goodreads, StoryGraph or LibraryThing row merged onto a book already here added its tags
+  to the book's own — leaving a book whose form refused to save until tags were removed. A row with more than 50 is
+  now left out and counted, as an over-long one is, and a merge adds the file's tags only while the book holds fewer
+  than 50, saying how many books were full; bulk edit skips a book the new tags would take past 50 and says how
+  many it skipped. Books tagged past 50 before keep their tags.
 
 ### Added
+
+- **Record progress as a percentage.** The page field on **Now** and on a book's page also takes how far through
+  you are — `47%` — and records it as the page it is of the book's page count (100% is the last page; finishing is
+  still its own button). A book with no page count says so and links to where you add it. Long-pressing the
+  installed app's icon now offers **Reading now** beside Scan (ARCH.md §16 #126).
+
+- **Your reading, from your Kindle highlights.** Previewing a `My Clippings.txt` now also suggests, for each book
+  already in Nalanda, the furthest page your clippings reached — "You reached at least page 212 on …" — and, if you
+  had no read of it, a read started on the day of your first clipping. Each is a ticked box you can untick; only
+  what is ticked is recorded, in your own reads, never moving your progress backwards and never marking a book
+  finished. Only clippings that carry a page count — a Kindle Location is not a page — and imported pages don't
+  appear on connections' feeds ([runbook](../runbooks/import-from-kindle.md), ARCH.md §16 #125).
+
+- **Import your Calibre library.** The Import page now reads a Calibre catalogue — the CSV from *Convert books →
+  Create a catalog of the books in your calibre library*, or the JSON `calibredb list --for-machine` writes — and
+  adds its books as **e-books** (audiobooks when the files are audio). A book already in Nalanda is matched, by ISBN
+  or by title and author, and only gains what it lacked: the e-book format beside the paperback, an ISBN, its
+  series, the file's tags, your rating if you had given none — nothing you typed is changed, and importing the same
+  file again changes nothing. New books are **owned** unless you choose "Catalogue them as not owned" on the page.
+  The paths in the file (where the books and covers sit on your disk) are never stored; a Kindle book's ASIN and
+  your Calibre custom columns are kept as private custom fields. The column names were taken from Calibre's
+  documentation rather than a real export, so the preview is worth a look before the first import
+  ([runbook](../runbooks/import-from-calibre.md), ARCH.md §16 #124).
+
+- **Reading progress from KOReader.** KOReader — free reading software for Kobo, Kindle and PocketBook e-readers and
+  for Android — can now send the page you reach in an e-book to Nalanda, so your reading moves on as you read. Under
+  **Account → KOReader**, add a device: Nalanda shows a server address, a username and a password, once, to type into
+  KOReader's **Progress sync** (Custom sync server, then Login). Each book KOReader reports is listed there as "A book
+  on Kobo, 41% through" — KOReader never sends a title — until you say which of your books it is; from then on its
+  page is recorded on your own reading: a read started for you if you had none, pages forward only, one entry a book
+  a day. Two devices of yours keep each other's place through Nalanda. A device can do nothing else; revoke it on
+  Account, and it goes with the member. Nothing new reaches share pages or connections beyond the reading itself,
+  under the switches you already have (ARCH.md §16 #116).
 
 - **Ratings and reviews on a share link — off until you turn it on.** A new switch under **Shared links** gives every
   shelf and tag link a Ratings and reviews page (`/share/…/reviews`) and an Atom and an RSS feed, linked from its share

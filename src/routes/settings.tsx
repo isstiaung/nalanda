@@ -36,6 +36,7 @@ import { isLocale, LOCALE_NAMES, locales, MAX_TRANSLATION_BYTES, parseTranslatio
 import { Fill, useI18n } from '../views/i18n';
 import { writerOf } from './items';
 import { QR_BLANK } from './shares';
+import { longerThan, MAX_USERNAME } from '../lib/limits';
 
 const settings = new Hono<AppEnv>();
 
@@ -377,7 +378,7 @@ const UsersPage = ({
       <section class="settings-section">
         <p class="eyebrow">{t('members.add')}</p>
         <form method="post" action="/settings/users" class="inline-form">
-          <input name="username" placeholder={t('members.username_placeholder')} aria-label={t('members.username')} required />
+          <input name="username" placeholder={t('members.username_placeholder')} aria-label={t('members.username')} maxlength={MAX_USERNAME} required />
           <select name="role" aria-label={t('members.role')}>
             <option value="member">{t('role.member')}</option>
             <option value="admin">{t('role.admin')}</option>
@@ -770,6 +771,7 @@ settings.post('/settings/users', async (c) => {
   const render = (opts: UsersPageExtras) => membersPage(c, opts);
 
   if (!username) return render({ error: t('members.username_required') });
+  if (longerThan(username, MAX_USERNAME)) return render({ error: t('members.username_long', { max: MAX_USERNAME }) }); // §16 #123
   // the account and its invite in one batch (§16 #97): a password nobody knows until the link is used, and only the
   // link's hash kept — the link itself is shown on this response, once
   const token = newLinkToken();

@@ -485,6 +485,19 @@ describe('the Recommended list', () => {
     expect(line).not.toMatch(/(^|,)"?=HYPERLINK/);
   });
 
+  it('a title longer than a title may be here — a peer may send a thousand characters — is shortened at a word, and the want is made (§16 #123)', async () => {
+    const id = await received({ title: 'A very long title indeed '.repeat(36).trim(), creators: `${'Someone Else, '.repeat(60)}and One More` });
+    const asha = await member('asha');
+    peerSide(peer);
+    expect((await a.postForm(`/recommendations/${id}/want`, { libraryId: String(shelfId) }, asha.cookie)).status).toBe(302);
+    const [made] = await rows<{ title: string; creators: string }>('SELECT title, creators FROM items WHERE copies = 0');
+    expect([...made!.title].length).toBeLessThanOrEqual(500);
+    expect(made!.title).toMatch(/^A very long title indeed .* (indeed|title|long|very|A)…$/);
+    expect([...made!.creators].length).toBeLessThanOrEqual(500);
+    expect(made!.creators).toMatch(/Someone Else, (Someone|Someone Else)…$/); // at a word, its comma gone
+    expect(await wantsOf(asha.id)).toHaveLength(1);
+  });
+
   it('puts the want on a copy already here — a game by its BGG id, a record by its Discogs id — and makes no second', async () => {
     const game = await createItem(env.DB, { libraryId: shelfId, mediaType: 'boardgame', title: 'Azul (ours)', details: JSON.stringify({ bgg_id: '230802' }) });
     const record = await createItem(env.DB, { libraryId: shelfId, mediaType: 'vinyl', title: 'Kind of Blue (ours)', details: JSON.stringify({ discogs_id: 1234567 }), copies: 1 });

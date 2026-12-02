@@ -32,6 +32,12 @@ their decision files in [docs/decisions/](decisions/) show each step done.
 
 - `parseItemForm()` in `src/routes/items.tsx` reads the add and edit forms: parse, bound and
   normalise the value there (a number that must be whole, text with its whitespace collapsed).
+- **A text column needs a length limit** (ARCH.md §16 #123): add it to `ITEM_TEXT_LIMITS` (and its
+  label to `ITEM_TEXT_LABEL`) in `src/lib/limits.ts`. That one entry is what the form refuses by
+  (`itemTextProblem()`), what an import leaves a row out by, what the writing functions guard, and
+  what a provider's value is shortened to; give the input `{...text('<name>', ITEM_TEXT_LIMITS.<name>)}`
+  in `ItemForm` for its `maxlength` and its error mark. Never cut the value to fit. Add the column to
+  the field list in `test/field-limits.spec.ts`.
 - `ItemForm` in `src/views/components.tsx` renders the field: a `<label>` around it, `invalid()`
   when a refusal names it, and a refusal re-renders the form with what was typed (status 400).
 - The item page shows it in the `<dl class="props">`, monospace for data (`class="mono"`).

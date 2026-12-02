@@ -165,7 +165,7 @@ describe('POST /items/:id/progress', () => {
     for (const page of ['0', '-4', 'twelve', '12.5', '', '100001', '1500000']) {
       const res = await post(`/items/${book.id}/progress`, user.id, { page });
       expect(res.status).toBe(200);
-      expect(await res.text()).toContain('whole page number');
+      expect(await res.text()).toContain('Give a page from 1 to 100,000, or how far as a percentage');
     }
     expect((await getItem(env.DB, book.id))?.progressPage).toBeNull();
     expect(await listProgress(env.DB, book.id)).toEqual([]);

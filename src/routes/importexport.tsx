@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { writerOf } from './items';
-import { cleanKindleBook, MAX_KINDLE_BOOKS_PER_REQUEST, MAX_KINDLE_HIGHLIGHTS_PER_REQUEST, type KindleBook } from '../lib/quotes';
+import { cleanKindleBook, kindleBookTooLong, MAX_KINDLE_BOOKS_PER_REQUEST, MAX_KINDLE_HIGHLIGHTS_PER_REQUEST } from '../lib/quotes';
 import type { MediaType, NewItem } from '../db/schema';
 import { MEDIA_TYPES } from '../db/schema';
 import {
@@ -12,6 +12,7 @@ import {
   listLibraries,
   listPeople,
   loansForIdRange,
+  mergeCalibreItems,
   mergeImportItems,
   nextBackfillable,
   pageItems,
@@ -23,10 +24,13 @@ import {
 import type { AppEnv } from '../env';
 import { storeCover } from '../lib/covers';
 import {
+  acceptCalibreRow,
   attributePeople,
+  calibreRatingOutOfTen,
   csvLine,
   EXPORT_COLUMNS,
   itemToCsvLine,
+  looksLikeCalibre,
   looksLikeGoodreads,
   looksLikeNalandaExport,
   mapGoodreadsRow,
@@ -34,6 +38,7 @@ import {
   mapNalandaRow,
   type ImportOptions,
   type PeopleTally,
+  type RowLeftOut,
   looksLikeLibraryThing,
   looksLikeStoryGraph,
   mapLibraryThingRow,
@@ -44,6 +49,8 @@ import { parseDetails } from '../lib/share';
 import { parseCustom } from '../lib/custom';
 import { mediaLabel } from '../views/i18n';
 import { page, todayOf } from '../views/layout';
+import { importRowProblem, tooLongReason } from '../lib/limits';
+import { MAX_SERIES_NAME } from '../lib/series';
 
 const importexport = new Hono<AppEnv>();
 
@@ -73,7 +80,8 @@ importexport.get('/import', async (c) => {
       <div id="export-status" class="prewrap muted mono" aria-live="polite"></div>
       <p class="muted">
         Export your libib collection or Goodreads, StoryGraph or LibraryThing library as CSV — or a
-        Nalanda export, to restore or move a catalog — and drop it here; the format is auto-detected. The file is parsed in your browser and uploaded in small batches; a column we
+        Nalanda export, to restore or move a catalog, or a Calibre catalogue of your e-books (CSV, or{' '}
+        <span class="mono">calibredb</span>’s JSON) — and drop it here; the format is auto-detected. The file is parsed in your browser and uploaded in small batches; a column we
         don't recognize becomes a private custom field of that name — shown on the item's page, never on a share page
         unless an admin switches that field on under Members (the preview names them). Reading-site rows that match a
         book already on your shelves (by ISBN, then title + author) merge their rating, review,
@@ -81,12 +89,14 @@ importexport.get('/import', async (c) => {
         reading-log entries, dated when the file says they were added; tick the box below to date
         the matched books that way too. Reads, ratings and reviews a file brings are yours, the
         signed-in member's; a Nalanda export keeps each one with the member of the same name here,
-        and brings back every loan, open and returned.
+        and brings back every loan, open and returned. A Calibre book that matches one already here only adds to it —
+        that it is held as an e-book, an ISBN or series it lacked, the file’s tags — and changes nothing you have typed;
+        the rest are added as e-books, owned unless you choose otherwise below. No file path is kept.
       </p>
       <form id="import-form" class="panel form-card">
         <label>
           {t('import.csv_file')}
-          <input type="file" id="import-file" accept=".csv,text/csv" required />
+          <input type="file" id="import-file" accept=".csv,.json,text/csv,application/json" required />
         </label>
         <div class="grid">
           <label>
@@ -117,6 +127,19 @@ importexport.get('/import', async (c) => {
           {t('import.dates')}{' '}
           <small class="muted">(Goodreads’ and StoryGraph’s Date Added, LibraryThing’s Entry Date; a book the file adds always takes it)</small>
         </label>
+        <fieldset class="import-choice">
+          <legend>
+            {t('import.calibre')} <small class="muted">{t('import.calibre_hint')}</small>
+          </legend>
+          <label class="inline-check">
+            <input type="radio" name="calibre-owned" id="import-calibre-owned" value="1" checked />
+            {t('import.calibre_owned')}
+          </label>
+          <label class="inline-check">
+            <input type="radio" name="calibre-owned" id="import-calibre-not-owned" value="0" />
+            {t('import.calibre_not_owned')}
+          </label>
+        </fieldset>
         <div class="inline-form">
           <button type="button" id="import-preview" class="btn">
             {t('import.preview')}
@@ -134,7 +157,10 @@ importexport.get('/import', async (c) => {
           Drop <span class="mono">My Clippings.txt</span> from a Kindle, or the notebook a Kindle app emails you (HTML). Each
           highlight becomes a quote of yours on the book it is from — matched by title and author, or added as a “Not
           owned” reading-log entry when it isn’t here — dated when Kindle recorded it, private until you share it. A note
-          Kindle attached to a highlight becomes the quote’s note. Importing the same file again adds nothing twice.
+          Kindle attached to a highlight becomes the quote’s note. Importing the same file again adds nothing twice. For a
+          book already here, the preview also suggests your reading from the clippings that carry a page — the furthest
+          page you reached, and a read started on your first clipping’s day if you had none — ticked for you to keep or
+          untick; a Location is not a page, and nothing is ever marked finished.
         </p>
         <form id="kindle-form" class="panel form-card">
           <label>
@@ -149,6 +175,12 @@ importexport.get('/import', async (c) => {
               ))}
             </select>
           </label>
+          {/* the preview fills it (public/import.js): a ticked suggestion per matched book, §16 #125 */}
+          <fieldset id="kindle-progress" class="kindle-progress" hidden>
+            <legend>{t('import.kindle_progress')}</legend>
+            <p class="muted">{t('import.kindle_progress_hint')}</p>
+            <div id="kindle-progress-list"></div>
+          </fieldset>
           <div class="inline-form">
             <button type="button" id="kindle-preview" class="btn">
               {t('import.preview')}
@@ -199,6 +231,10 @@ type ImportBody = {
   defaultType?: string;
   musicAsVinyl?: boolean;
   dates?: boolean; // the box: a matched book's date added from the file too (§16 #90)
+  // a Calibre catalogue (§16 #124): whether its e-books are owned copies (the page's choice; owned unless it says
+  // otherwise), and the largest rating in the whole file, which says whether its ratings are out of ten or of five
+  calibreOwned?: boolean;
+  ratingMax?: number;
   rows?: Array<Record<string, string>>;
 };
 
@@ -243,7 +279,9 @@ importexport.post('/api/import', async (c) => {
         ? 'storygraph'
         : looksLikeLibraryThing(headers)
           ? 'librarything'
-          : 'libib';
+          : looksLikeCalibre(headers)
+            ? 'calibre'
+            : 'libib';
   // the reading-site exports match and merge onto the books already here (§16 #14, #87); libib's and our own only add
   const isGoodreads = format === 'goodreads' || format === 'storygraph' || format === 'librarything';
   const dates = body.dates === true;
@@ -253,7 +291,41 @@ importexport.post('/api/import', async (c) => {
   let customFields = format === 'nalanda' ? await listCustomFields(c.env.DB) : [];
   const mapped = [];
   let skipped = sent.length - rows.length;
+  // a Calibre row is accepted or left out with its reason (acceptCalibreRow, §16 #124), which the page then says
+  const left: Partial<Record<RowLeftOut, number>> = {};
+  const calibre = {
+    owned: body.calibreOwned !== false,
+    // the whole file's largest rating when the page sent it; from a caller that didn't, this batch's
+    ratingOutOfTen: calibreRatingOutOfTen(
+      typeof body.ratingMax === 'number' && Number.isFinite(body.ratingMax)
+        ? body.ratingMax
+        : format === 'calibre'
+          ? rows.reduce((max, row) => {
+              const key = Object.keys(row).find((k) => k.trim().toLowerCase() === 'rating');
+              const n = key ? Number.parseFloat(row[key]!) : NaN;
+              return Number.isFinite(n) && n > max ? n : max;
+            }, 0)
+          : null,
+    ),
+  };
+  // rows left out for a value longer than its field takes (§16 #123), by what was too long: each is skipped whole and
+  // counted — never cut to fit — and the preview and the result name the field and its limit
+  const tooLong = new Map<string, number>();
   for (const row of rows) {
+    if (format === 'calibre') {
+      const accepted = acceptCalibreRow(row, calibre);
+      if ('row' in accepted) mapped.push(accepted.row);
+      else if ('tooLong' in accepted) {
+        // a value longer than its field takes: counted with every other importer's, by what was too long (§16 #123)
+        const reason = tooLongReason(accepted.tooLong);
+        tooLong.set(reason, (tooLong.get(reason) ?? 0) + 1);
+        skipped++;
+      } else {
+        left[accepted.left] = (left[accepted.left] ?? 0) + 1;
+        skipped++;
+      }
+      continue;
+    }
     const m =
       format === 'nalanda'
         ? mapNalandaRow(row, settings.currency, settings.language, customFields)
@@ -264,9 +336,15 @@ importexport.post('/api/import', async (c) => {
             : format === 'librarything'
               ? mapLibraryThingRow(row)
               : mapLibibRow(row, opts);
-    if (m) mapped.push(m);
+    const long = m ? importRowProblem(m, MAX_SERIES_NAME) : null;
+    if (long) {
+      const reason = tooLongReason(long);
+      tooLong.set(reason, (tooLong.get(reason) ?? 0) + 1);
+      skipped++;
+    } else if (m) mapped.push(m);
     else skipped++;
   }
+  const leftOut = [...tooLong].map(([reason, rows]) => ({ reason, rows }));
 
   // Whose each read and review becomes (§16 #43): a Nalanda export names its members, and in an admin's import a name
   // that is a member here keeps them; everything else — another name, a file that names nobody, or any import by a
@@ -291,16 +369,37 @@ importexport.post('/api/import', async (c) => {
     const byType: Record<string, number> = {};
     for (const m of mapped) byType[m.item.mediaType ?? 'book'] = (byType[m.item.mediaType ?? 'book'] ?? 0) + 1;
     const match = isGoodreads ? await mergeImportItems(c.env.DB, withOwners, true, undefined, dates, { fields: customFields, mayCreate }) : null;
+    // a Calibre file matches too, and only ever adds to what it matches (§16 #124)
+    const shelved = format === 'calibre' ? await mergeCalibreItems(c.env.DB, withOwners, true, undefined, { fields: customFields, mayCreate }) : null;
     // a merge says it for the rows it would add; every row of the other formats is added
-    const unknown = match?.unknown ?? withUnknownColumns(c.env.DB, withOwners, customFields, mayCreate).report;
+    const unknown = match?.unknown ?? shelved?.unknown ?? withUnknownColumns(c.env.DB, withOwners, customFields, mayCreate).report;
     const nameOf = (id: number | null) => (id === null ? null : (people.find((p) => p.id === id)?.username ?? null));
     return c.json({
       format,
       mapped: mapped.length,
       skipped,
+      tooLong: leftOut,
       byType,
-      merged: match?.merged ?? 0,
-      fresh: match?.inserted ?? 0,
+      merged: match?.merged ?? shelved?.merged ?? 0,
+      fresh: match?.inserted ?? shelved?.inserted ?? 0,
+      // matched books whose notes have no room left for the file's (§16 #123): the rest of the row still merges
+      notesFull: match?.notesFull ?? 0,
+      // matched books with no room for all of the file's tags (an item holds MAX_TAGS_PER_ITEM): they take what fits
+      tagsFull: match?.tagsFull ?? shelved?.tagsFull ?? 0,
+      // a Calibre file (§16 #124): what its matched books would gain, how they are held, and how its ratings were read
+      ...(shelved
+        ? {
+            calibre: {
+              added: shelved.added,
+              unchanged: shelved.unchanged,
+              notOwnedKept: shelved.notOwnedKept,
+              owned: calibre.owned,
+              ratingOutOfTen: calibre.ratingOutOfTen,
+              rated: mapped.filter((m) => m.item.rating != null).length,
+            },
+            left,
+          }
+        : {}),
       // a libib row carries no reads of its own: the tally counted what importItems will derive from its status and dates
       reads: match?.reads ?? [...tally.values()].reduce((n, t) => n + t.reads, 0),
       // matched books the file dates differently (§16 #90): what the box would set, or will
@@ -345,13 +444,17 @@ importexport.post('/api/import', async (c) => {
 
   // `format` too: after a failed batch the page says what a re-run would do, which depends on it (public/import.js)
   if (isGoodreads) {
-    const { inserted, merged, reads, dated, unknown } = await mergeImportItems(c.env.DB, withOwners, false, writerOf(c), dates, { fields: customFields, mayCreate });
-    return c.json({ inserted, merged, reads, skipped, dated: dates ? dated : 0, format, unknown });
+    const { inserted, merged, reads, dated, unknown, notesFull, tagsFull } = await mergeImportItems(c.env.DB, withOwners, false, writerOf(c), dates, { fields: customFields, mayCreate });
+    return c.json({ inserted, merged, reads, skipped, tooLong: leftOut, notesFull: notesFull ?? 0, tagsFull: tagsFull ?? 0, dated: dates ? dated : 0, format, unknown });
+  }
+  if (format === 'calibre') {
+    const done = await mergeCalibreItems(c.env.DB, withOwners, false, writerOf(c), { fields: customFields, mayCreate });
+    return c.json({ inserted: done.inserted, merged: done.merged, skipped, tooLong: leftOut, tagsFull: done.tagsFull, format, unknown: done.unknown, left, calibre: { added: done.added, unchanged: done.unchanged, notOwnedKept: done.notOwnedKept } });
   }
   // the fields the batch's unrecognised columns need are made at the head of the items' own batch (§16 #39, #119)
   const planned = withUnknownColumns(c.env.DB, withOwners, customFields, mayCreate);
   const inserted = (await importItems(c.env.DB, planned.rows, [], planned.lead)).length;
-  return c.json({ inserted, merged: 0, skipped, format, unknown: planned.report });
+  return c.json({ inserted, merged: 0, skipped, tooLong: leftOut, format, unknown: planned.report });
 });
 
 /**
@@ -369,15 +472,27 @@ importexport.post('/api/import/kindle', async (c) => {
   if (!isJsonObject(body)) return c.json({ error: 'Invalid JSON body.' }, 400);
   const sent = Array.isArray(body.books) ? body.books : [];
   if (sent.length > MAX_KINDLE_BOOKS_PER_REQUEST) return c.json({ error: `Send at most ${MAX_KINDLE_BOOKS_PER_REQUEST} books per request.` }, 400);
-  const books = sent.map(cleanKindleBook).filter((b): b is KindleBook => b !== null);
+  // each book kept with where it was in the batch posted: one left out (too long, or nothing in it) shifts the rest,
+  // and the page ties a suggestion to its book by that place (§16 #123, #125)
+  const kept = sent.flatMap((raw: unknown, at: number) => {
+    const book = cleanKindleBook(raw);
+    return book ? [{ at, book }] : [];
+  });
+  const books = kept.map((k) => k.book);
   if (books.reduce((n, b) => n + b.highlights.length, 0) > MAX_KINDLE_HIGHLIGHTS_PER_REQUEST) {
     return c.json({ error: `Send at most ${MAX_KINDLE_HIGHLIGHTS_PER_REQUEST} highlights per request.` }, 400);
   }
   const libraryId = Number(body.libraryId);
   if (!Number.isInteger(libraryId)) return c.json({ error: 'libraryId required.' }, 400);
   if (!(await getLibrary(c.env.DB, libraryId))) return c.json({ error: 'No such shelf.' }, 400);
-  const result = await importKindle(c.env.DB, books, { libraryId, userId: c.get('user').id }, body.dryRun === true);
-  return c.json({ ...result, skipped: sent.length - books.length });
+  const result = await importKindle(c.env.DB, books, { libraryId, userId: c.get('user').id, today: todayOf(c) }, body.dryRun === true);
+  // books left out for a title or an author longer than an item's may be (§16 #123): counted among `skipped`, and by themselves
+  return c.json({
+    ...result,
+    suggestions: result.suggestions.map((s) => ({ ...s, i: kept[s.i]!.at })),
+    skipped: sent.length - books.length,
+    tooLong: sent.filter(kindleBookTooLong).length,
+  });
 });
 
 /**

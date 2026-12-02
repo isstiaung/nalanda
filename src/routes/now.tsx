@@ -8,7 +8,7 @@ import type { FC } from 'hono/jsx';
 import { getItem, nowReadingAndPlaying, type NowPlayed, type NowReading } from '../db/queries';
 import type { AppEnv } from '../env';
 import { daysBefore } from '../lib/dates';
-import { progressPercent } from '../lib/progress';
+import { PROGRESS_PATTERN, progressPercent } from '../lib/progress';
 import { Cover, personName, ProgressLine } from '../views/components';
 import { Fill, mediaLabel, useI18n } from '../views/i18n';
 import { page, todayOf } from '../views/layout';
@@ -18,7 +18,7 @@ import type { NowRefusal } from './items';
 export const PLAYED_LATELY_DAYS = 60;
 
 /** Why a page or a play posted from here was refused: only these codes, each said in the page's own fixed words. */
-const REFUSALS: readonly NowRefusal[] = ['page', 'full', 'closed', 'date', 'plays'];
+const REFUSALS: readonly NowRefusal[] = ['page', 'nolength', 'full', 'closed', 'date', 'plays'];
 
 const now = new Hono<AppEnv>();
 
@@ -54,14 +54,16 @@ const ReadingCard: FC<{ read: NowReading; me: number; people: Array<{ id: number
         {mine ? (
           <form method="post" action={`/items/${read.id}/progress`} class="inline-form now-action">
             <input type="hidden" name="back" value="now" />
+            {/* a page, or a percentage of the book's page count (§16 #126): the text keyboard, since no numeric one has % */}
             <input
               name="page"
-              inputmode="numeric"
-              pattern="[1-9][0-9]{0,4}|100000"
+              inputmode="text"
+              autocomplete="off"
+              pattern={PROGRESS_PATTERN}
               class="mono"
-              size={6}
-              placeholder={t('now.page')}
-              aria-label={t('now.page_label', { title: read.title })}
+              size={7}
+              placeholder={t(read.length ? 'now.page_or_percent' : 'now.page')}
+              aria-label={t(read.length ? 'now.page_or_percent_label' : 'now.page_label', { title: read.title })}
               required
             />
             {read.length ? <span class="muted mono">/ {read.length}</span> : null}
@@ -127,7 +129,10 @@ now.get('/now', async (c) => {
       {/* a page or a play posted from here and refused: which, and why, in fixed words — the item a link to it */}
       {why && refused ? (
         <p class="error" role="alert">
-          <Fill text={t(`now.refused_${why}`)} with={{ item: <a href={`/items/${refused.id}`}>{refused.title}</a> }} />
+          <Fill
+            text={t(`now.refused_${why}`)}
+            with={{ item: <a href={`/items/${refused.id}`}>{refused.title}</a>, edit: <a href={`/items/${refused.id}/edit`}>{t('now.add_length')}</a> }}
+          />
         </p>
       ) : why ? (
         <p class="error" role="alert">

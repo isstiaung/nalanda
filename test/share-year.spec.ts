@@ -347,6 +347,38 @@ describe('with the year pages on', () => {
     }
   });
 
+  it('answers a year the link doesn’t have without counting anything, once it knows the link’s years — the same 404', async () => {
+    const h = await household({ thisYear: false });
+    await on({ namesOnShares: true, goalsOnShares: true });
+    const fetchCounting = async (path: string) => {
+      const budget = { left: 1000 };
+      const ctx = createExecutionContext();
+      const res = await app.fetch(new Request(`${ORIGIN}/share/${h.token}/${path}`), { ...env, DB: budgeted(env.DB, budget) } as Bindings, ctx);
+      const body = await res.text();
+      await waitOnExecutionContext(ctx);
+      return { status: res.status, body, calls: 1000 - budget.left };
+    };
+    const unknown = await fetchCounting('no-such-page'); // one call: the household's language, for the page
+    expect(unknown.status).toBe(404);
+    // the first year asked for learns the link's years with its count; every other year after it is the link's row alone
+    expect((await fetchCounting(`year/${THIS + 1}`)).calls).toBe(2);
+    for (const year of [THIS, THIS + 2, 1001, 9998, LAST - 1]) {
+      const res = await fetchCounting(`year/${year}`);
+      expect(res.status, String(year)).toBe(404);
+      expect(res.body, String(year)).toBe(unknown.body);
+      expect(res.calls, String(year)).toBe(1);
+    }
+    // a year it has is still counted and shown — and the bare address needs no list of its own now
+    expect(await fetchCounting(`year/${OLD}`)).toMatchObject({ status: 200, calls: 2 });
+    expect(await fetchCounting('year')).toMatchObject({ status: 200, calls: 2 });
+    // a signed-in change empties what was learnt, with the pages: the new year's first finish has its page at once
+    const first = await createItem(env.DB, { libraryId: h.shelf.id, mediaType: 'book', details: '{}', title: 'First of the year' });
+    await finished(first.id, h.mira, `${THIS}-01-01`);
+    expect((await fetchCounting(`year/${THIS}`)).status).toBe(404); // not yet: this isolate still has the old list
+    clearSharePageCache(); // the hook every signed-in mutation calls (src/index.ts)
+    expect((await fetchCounting(`year/${THIS}`)).status).toBe(200);
+  });
+
   it('is in the household’s language, its own strings only', async () => {
     const h = await household();
     await on({ language: 'ta' } as never);

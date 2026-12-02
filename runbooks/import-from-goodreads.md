@@ -106,6 +106,15 @@ time, not its history — and connections keep every reference they hold.
 
 Rows without a title are skipped and counted; nothing is silently dropped.
 
+A row with a value longer than its field takes — a title, creators or publisher over 500 characters, a
+description, notes or a review over 10,000, a tag over 100, a series' name over 200 — is **left out whole and
+counted**, with the field named, in the preview and in the result ("3 rows left out: a title longer than 500
+characters"); nothing is ever cut to fit (ARCH.md §16 #123). Shorten the value in the file and import those rows
+again.
+One exception keeps the row: private notes for a book **already here** are added after the household's own, and
+when the two together would pass 10,000 characters the file's notes are left out and counted ("no room left for the
+file's notes") while the rating, review and reading still merge.
+
 ## Going forward (no more Goodreads)
 
 Finished a book that isn't in the catalog? **/add** → scan its ISBN or search the title →

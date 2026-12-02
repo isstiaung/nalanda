@@ -2288,14 +2288,22 @@ export async function seeFeed(d1: D1Database, userId: number, upTo: number, remo
   };
 }
 
-/** Where this person's notifications were read up to, so the page can tell the new ones from the rest. */
-export async function notificationsWatermark(d1: D1Database, userId: number): Promise<number> {
-  const row = await d1.prepare('SELECT coalesce(notifications_seen_id, 0) AS id FROM users WHERE id = ?1').bind(userId).first<{ id: number }>();
-  return row?.id ?? 0;
+/**
+ * Where this person's notifications were read up to, so the page can tell the new ones from the rest — and, in the
+ * same statement, whether any notification is past its half year, so the page can ask for the prune even when
+ * nothing is unread (§16 #120): a GET prunes nothing, and a quiet household would otherwise keep them for ever.
+ */
+export async function notificationsWatermark(d1: D1Database, userId: number): Promise<{ readUpTo: number; stale: boolean }> {
+  const row = await d1
+    .prepare(`SELECT coalesce(notifications_seen_id, 0) AS id, EXISTS (SELECT 1 FROM notifications WHERE ${NOTIFICATION_STALE}) AS stale FROM users WHERE id = ?1`)
+    .bind(userId)
+    .first<{ id: number; stale: number }>();
+  return { readUpTo: row?.id ?? 0, stale: !!row?.stale };
 }
 
 /** Kept for half a year; they're a prompt to look, not a record — the record is the connection, loan or thread. */
-const pruneNotificationsStatement = (d1: D1Database) => d1.prepare("DELETE FROM notifications WHERE at < datetime('now', '-180 days')");
+const NOTIFICATION_STALE = "at < datetime('now', '-180 days')";
+const pruneNotificationsStatement = (d1: D1Database) => d1.prepare(`DELETE FROM notifications WHERE ${NOTIFICATION_STALE}`);
 
 /** One of their books' titles, as last stored from their feed — what a notification about a thread names. */
 export async function theirItemTitle(d1: D1Database, connectionId: number, itemRemoteId: number, stamp: string): Promise<string | null> {

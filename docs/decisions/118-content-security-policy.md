@@ -119,7 +119,9 @@ by `secureHeaders()` and are unchanged, as are HSTS and the referrer policy.
 
 **For a host.** Anything a proxy in front of the Worker injects into pages is now refused with everything else
 inline or foreign: on a custom domain proxied by Cloudflare, switch off Rocket Loader, Email Address Obfuscation
-and automatic Web Analytics injection for it (a `workers.dev` address has none of them).
+and automatic Web Analytics injection for the library's hostname — a Configuration Rule matching `http.host` for the
+first two, a Web Analytics rule for the third — so a household whose library is a subdomain keeps them on the rest of
+its domain (a `workers.dev` address has none of them).
 
 **Not done.** No `report-uri`/`report-to`: there is nowhere to send reports on a $0 budget, and a report would
 carry a page's address. No Trusted Types (Chromium only; htmx assigns `innerHTML`). `data:` and `blob:` images

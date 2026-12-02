@@ -25,6 +25,7 @@
 // A11Y_CHROMIUM=/path/to/chrome uses an installed Chromium-family browser instead of Playwright's
 // (`npx playwright install chromium`).
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -580,6 +581,7 @@ function pageList(ids) {
     ['Overview', '/'],
     ['Now reading & playing', '/now'], // a read in progress with pages, plays (§16 #104)
     ['Now: a page refused', `/now?refused=${ids.reading}&why=page`], // the alert naming the item
+    ['Now: a percentage refused, no page count', `/now?refused=${ids.reading}&why=nolength`], // the alert with its link to the edit form (§16 #126)
     ['Shelf: books, table', `/libraries/${s.books}`],
     ['Shelf: books, covers', `/libraries/${s.books}?view=grid`],
     ['Shelf: games, table', `/libraries/${s.games}`],
@@ -754,6 +756,9 @@ async function keyboard(page, where, variant) {
       //   unfocused twin of the element, placed beside it for a moment
       const twin = el.cloneNode(false);
       twin.removeAttribute('id');
+      // out of the element's radio group: a checked twin of a checked radio would uncheck the real one, and the walk
+      // would then find the group's Tab stop moved
+      twin.removeAttribute('name');
       el.after(twin);
       const t = getComputedStyle(twin);
       const changed =
@@ -819,7 +824,17 @@ async function keyboard(page, where, variant) {
           el.getAttribute('tabindex') !== '-1' &&
           el.type !== 'hidden' &&
           !el.closest('[inert]') &&
-          el.checkVisibility?.({ visibilityProperty: true }) !== false,
+          el.checkVisibility?.({ visibilityProperty: true }) !== false &&
+          // a radio group is one Tab stop, as browsers make it: its checked radio, or its first while none is
+          !(
+            el.type === 'radio' &&
+            el.name &&
+            (() => {
+              const group = [...(el.form ?? document).querySelectorAll('input[type="radio"]')].filter((r) => r.name === el.name && r.form === el.form);
+              const checked = group.find((r) => r.checked);
+              return checked ? checked !== el : group[0] !== el;
+            })()
+          ),
       )
       .map((el) => [el.getAttribute('data-a11y-k'), `<${el.tagName.toLowerCase()}> "${(el.getAttribute('aria-label') || el.textContent || el.getAttribute('name') || '').trim().replace(/\s+/g, ' ').slice(0, 40)}"`]),
   );
@@ -1015,6 +1030,11 @@ async function interactions(context, ids, variant) {
         await reading.getByLabel('Page reached').fill('150');
         await reading.getByRole('button', { name: 'Record' }).press('Enter');
       });
+      // a percentage of its 387 pages, which the server records as a page (§16 #126)
+      await swap('Record a percentage', async () => {
+        await reading.getByLabel('Page reached').fill('45%');
+        await reading.getByLabel('Page reached').press('Enter');
+      });
       await swap('Remove a page', () => own().locator('.progress-log button', { hasText: 'Remove' }).first().press('Enter'));
       await reading.locator('summary', { hasText: 'Add a past read' }).press('Enter');
       await swap('Add a past read', async () => {
@@ -1084,6 +1104,39 @@ async function interactions(context, ids, variant) {
       await htmxDone(page, '#play-results', () => page.locator('#play-again').press('Enter'));
       await axe(page, where('Spin tonight → Pick another'), variant.name);
       await focusKept(page, where('Spin tonight → Pick another'));
+    });
+
+    // The Import page with a Calibre catalogue previewed (§16 #124): the owned / not owned choice made from the
+    // keyboard, and the preview — a dry run, so nothing is written — in the page's live region.
+    await step('Import → a Calibre preview', async () => {
+      await open(page, '/import');
+      const catalogue =
+        'title,authors,author_sort,identifiers,formats,tags,rating,series,series_index,uuid,#genre\r\n' +
+        'The Dispossessed,Ursula K. Le Guin,"Le Guin, Ursula K.",isbn:9780061054884,epub,"Science Fiction, Classics",10,Hainish Cycle,6.0,u-1,Utopian\r\n' +
+        'A book the audit has never seen,Nobody Known,"Known, Nobody",,"epub, m4b",,,,1.0,u-2,\r\n';
+      await page.locator('#import-file').setInputFiles({ name: 'calibre.csv', mimeType: 'text/csv', buffer: Buffer.from(catalogue) });
+      await page.locator('#import-calibre-not-owned').press('Space');
+      await page.locator('#import-preview').press('Enter');
+      await page.locator('#import-status').filter({ hasText: /Ready to import/ }).waitFor({ timeout: 10_000 });
+      const said = await page.locator('#import-status').textContent();
+      if (!/Calibre catalogue detected/.test(said ?? '')) failures.push(`state · Import → a Calibre preview [${variant.name}]: the preview doesn't name the format: "${said}"`);
+      await axe(page, where('Import → a Calibre preview'), variant.name);
+      await focusKept(page, where('Import → a Calibre preview'));
+    });
+
+    // The Kindle form's reading suggestions (§16 #125): a preview — a dry run, nothing written — of a My Clippings.txt
+    // for a seeded book nobody has started, its ticked boxes shown in the form and one unticked from the keyboard.
+    await step('Import → Kindle reading suggestions', async () => {
+      await open(page, '/import');
+      const day = (n) => new Date(Date.now() - n * 86_400_000).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+      const clip = (where, n, text) => `Cloud Atlas (Mitchell, David)\r\n- Your Highlight on ${where} | Added on ${day(n)} 21:14:03\r\n\r\n${text}\r\n==========\r\n`;
+      const file = clip('page 12 | Location 180-182', 9, 'Our lives are not our own.') + clip('page 140 | Location 2100-2102', 3, 'Souls cross ages like clouds cross skies.');
+      await page.locator('#kindle-file').setInputFiles({ name: 'My Clippings.txt', mimeType: 'text/plain', buffer: Buffer.from(file) });
+      await page.locator('#kindle-preview').press('Enter');
+      await page.locator('#kindle-progress input[type="checkbox"]').first().waitFor({ timeout: 10_000 });
+      await page.locator('#kindle-progress input[data-kind="start"]').first().press('Space');
+      await axe(page, where('Import → Kindle reading suggestions'), variant.name);
+      await focusKept(page, where('Import → Kindle reading suggestions'));
     });
 
     // A failed htmx request (§16 #65): Another answered 500 by the browser itself, so nothing on the server changes.
@@ -1499,6 +1552,33 @@ async function interactions(context, ids, variant) {
         await page.getByLabel('Your password, to make a new code').fill(PASSWORD);
         await page.getByRole('button', { name: /recovery code$/ }).click();
         await page.locator('#recovery .recovery-digits').waitFor({ timeout: 10_000 });
+      });
+    });
+    // KOReader's progress sync (§16 #116): a device made, its three things shown once; then a book its KOReader reports
+    // — a PUT to /kosync as the device would send it, the key the MD5 of the password shown — and the page that links it
+    await step('Account → a KOReader device', async () => {
+      await open(page, '/account');
+      await submitted('Account → a new KOReader device', async () => {
+        await page.getByLabel('Device name').fill(`Kobo ${variant.scheme} ${variant.width}`);
+        await page.getByRole('button', { name: 'Add a KOReader device' }).click();
+        await page.locator('.koreader-fresh').waitFor({ timeout: 10_000 });
+      });
+      const [, username, password] = await page.locator('.koreader-fresh code').allTextContents();
+      const res = await fetch(`${BASE}/kosync/syncs/progress`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', 'x-auth-user': username, 'x-auth-key': createHash('md5').update(password).digest('hex') },
+        body: JSON.stringify({ document: createHash('md5').update(`${variant.name}.epub`).digest('hex'), progress: '/body/DocFragment[3]', percentage: 0.41, device: 'Kobo_libra_2', device_id: 'A11Y' }),
+      });
+      if (res.status !== 200) throw new Error(`the KOReader sync answered ${res.status}`);
+      await open(page, '/account');
+      await submitted('KOReader: which book is this?', async () => {
+        await page.getByRole('link', { name: /^Which book is this\? The one on Kobo_libra_2/ }).first().click();
+        await page.getByLabel('Search books').waitFor({ timeout: 10_000 });
+      });
+      await submitted('KOReader: which book is this, searched', async () => {
+        await page.getByLabel('Search books').fill('dispossessed');
+        await page.getByLabel('Search books').press('Enter');
+        await page.locator('.koreader-results, .koreader-none').first().waitFor({ timeout: 10_000 });
       });
     });
     await step('Members → add a member', async () => {

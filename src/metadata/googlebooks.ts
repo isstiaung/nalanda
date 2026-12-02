@@ -2,7 +2,7 @@
 // It usually contributes the description Open Library's search API lacks.
 import { fetchWithTimeout, USER_AGENT } from '../env';
 import { languageFromProvider } from '../lib/language';
-import { cleanDescription, type Candidate, type MetadataProvider } from './provider';
+import { cleanDescription, fitCandidate, type Candidate, type MetadataProvider } from './provider';
 
 type Volume = {
   volumeInfo?: {
@@ -51,7 +51,7 @@ export function googleBooks(apiKey?: string): MetadataProvider {
           details: {},
           provider: 'googlebooks',
         };
-        return candidate;
+        return fitCandidate(candidate);
       })
       .filter((c): c is Candidate => !!c);
   }

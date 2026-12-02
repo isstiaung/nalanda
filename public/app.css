@@ -412,9 +412,10 @@ input:focus, select:focus, textarea:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-tint);
 }
-input[type='checkbox'] { width: auto; height: auto; margin: 0 0.4rem 0 0; accent-color: var(--accent); }
+/* a radio (the Import page's Calibre choice, §16 #124) is sized and ringed as a checkbox is */
+input[type='checkbox'], input[type='radio'] { width: auto; height: auto; margin: 0 0.4rem 0 0; accent-color: var(--accent); }
 /* input:focus's faint ring is no indicator on a checkbox, whose border doesn't change colour: it gets the outline */
-input[type='checkbox']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input[type='checkbox']:focus-visible, input[type='radio']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 input[type='date'] { font-family: var(--mono); }
 input[inputmode='numeric'] { font-family: var(--mono); }
 /* A monospace field's line box, centred like a regular one, rounds to a baseline a pixel off the regular field or
@@ -1892,9 +1893,18 @@ a.want-note { text-decoration: underline; text-underline-offset: 2px; }
 .pill.format { background: var(--surface-2); }
 .format-pills { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; margin-left: 0.4rem; vertical-align: middle; }
 /* each checkbox keeps 24px clear of its neighbours, wrapped onto a phone's width too (WCAG 2.2 target size) */
-.formats-group { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.5rem 0.75rem 0.65rem; margin: 0 0 0.75rem; }
-.formats-group legend { font-size: 12.5px; padding: 0 0.3rem; }
-.formats-group .inline-check { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 24px; margin: 0; font-size: 13px; }
+/* the import page's Calibre choice (§16 #124) is the same boxed group of choices */
+.formats-group, .import-choice { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.5rem 0.75rem 0.65rem; margin: 0 0 0.75rem; }
+.formats-group legend, .import-choice legend { font-size: 12.5px; padding: 0 0.3rem; }
+.formats-group .inline-check, .import-choice .inline-check { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 24px; margin: 0; font-size: 13px; }
+/* the Kindle import's reading suggestions (ARCH.md §16 #125): a boxed group, one book after another, its ticks below its title */
+.kindle-progress { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.5rem 0.75rem 0.65rem; margin: 0 0 0.75rem; min-width: 0; }
+.kindle-progress legend { font-size: 12.5px; padding: 0 0.3rem; }
+.kindle-progress > p { font-size: 12.5px; margin: 0 0 0.5rem; }
+.kindle-book + .kindle-book { border-top: 1px solid var(--line); margin-top: 0.5rem; padding-top: 0.5rem; }
+.kindle-book-title { font-weight: 600; margin: 0 0 0.3rem; overflow-wrap: anywhere; }
+.kindle-book .inline-check { display: flex; align-items: center; gap: 0.4rem; min-height: 24px; margin: 0 0 0.35rem; font-size: 13px; }
+.kindle-book .inline-check .mono { white-space: nowrap; } /* a day or a page never broken at its hyphen */
 /* the household's custom fields (ARCH.md §16 #95): a boxed group on the item form, its labels as the form's others */
 .custom-fields { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.5rem 0.75rem 0.1rem; margin: 0 0 0.9rem; }
 .custom-fields legend { font-size: 12.5px; padding: 0 0.3rem; }
@@ -1959,6 +1969,14 @@ a.want-note { text-decoration: underline; text-underline-offset: 2px; }
 .token-list li, .device-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
 .token-secret { display: inline-block; padding: 0.35rem 0.5rem; font-size: 13px; user-select: all; }
 
+/* KOReader's progress sync on Account (ARCH.md §16 #116): the three things to type, as a definition list and steps;
+   the books a device reported, each a row of the token list with its two actions kept together. */
+.koreader-fresh .props { margin: 0.5rem 0; }
+/* the notice's own background is darker than paper, where --ink-3 falls under 4.5:1 for these 10.5px labels */
+.koreader-fresh .props dt { color: var(--ink-2); }
+.koreader-steps { margin: 0.5rem 0; padding-left: 1.4rem; display: grid; gap: 0.3rem; }
+h2.koreader-books { margin-top: 1.5rem; }
+
 /* ── now reading & playing (ARCH.md §16 #104) ────────────────────────────────
    A card a read or a played game or record, its cover beside it as a want list's; two to a row where there's room.
    Its one action — record a page, log a play — at the foot of the card. */
@@ -1980,6 +1998,8 @@ a.want-note { text-decoration: underline; text-underline-offset: 2px; }
 .now-body > .progress-track { margin: 0.3rem 0 0; }
 .now-action { margin-top: 0.6rem; }
 .now-action input[name='page'] { width: 6.5rem; }
+/* "Page or %" (§16 #126) fits the field a phone's card has room for, beside the count and Record */
+.now-action input[name='page']::placeholder { font-size: 13px; }
 
 /* ── phones (640px and under) ────────────────────────────────────────────────
    Last in the file, so these win over the wide screen's rules of the same weight wherever they meet. */

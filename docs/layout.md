@@ -14,7 +14,11 @@ src/routes/        pages + htmx partials + /api/lookup, /api/import; share.tsx (
                    trash.tsx (what was deleted in the last 30 days, admin-only; the snapshot and
                    restore are trashItems()/restoreFromTrash() in db/queries.ts, ARCH.md §16 #74);
                    now.tsx (Now reading & playing: every open read and the games and records played
-                   lately, pinned in the sidebar; its one call is nowReadingAndPlaying() — ARCH.md §16 #104)
+                   lately, pinned in the sidebar; its one call is nowReadingAndPlaying() — ARCH.md §16 #104);
+                   kosync.ts (KOReader's progress sync, /kosync/…, mounted before the session middleware and
+                   skipped by the Origin check — a device's username and key, never a cookie — §16 #116) and
+                   koreader.tsx (the member's side under /account: devices, linking a reported book; the panel
+                   and the picker are views/koreader.tsx, the statements db/queries/kosync.ts)
 src/views/         hono/jsx layout + components (page() helper wraps Layout + doctype)
 src/routes/        pages + htmx partials + /api/lookup, /api/import + discover.tsx (new from your
                    api.tsx is the read-only token API (/api/v1/…, ARCH.md §16 #88), mounted before the session
@@ -35,15 +39,19 @@ src/i18n/          the interface strings (ARCH.md §16 #93): strings.ts the Engl
                    sessionAccount(), householdLocale(), shareWithLocale() in db/queries.ts
 src/db/            schema.ts (Drizzle) + queries.ts — the ONLY code touching D1. queries.ts is the public face of
                    queries/, one module per domain (core, settings, accounts, libraries, shares, items, series,
-                   bulk, loans, reads, quotes, reviews, wants, plays, yearreview, importexport, trash, custom):
-                   import from queries.ts, never from a module (ARCH.md §16 #106)
+                   bulk, loans, reads, quotes, reviews, wants, plays, yearreview, importexport, trash, custom, kosync):
+                   import from queries.ts, never from a module (ARCH.md §16 #106); a new query goes in its
+                   module and, if the app calls it, in queries.ts's list; a constant read at load time lives
+                   in core.ts. src/db/federation.ts holds the connections' queries
 src/metadata/      provider.ts + index.ts (chain/merge) + openlibrary, googlebooks, bgg,
                    discogs, itunes, musicbrainz — nothing else calls external APIs
 src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's device name from its User-Agent —
                    ARCH.md §16 #98), codes.ts (codes read off one screen and typed on another: the alphabet,
                    making one, reading it back — §16 #99, #100), pairing.ts (signing in from another device:
                    the code, the digits the phone types — §16 #99; the pages in routes/auth.tsx
-                   and routes/account.tsx), recovery.ts (an admin's recovery code — §16 #100), share.ts (public whitelist), csv.ts
+                   and routes/account.tsx), recovery.ts (an admin's recovery code — §16 #100), kosync.ts (KOReader's protocol fields: a report
+                   parsed, a fraction as a page, the generated username and password, the key's hash, the
+                   throttle's limits — §16 #116), share.ts (public whitelist), csv.ts
                    (export + libib, Goodreads, StoryGraph and LibraryThing mappings, whose reads an import brings), covers.ts (with
                    fonts.ts, the only R2 code), fonts.ts (a household's display fonts: the sniffer, the
                    1 KB–2 MB caps, store, delete, serve, the checked face a page's font stylesheet takes — ARCH.md
@@ -78,6 +86,11 @@ src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's devi
                    lifecycles.ts (every status column that moves, as data: its states and each move's from and to —
                    borrow requests, recommendations, connections; src/db takes them from here, docs/state-machines.md
                    draws them, ARCH.md §16 #105),
+                   limits.ts (every free-text field's length limit, in characters, and the three things done about
+                   one: the form's refusal, the import's skipped row, the writing functions' last guard — and fitText,
+                   for a provider's or a peer's text alone — ARCH.md §16 #123),
+                   body.ts (how much of a POST's body is read: readLimited, the public forms' 16 KB and the signed-in
+                   ceilings, as the two middlewares src/index.ts registers — §16 #123),
                    links.ts (purchase links: the http(s) check, the export's want and link cells — §16 #53),
                    dates.ts (how every page writes a date: 2026-09-28, and 2026-09-28 18:28 with a time —
                    display only; public/scan-review.js writes a scan's time the same way — and today
@@ -117,7 +130,7 @@ public/            app.css, boot.js (what runs before the first paint — <html 
                    Notifications seen, pull connections' news — once the page is visible, and sets the unread badges
                    from the answer: a GET writes nothing, ARCH.md §16 #120), palette.js (the command palette's opening, closing and keyboard — ARCH.md §16 #111; its
                    dialog is views/palette.tsx, rendered by views/layout.tsx on every signed-in page, its answers
-                   routes/palette.tsx, its one batch paletteMatches() in db/queries/items.ts), scanner.js, import.js, translations.js (the Members page reads a translation file in the
+                   routes/palette.tsx, its one batch paletteMatches() in db/queries/items.ts), scanner.js, import.js, calibre.js (`calibredb`'s JSON as the rows a catalogue CSV gives, and the file's largest rating — ARCH.md §16 #124; the mapping is acceptCalibreRow() in lib/csv.ts, the matching mergeCalibreItems() in db/queries/importexport.ts), translations.js (the Members page reads a translation file in the
                    browser and posts it as JSON — ARCH.md §16 #93), qr.js (each share link's QR code, drawn on the Shared links
                    page from the vendored qrcode.js — ARCH.md §16 #85), app.js (also shrinks a chosen cover photo before the form
                    sends it, ARCH.md §16 #73), covers.js (swaps a cover that fails to

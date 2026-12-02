@@ -7,11 +7,12 @@ import { GRADE_NAME, isRecord } from '../lib/condition';
 import { releaseIdOf, splitPressing, trackCount, type Track } from '../lib/pressing';
 import { goalPace, goalPercent, paceLabel, pacePercent } from '../lib/goals';
 import { currencyDigits, formatCount, formatMoney, isStoredPrice, minorToDecimal, type CurrencyTotal } from '../lib/money';
-import { progressPercent } from '../lib/progress';
+import { PROGRESS_PATTERN, progressPercent } from '../lib/progress';
 import { linkHost } from '../lib/links';
 import { GUEST_ROWS, hasPlayers, isPlayable, MAX_GUEST_NAME, MAX_PLAYERS_PER_PLAY } from '../lib/plays';
 import { latestReadDate, ordinal, summarizeReads, type ReadDraft, type ReadRow } from '../lib/reads';
-import { formatSeriesNumber } from '../lib/series';
+import { formatSeriesNumber, MAX_SERIES_NAME } from '../lib/series';
+import { ITEM_TEXT_LIMITS, MAX_DETAILS_JSON, MAX_LOAN_CONTACT, MAX_LOAN_NAME, MAX_LOAN_NOTE, MAX_REVIEW } from '../lib/limits';
 import { parseDetails } from '../lib/share';
 import { CUSTOM_FORM_MARKER, customInputName, describeCustomHistory, MAX_CUSTOM_TEXT, type CustomValue, type CustomValues } from '../lib/custom';
 import type { Candidate } from '../metadata';
@@ -264,13 +265,13 @@ export const BorrowedFrom: FC<{ itemId: number; borrows: Borrow[]; today: string
       ) : null}
       {open.length ? null : (
         <form method="post" action={`/items/${itemId}/borrow`} class="inline-form lend-form">
-          <input name="lender" placeholder="Borrowed from" aria-label="Borrowed from" required />
-          <input name="contact" placeholder="Contact (optional)" aria-label="Contact (optional)" />
+          <input name="lender" placeholder="Borrowed from" aria-label="Borrowed from" maxlength={MAX_LOAN_NAME} required />
+          <input name="contact" placeholder="Contact (optional)" aria-label="Contact (optional)" maxlength={MAX_LOAN_CONTACT} />
           <label>
             <span class="muted">Due back</span>
             <input type="date" name="dueOn" aria-label="Due back" />
           </label>
-          <input name="note" placeholder="Note (optional)" aria-label="Note (optional)" />
+          <input name="note" placeholder="Note (optional)" aria-label="Note (optional)" maxlength={MAX_LOAN_NOTE} />
           <button type="submit">Record borrow</button>
         </form>
       )}
@@ -527,7 +528,9 @@ export const ReadingSection: FC<{
   people: Person[];
   grouped: boolean;
   error?: string;
-}> = ({ item, reads, entries, today, viewer, people, grouped, error }) => {
+  // the error is about the book's missing page count: it links to the edit form, where the count is set (§16 #126)
+  errorEdit?: boolean;
+}> = ({ item, reads, entries, today, viewer, people, grouped, error, errorEdit }) => {
   const me = personalReading(item, reads, entries, viewer.id);
   const { mine, open } = me;
   const base = `/items/${item.id}`;
@@ -549,8 +552,24 @@ export const ReadingSection: FC<{
       {open || !mine.length ? (
         <form method="post" action={`${base}/progress`} class="inline-form" {...htmxTo(`${base}/progress`)}>
           {/* the id: htmx puts focus back on the page field after the section swaps (anything else, app.js) */}
-          <input id="reading-page" name="page" inputmode="numeric" pattern="[0-9]+" class="mono" size={6} placeholder="Page" aria-label="Page reached" required />
+          {/* a page, or a percentage of the book's page count (§16 #126): the text keyboard, since no numeric one has % */}
+          <input
+            id="reading-page"
+            name="page"
+            inputmode="text"
+            autocomplete="off"
+            pattern={PROGRESS_PATTERN}
+            class="mono"
+            size={9}
+            placeholder="Page or %"
+            aria-label="Page reached, or percentage read"
+            aria-describedby="reading-page-hint"
+            required
+          />
           {item.length ? <span class="muted">of {item.length}</span> : null}
+          <small id="reading-page-hint" class="muted">
+            {item.length ? 'A page, or how far as a percentage: 212 or 47%.' : 'A page. A percentage needs the book’s page count.'}
+          </small>
           {/* each form's own action is primary (a plain submit); Stop is secondary (.btn), Delete a danger action */}
           <button type="submit">Record</button>
         </form>
@@ -559,6 +578,12 @@ export const ReadingSection: FC<{
       {error ? (
         <p class="error" role="alert">
           {error}
+          {errorEdit ? (
+            <>
+              {' '}
+              <a href={`${base}/edit`}>Add its page count</a>
+            </>
+          ) : null}
         </p>
       ) : null}
 
@@ -993,7 +1018,15 @@ type ReviewLine = { id: number; userId: number | null; rating: number | null; re
  * writer and admins get Edit (rating and text, both empty deletes it) and Delete; admins also Move, to fix a review
  * credited to the wrong person. The viewer's own review is also what the edit form's rating and review fields hold.
  */
-export const ReviewsSection: FC<{ item: Item; reviews: ReviewLine[]; viewer: Viewer; people: Person[] }> = ({ item, reviews, viewer, people }) => {
+export const ReviewsSection: FC<{
+  item: Item;
+  reviews: ReviewLine[];
+  viewer: Viewer;
+  people: Person[];
+  // a review whose text was refused for its length (§16 #123): its form open, holding what was typed, pointing at the
+  // page's alert (`review-error`)
+  refused?: { id: number; text: string };
+}> = ({ item, reviews, viewer, people, refused }) => {
   const base = `/items/${item.id}`;
   const mineWritten = reviews.some((r) => r.userId === viewer.id);
   return (
@@ -1023,12 +1056,12 @@ export const ReviewsSection: FC<{ item: Item; reviews: ReviewLine[]; viewer: Vie
                 </p>
                 {r.review ? <p class="prewrap">{r.review}</p> : null}
                 {editable ? (
-                  <details class="read-edit">
+                  <details class="read-edit" open={refused?.id === r.id}>
                     <summary>Edit</summary>
                     <form method="post" action={`${base}/reviews/${r.id}`} class="review-form">
                       <RatingSelect value={r.rating} label="Rating" />
-                      <textarea name="review" rows={3} aria-label="Review">
-                        {r.review ?? ''}
+                      <textarea name="review" rows={3} aria-label="Review" maxlength={MAX_REVIEW} {...invalid(refused?.id === r.id && 'refused', 'review-error')}>
+                        {refused?.id === r.id ? refused.text : (r.review ?? '')}
                       </textarea>
                       <button type="submit">Save</button>
                     </form>
@@ -1556,6 +1589,8 @@ export const ItemForm: FC<{
   tags?: string[];
   selectedLibraryId?: number;
   error?: string;
+  /** The error is about this field's text — its `name` — which is longer than the field takes (§16 #123). */
+  errorField?: string | null;
   /** The error is the cover URL's: Discogs' image, which is never stored (§16 #67). */
   coverError?: boolean;
   photoError?: boolean; // the photo on the form isn't a picture that can be kept (§16 #73)
@@ -1578,7 +1613,7 @@ export const ItemForm: FC<{
   customFields?: CustomField[];
   custom?: CustomValues;
   customErrorField?: number | null;
-}> = ({ libraries, action, submitLabel, item, tags, selectedLibraryId, error, coverError, photoError, coverUrl, removeCover, perMember, series, seriesNames, money, editions, language, customFields, custom, customErrorField }) => {
+}> = ({ libraries, action, submitLabel, item, tags, selectedLibraryId, error, errorField, coverError, photoError, coverUrl, removeCover, perMember, series, seriesNames, money, editions, language, customFields, custom, customErrorField }) => {
   // a book being read again: status and dates describe its last finish, and the re-read is managed on its page
   const readingLocked = item?.mediaType === 'book' && !!item?.rereading;
   // a game or record takes plays, not reads: its form shows no status or reading dates (the Add form's type is picked
@@ -1595,6 +1630,11 @@ export const ItemForm: FC<{
   const details = parseDetails(item?.details);
   const reviewedIn = Array.isArray(details['reviewed_in']) ? (details['reviewed_in'] as string[]) : [];
   delete details['reviewed_in'];
+  // a text field's limit, as a help before anything is sent (the server's check is the rule — and counts characters,
+  // where a browser counts UTF-16 units), and the mark of the one a refusal is about (§16 #123)
+  const text = (name: string, max: number) => ({ maxlength: max, ...invalid(errorField === name && error, 'item-form-error') });
+  // a refusal about a text's length is about that field alone: status and dates aren't what was wrong
+  const readError = errorField ? undefined : error;
   return (
   <form method="post" action={action} class="form-card" enctype="multipart/form-data">
     {/* the form refuses only a read that doesn't add up: status and dates point at the reason */}
@@ -1627,16 +1667,16 @@ export const ItemForm: FC<{
     </div>
     <label>
       Title
-      <input name="title" required value={item?.title ?? ''} />
+      <input name="title" required value={item?.title ?? ''} {...text('title', ITEM_TEXT_LIMITS.title)} />
     </label>
     <label>
       Creators <small>(authors / designers / artists)</small>
-      <input name="creators" value={item?.creators ?? ''} />
+      <input name="creators" value={item?.creators ?? ''} {...text('creators', ITEM_TEXT_LIMITS.creators)} />
     </label>
     <div class="grid series-fields">
       <label>
         Series <small>(optional)</small>
-        <input name="seriesName" value={series?.name ?? ''} list="series-names" autocomplete="off" placeholder="The Expanse" />
+        <input name="seriesName" value={series?.name ?? ''} list="series-names" autocomplete="off" placeholder="The Expanse" {...text('seriesName', MAX_SERIES_NAME)} />
       </label>
       <label>
         Number in series
@@ -1660,11 +1700,11 @@ export const ItemForm: FC<{
     <div class="grid">
       <label>
         ISBN-13 / EAN
-        <input name="isbn13" value={item?.isbn13 ?? ''} inputmode="numeric" />
+        <input name="isbn13" value={item?.isbn13 ?? ''} inputmode="numeric" {...text('isbn13', ITEM_TEXT_LIMITS.isbn13)} />
       </label>
       <label>
         ISBN-10 / UPC
-        <input name="isbn10Upc" value={item?.isbn10Upc ?? ''} />
+        <input name="isbn10Upc" value={item?.isbn10Upc ?? ''} {...text('isbn10Upc', ITEM_TEXT_LIMITS.isbn10Upc)} />
       </label>
     </div>
     <div class="grid">
@@ -1680,15 +1720,15 @@ export const ItemForm: FC<{
       </label>
       <label>
         Original title <small>(as first published, in any script)</small>
-        <input name="originalTitle" value={item?.originalTitle ?? ''} />
+        <input name="originalTitle" value={item?.originalTitle ?? ''} {...text('originalTitle', ITEM_TEXT_LIMITS.originalTitle)} />
       </label>
       <label>
         Publisher / label
-        <input name="publisher" value={item?.publisher ?? ''} />
+        <input name="publisher" value={item?.publisher ?? ''} {...text('publisher', ITEM_TEXT_LIMITS.publisher)} />
       </label>
       <label>
         Published
-        <input name="published" value={item?.published ?? ''} placeholder="2019 or 2019-05-01" />
+        <input name="published" value={item?.published ?? ''} placeholder="2019 or 2019-05-01" {...text('published', ITEM_TEXT_LIMITS.published)} />
       </label>
       <label>
         Length <small>(pages / minutes / tracks)</small>
@@ -1698,7 +1738,7 @@ export const ItemForm: FC<{
     <FormatsFields mediaType={item?.mediaType ?? 'book'} formats={formatsOf(item ?? {})} />
     <label>
       Description
-      <textarea name="description" rows={4}>
+      <textarea name="description" rows={4} {...text('description', ITEM_TEXT_LIMITS.description)}>
         {item?.description ?? ''}
       </textarea>
     </label>
@@ -1714,7 +1754,7 @@ export const ItemForm: FC<{
       {noReading ? null : (
         <label>
           {perMember ? 'Your status' : 'Status'}
-          <select name="status" disabled={readingLocked} {...invalid(error, 'item-form-error')}>
+          <select name="status" disabled={readingLocked} {...invalid(readError, 'item-form-error')}>
             {/* only what a read can become from here (`offered`, §16 #41) */}
             {ITEM_STATUSES.filter(offered).map((st) => (
               <option value={st} selected={(item?.status ?? 'not_started') === st}>
@@ -1737,7 +1777,7 @@ export const ItemForm: FC<{
       <div class="grid">
         <label>
           Began
-          <input type="date" name="beganOn" value={item?.beganOn ?? ''} disabled={readingLocked} {...invalid(error, 'item-form-error')} />
+          <input type="date" name="beganOn" value={item?.beganOn ?? ''} disabled={readingLocked} {...invalid(readError, 'item-form-error')} />
         </label>
         <label>
           Completed
@@ -1747,7 +1787,7 @@ export const ItemForm: FC<{
             name="completedOn"
             value={item?.status === 'in_progress' ? '' : (item?.completedOn ?? '')}
             disabled={readingLocked}
-            {...invalid(error, 'item-form-error')}
+            {...invalid(readError, 'item-form-error')}
           />
         </label>
       </div>
@@ -1773,17 +1813,17 @@ export const ItemForm: FC<{
     {isRecord(item?.mediaType) ? <GradeFields media={item?.mediaCondition ?? null} sleeve={item?.sleeveCondition ?? null} /> : null}
     <label>
       Tags <small>(comma-separated)</small>
-      <input name="tags" value={tags?.join(', ') ?? ''} />
+      <input name="tags" value={tags?.join(', ') ?? ''} {...invalid(errorField === 'tags' && error, 'item-form-error')} />
     </label>
     <label>
       Location <small>(where it lives — never shown on share pages)</small>
-      <input name="location" value={item?.location ?? ''} placeholder="Study, 2nd shelf" autocomplete="off" />
+      <input name="location" value={item?.location ?? ''} placeholder="Study, 2nd shelf" autocomplete="off" {...text('location', ITEM_TEXT_LIMITS.location)} />
     </label>
     <CustomFieldInputs fields={customFields ?? []} values={custom ?? {}} error={error} errorField={customErrorField ?? null} />
     {money ? <PriceField {...money} item={item} /> : null}
     <label>
       {perMember ? 'Your review' : 'Review'}
-      <textarea name="review" rows={3}>
+      <textarea name="review" rows={3} {...text('review', ITEM_TEXT_LIMITS.review)}>
         {item?.review ?? ''}
       </textarea>
     </label>
@@ -1795,7 +1835,7 @@ export const ItemForm: FC<{
     </label>
     <label>
       Private notes <small>(never shown on share pages)</small>
-      <textarea name="notes" rows={3}>
+      <textarea name="notes" rows={3} {...text('notes', ITEM_TEXT_LIMITS.notes)}>
         {item?.notes ?? ''}
       </textarea>
     </label>
@@ -1810,9 +1850,9 @@ export const ItemForm: FC<{
       </label>
     ) : null}
     <EditionsFields mediaType={item?.mediaType ?? 'book'} editions={editions ?? []} />
-    <details>
+    <details open={errorField === 'details'}>
       <summary>Advanced: details JSON</summary>
-      <textarea name="details" rows={3} aria-label="Details JSON">
+      <textarea name="details" rows={3} aria-label="Details JSON" {...text('details', MAX_DETAILS_JSON)}>
         {JSON.stringify(details)}
       </textarea>
     </details>

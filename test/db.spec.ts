@@ -254,7 +254,8 @@ describe('bulk import', () => {
     const lib = await seedLibrary();
     const budget = { left: 100 };
     const many = Array.from({ length: 300 }, (_, i) => `tag-${i}`);
-    const ids = await importItems(budgeted(env.DB, budget), [{ item: { libraryId: lib.id, mediaType: 'book', title: 'Tagged', details: '{}' }, tags: many }]);
+    // a file's row takes at most 50 (§16 #123); a restore from the trash brings back however many were stored
+    const ids = await importItems(budgeted(env.DB, budget), [{ item: { libraryId: lib.id, mediaType: 'book', title: 'Tagged', details: '{}' }, tags: many }], [], [], { stored: true });
     expect(100 - budget.left).toBe(1);
     expect(await tagsForItem(env.DB, ids[0]!)).toHaveLength(300);
     await env.DB.prepare("CREATE TRIGGER fail_tags BEFORE INSERT ON item_tags BEGIN SELECT RAISE(ABORT, 'no tags today'); END").run();

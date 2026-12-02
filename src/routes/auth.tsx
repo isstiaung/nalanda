@@ -47,6 +47,7 @@ import { QR_BLANK } from './shares';
 import { invalid } from '../views/components';
 import { useI18n } from '../views/i18n';
 import { Brand, i18nOf, page, partial } from '../views/layout';
+import { longerThan, MAX_USERNAME } from '../lib/limits';
 
 const auth = new Hono<AppEnv>();
 
@@ -691,7 +692,7 @@ const SetupForm = ({ error, wrong = [], username }: { error?: string; wrong?: Se
         </label>
         <label>
           {t('login.username')}
-          <input name="username" value={username ?? ''} required autocomplete="username" {...invalid(wrong.includes('username') && error, 'setup-error')} />
+          <input name="username" value={username ?? ''} required autocomplete="username" maxlength={MAX_USERNAME} {...invalid(wrong.includes('username') && error, 'setup-error')} />
         </label>
         <label>
           {t('login.password')} <small>{t('setup.password_hint')}</small>
@@ -728,6 +729,7 @@ auth.post('/setup', async (c) => {
   const { t } = await i18nOf(c);
   const form = (error: string, wrong: SetupField[]) => page(c, t('setup.title'), <SetupForm error={error} wrong={wrong} username={username} />);
   if (!username || password.length < 8) return form(t('setup.invalid'), ['username', 'password']);
+  if (longerThan(username, MAX_USERNAME)) return form(t('members.username_long', { max: MAX_USERNAME }), ['username']); // §16 #123
   if (password !== confirm) return form(t('setup.mismatch'), ['confirm']);
   // then the session secret (§16 #101): a guess at it is counted first, ten an address in ten minutes, on a counter of
   // its own; the right one takes its try back
