@@ -18,9 +18,11 @@ in an hour is 5 million rows read**, D1's free allowance for a day, and the libr
 - **One index, and every statement reads a range of it.** `idx_login_attempts_at (attempted_at, ip, username)`
   (migration 0067). The statement that checks reads the window's rows once — `attempted_at > now − 10 min`, a range
   of the index, which carries the address and the name — and counts three things in that one pass with `FILTER`:
-  the address's, the name's, everyone's. The prune is the range before the hour. Taking a try back is by rowid. Both
-  statements say `INDEXED BY`, so a planner that would rather scan fails loudly instead. A test asks SQLite for the
-  plan of all four statements (`LOGIN_THROTTLE_SQL`) and refuses any that is not a `SEARCH`.
+  the address's, the name's, everyone's. The prune is the range before the hour. Taking a try back is by rowid. A test asks SQLite for the
+  plan of all four statements (`LOGIN_THROTTLE_SQL`) and refuses any that is not a `SEARCH`. The statements do
+  **not** say `INDEXED BY` (amended the day it was decided): with the hint, code running on a database without
+  migration 0067 — a migration step that failed, an older backup restored under newer code — refused every sign-in.
+  Without it such a database scans, as it did before, and people can still sign in; the test is what keeps the plan.
   - One index rather than one per count, because D1 counts an index entry as a row written: a recorded failure is
     2 rows written going in and 2 coming out, where three indexes would make it 8.
 - **An IPv6 address is counted by its /64** (`addressKey()`, `src/lib/client-address.ts`): the key is

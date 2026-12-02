@@ -940,14 +940,14 @@ export const LOGIN_THROTTLE_SQL = {
   record: `INSERT INTO login_attempts (ip, username)
          SELECT ?1, ?2
          FROM (SELECT count(*) FILTER (WHERE ip = ?1) AS by_ip, count(*) FILTER (WHERE username = ?2) AS by_name, count(*) AS in_all
-               FROM login_attempts INDEXED BY idx_login_attempts_at WHERE attempted_at > datetime('now', ?4)) w
+               FROM login_attempts WHERE attempted_at > datetime('now', ?4)) w
          WHERE w.by_ip < ?3
            AND (?5 = 0 OR w.by_name < ?3)
            AND (w.in_all < ?6 OR ?7 = 1 OR EXISTS (
                  SELECT 1 FROM users u JOIN recovery_codes r ON r.user_id = u.id AND r.session_key = u.session_key
                  WHERE u.username = ?2 AND r.code_hash = ?8))
          RETURNING rowid`,
-  prune: `DELETE FROM login_attempts INDEXED BY idx_login_attempts_at WHERE attempted_at < datetime('now', '-1 hour')`,
+  prune: `DELETE FROM login_attempts WHERE attempted_at < datetime('now', '-1 hour')`,
   forget: 'DELETE FROM login_attempts WHERE rowid = ?1',
   /** In the batch that signs someone in: the try taken back only if that batch's session was made. */
   takeBack: 'DELETE FROM login_attempts WHERE rowid = ?1 AND EXISTS (SELECT 1 FROM sessions WHERE id = ?2)',

@@ -339,3 +339,15 @@ describe('the ceiling across every address and name', () => {
     expect((await as({ id: account.id, name: 'admin', cookie, admin: true, sessionKey: account.sessionKey }, '/account')).status).toBe(200);
   });
 });
+
+describe('a database the index migration has not reached', () => {
+  it('still signs people in: the statements name no index, so they scan instead of failing', async () => {
+    await env.DB.prepare('DROP INDEX idx_login_attempts_at').run();
+    await createUser(env.DB, { username: 'asha', passwordHash: await hashPassword('correct horse battery'), role: 'admin', mustChangePassword: false });
+    const wrong = await post('/auth/login', { username: 'asha', password: 'nope' }, '192.0.2.9');
+    expect([wrong.status, wrong.text.includes(WRONG)]).toEqual([200, true]);
+    const right = await post('/auth/login', { username: 'asha', password: 'correct horse battery' }, '192.0.2.9');
+    expect(right.status).toBe(302);
+    expect(right.setCookie).toContain(SESSION_COOKIE);
+  });
+});

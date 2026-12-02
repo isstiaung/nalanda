@@ -38,8 +38,8 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   `country`. It changes no data and needs no backup; a request open across the upgrade shows "location unknown".
 - **Migration 0067** adds one index, `idx_login_attempts_at`, on the table of failed sign-in attempts. It changes no
   data and needs no backup. Failed attempts already counted against an IPv6 address are counted under the old key
-  and age out within the hour. The new code names that index, so sign-in needs the migration applied first — which
-  `npm run deploy` and a fork's Sync fork both do, in that order.
+  and age out within the hour. Sign-in works without the index too, only slower under attack, so a migration that
+  hasn't run yet never locks anyone out; `npm run deploy` and a fork's Sync fork apply it before the code.
 - **Migration 0063** adds one table, `play_players` (and two indexes); it changes no existing data, so no backup is
   needed for it beyond your usual one. `npm run deploy` (or a fork's Sync fork) applies it.
 - An export made after this release writes a play's players into the `plays` column
