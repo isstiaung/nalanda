@@ -21,6 +21,7 @@ export {
   updateSiteSettings,
 } from './queries/settings';
 export {
+  carryPushDevice,
   type DueThing,
   daysWithDue,
   dueOn,

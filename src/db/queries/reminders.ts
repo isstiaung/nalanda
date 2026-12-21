@@ -1,6 +1,6 @@
 // Reminders of due dates (ARCH.md §16 #130): the devices that asked for them, and what is due on a day — part of
 // src/db/queries.ts, which re-exports what the app uses (ARCH.md §13).
-import { SESSION_DAYS } from './accounts';
+import { type NewSession, SESSION_DAYS } from './accounts';
 
 export type PushDevice = { endpoint: string; origin: string; zone: string; checkedOn: string | null };
 
@@ -26,6 +26,20 @@ export async function savePushDevice(
 
 export async function removePushDevice(d1: D1Database, sessionId: string): Promise<void> {
   await d1.prepare('DELETE FROM push_devices WHERE session_id = ?1').bind(sessionId).run();
+}
+
+/**
+ * After a device's session is replaced — its member signed in again, or chose a new password there — its reminders go on
+ * under the new one, and never to someone else who signs in on the same browser. Never part of the batch that signs
+ * someone in, and never fails: a database without this table (an older backup) must still let people in.
+ */
+export async function carryPushDevice(d1: D1Database, ns: NewSession): Promise<void> {
+  if (!ns.replaces) return;
+  await d1
+    .prepare('UPDATE push_devices SET session_id = ?2 WHERE session_id = ?1 AND user_id = (SELECT user_id FROM sessions WHERE id = ?2)')
+    .bind(ns.replaces, ns.sid)
+    .run()
+    .catch(() => undefined);
 }
 
 /** Whether this session's device has reminders on, as a statement for the Account page's one batch. */

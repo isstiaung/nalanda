@@ -16,7 +16,8 @@ this one exception.
   shown; it is in the member's language; and a signed-out device can learn nothing. If the question fails, the
   notification says only "Nalanda" (a browser withdraws a subscription that shows nothing).
 - **Per device, off until turned on**, on Account. The row (`push_devices`) lives as long as its session (#98): signing
-  out, a timeout or a password change elsewhere ends it, a new password on the same device carries it over, and another
+  out, a timeout or a password change elsewhere ends it, a new password on the same device carries it over
+  (after the sign-in, never in its batch: a database without this table must still let people in, as #121 has it), and another
   member signing in there never inherits it.
 - **The browser names the address, so it is checked:** https, and only Google's, Mozilla's, Apple's and Microsoft's
   push services (`pushEndpoint()`), or the cron would post to any address a member typed.
