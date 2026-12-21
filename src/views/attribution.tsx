@@ -9,6 +9,7 @@ import type { FC } from 'hono/jsx';
 import type { MediaType } from '../db/schema';
 import { isRecord } from '../lib/condition';
 import { isBlank, releaseIdOf } from '../lib/pressing';
+import { useI18n } from './i18n';
 
 /** Only board games come from BoardGameGeek. */
 export const fromBgg = (item: { mediaType: MediaType }) => item.mediaType === 'boardgame';
@@ -18,7 +19,7 @@ export const fromBgg = (item: { mediaType: MediaType }) => item.mediaType === 'b
  * through to BGG shouldn't carry it — the app's referrer policy already strips it to the origin; this sends nothing.
  */
 export const BggCredit: FC = () => (
-  <a href="https://boardgamegeek.com/" class="bgg-credit" rel="noreferrer" title="Board game data from BoardGameGeek">
+  <a href="https://boardgamegeek.com/" class="bgg-credit" rel="noreferrer" title={useI18n().t('credit.bgg')}>
     <picture>
       <source srcset="/bgg/powered-by-bgg-reversed-rgb.svg" media="(prefers-color-scheme: dark)" />
       <img src="/bgg/powered-by-bgg-rgb.svg" alt="Powered by BGG" width="144" height="32" />
@@ -73,12 +74,13 @@ export function discogsLink(item: { mediaType: MediaType; details: Record<string
  * "Data provided by Discogs.", linked to the page the data is on. No `nofollow`, which the terms forbid, and no new
  * tab. `noreferrer`, as BGG's link has: on a share page the address is the share's token, and a click through to
  * Discogs shouldn't carry it; it has nothing to do with ranking credit. The hidden words, after the terms' own, tell
- * a screen reader where the link goes.
+ * a screen reader where the link goes, and those are in the page's language; the terms' words, here and in the notice
+ * and BGG's logo above, are the same in every one (§16 #93).
  */
 export const DiscogsCredit: FC<{ href: string }> = ({ href }) => (
   <a href={href} class="discogs-credit" rel="noreferrer">
     Data provided by Discogs.
-    <span class="sr-only">{href === discogsUrl(null) ? ' Discogs home page' : ' This release on discogs.com'}</span>
+    <span class="sr-only"> {useI18n().t(href === discogsUrl(null) ? 'credit.discogs_home' : 'credit.discogs_release')}</span>
   </a>
 );
 

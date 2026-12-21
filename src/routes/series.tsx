@@ -9,26 +9,26 @@ import { catalogMatches, getSeries, listLibraries, listSeries, seriesWithVolumes
 import type { Series } from '../db/schema';
 import type { AppEnv } from '../env';
 import { cleanSeriesName, countRanges, formatRanges, inRanges, MAX_SERIES_NAME, missingNumbers, nextUp, parseSeriesTotal, seriesKey, seriesNameProblem } from '../lib/series';
-import { tooLongSentence } from '../lib/limits';
 import { invalid } from '../views/components';
 import { cspAllowImages } from '../lib/csp';
 import { PREVIEW_IMAGE_SOURCES } from '../metadata/provider';
 import { page } from '../views/layout';
-import { GapsLine, NextUpLine, positionLabel, VolumeLedger } from '../views/series';
+import { GapsLine, NextUpLine, VolumeLedger } from '../views/series';
 import { writerOf } from './items';
 
 const series = new Hono<AppEnv>();
 
 series.get('/series', async (c) => {
   const all = await listSeries(c.env.DB);
+  const { t, n } = c.get('i18n');
   return page(
     c,
-    'Series',
+    t('nav.series'),
     <>
       <div class="page-head">
         <div>
-          <h1>Series</h1>
-          <span class="sub">{all.length} SERIES</span>
+          <h1>{t('nav.series')}</h1>
+          <span class="sub">{n('series.sub', all.length)}</span>
         </div>
       </div>
       {all.length ? (
@@ -42,12 +42,11 @@ series.get('/series', async (c) => {
                   {s.name}
                 </a>
                 <span class="mono muted">
-                  {s.volumes} {s.volumes === 1 ? 'volume' : 'volumes'}
-                  {s.total ? ` of ${s.total}` : ''}
+                  {s.total ? n('series.volumes_of', s.volumes, { total: s.total }) : n('series.volumes', s.volumes)}
                 </span>
                 {gaps ? (
-                  <span class="pill ghost" title={`Missing ${formatRanges(missing)}`}>
-                    {gaps} missing
+                  <span class="pill ghost" title={t('series.missing_numbers', { numbers: formatRanges(missing) })}>
+                    {t('series.gaps', { count: gaps })}
                   </span>
                 ) : null}
               </li>
@@ -55,7 +54,7 @@ series.get('/series', async (c) => {
           })}
         </ol>
       ) : (
-        <p class="muted">No series yet. Give a book its series on its edit form — or add one Open Library knows.</p>
+        <p class="muted">{t('series.none')}</p>
       )}
     </>,
   );
@@ -115,6 +114,7 @@ async function seriesPage(c: Context<AppEnv>, id: number, { error, nameError, se
   // a look-up's cards show Open Library's own cover previews: this page's policy names the providers' image hosts (§16 #118)
   if (found) cspAllowImages(c, PREVIEW_IMAGE_SOURCES);
   const { series: s } = found_;
+  const { t, n } = c.get('i18n');
   // the cards' shelves and the shelf each type starts on: read only when a look-up has cards to offer, and the list
   // handed to page() for the sidebar rather than read a second time (§16 #68)
   const cards = found && !('failed' in found) ? found.gaps.length + found.elsewhere.length : 0;
@@ -122,33 +122,28 @@ async function seriesPage(c: Context<AppEnv>, id: number, { error, nameError, se
   const foundBlock = found && 'failed' in found ? (
     <section id="series-found" class="detail-section">
       <p class="error" role="alert">
-        Open Library didn’t answer — try again in a moment.
+        {t('discover.failed')}
       </p>
     </section>
   ) : found ? (
     <section id="series-found" class="detail-section" aria-labelledby="series-found-head">
       <p class="eyebrow" id="series-found-head">
-        From Open Library: {found.gaps.length} {found.gaps.length === 1 ? 'volume fills' : 'volumes fill'} a gap
-        {found.elsewhere.length ? ` · ${found.elsewhere.length} with no number it knows` : ''}
-        {found.here ? ` · ${found.here} already here` : ''}
+        {n('series.found', found.gaps.length)}
+        {found.elsewhere.length ? ` · ${t('series.found_no_number', { count: found.elsewhere.length })}` : ''}
+        {found.here ? ` · ${t('discover.here', { count: found.here })}` : ''}
       </p>
       {found.gaps.length + found.elsewhere.length === 0 ? (
-        <p class="muted">
-          Open Library lists nothing for this series that isn’t here already — or doesn’t know the series by this name. Your
-          numbering stands either way.
-        </p>
+        <p class="muted">{t('series.found_nothing')}</p>
       ) : null}
       {found.gaps.map(({ candidate, held }) => (
         <CandidateCard candidate={candidate} libraries={libs ?? []} inCatalog={held} shelfFor={shelfFor} />
       ))}
-      {found.elsewhere.length ? <p class="eyebrow">Without a number Open Library knows</p> : null}
+      {found.elsewhere.length ? <p class="eyebrow">{t('series.without_number')}</p> : null}
       {found.elsewhere.map(({ candidate, held }) => (
         <CandidateCard candidate={candidate} libraries={libs ?? []} inCatalog={held} shelfFor={shelfFor} />
       ))}
       <p class="muted form-note">
-        Each is offered with this series’ name and the number Open Library gives it; what you have numbered yourself is
-        never changed, and a number you already hold isn’t offered again. Open Library listed {found.gaps.length + found.elsewhere.length + found.here}{' '}
-        {found.gaps.length + found.elsewhere.length + found.here === 1 ? 'work' : 'works'} for this series, of at most {FIND_LIMIT} asked for: a long series may be missing some.
+        {t('series.found_note')} {n('series.found_listed', found.gaps.length + found.elsewhere.length + found.here, { max: FIND_LIMIT })}
       </p>
     </section>
   ) : null;
@@ -167,9 +162,8 @@ async function seriesPage(c: Context<AppEnv>, id: number, { error, nameError, se
         <div>
           <h1>{s.name}</h1>
           <span class="sub">
-            SERIES · {volumes.length} {volumes.length === 1 ? 'VOLUME' : 'VOLUMES'}
-            {s.total ? ` OF ${s.total}` : ''}
-            {finished ? ` · ${finished} FINISHED BY YOU` : ''}
+            {s.total ? n('series.page_sub_of', volumes.length, { total: s.total }) : n('series.page_sub', volumes.length)}
+            {finished ? ` · ${t('names.finished_by_you', { count: finished })}` : ''}
           </span>
         </div>
       </div>
@@ -180,27 +174,27 @@ async function seriesPage(c: Context<AppEnv>, id: number, { error, nameError, se
             result can be reloaded and come back to */}
         <form method="get" action={`/series/${s.id}/find`} class="inline-form series-find">
           <button type="submit" class="btn">
-            {found ? 'Looked up on Open Library' : 'Find the missing volumes on Open Library'}
+            {t(found ? 'series.looked_up' : 'series.find')}
           </button>
         </form>
       </div>
       <VolumeLedger volumes={volumes} missing={missing} />
       {foundBlock}
       <details class="series-edit" open={!!error}>
-        <summary>Edit series</summary>
+        <summary>{t('series.edit')}</summary>
         {error ? <p class="error" role="alert" id="series-error">{error}</p> : null}
         <form method="post" action={`/series/${s.id}`} class="form-card">
           <div class="grid">
             <label>
-              Name <small>(a name another series has merges the two)</small>
+              {t('series.name')} <small>{t('series.name_hint')}</small>
               <input name="name" required value={sent?.name ?? s.name} maxlength={MAX_SERIES_NAME} {...invalid(nameError && error, 'series-error')} />
             </label>
             <label>
-              Volumes in the series <small>(blank if not known)</small>
+              {t('series.total')} <small>{t('series.total_hint')}</small>
               <input name="total" value={sent?.total ?? (s.total ? String(s.total) : '')} inputmode="numeric" pattern="\d{1,4}" />
             </label>
           </div>
-          <button type="submit">Save series</button>
+          <button type="submit">{t('series.save')}</button>
         </form>
       </details>
     </>,
@@ -249,15 +243,19 @@ series.post('/series/:id', async (c) => {
   if (!/^\d{1,15}$/.test(raw)) return c.notFound();
   const id = Number(raw);
   if (!(await getSeries(c.env.DB, id))) return c.notFound();
+  const { t } = c.get('i18n');
   const body = await c.req.parseBody();
   const sent = { name: String(body['name'] ?? ''), total: String(body['total'] ?? '') };
   // a name longer than a series' may be is refused as typed, never cut to fit (§16 #123)
   const long = seriesNameProblem(sent.name);
-  if (long) return seriesPage(c, id, { error: tooLongSentence(long), nameError: true, sent });
+  if (long) {
+    const error = t('series.error_long', { length: long.length.toLocaleString('en-US'), max: long.max.toLocaleString('en-US') });
+    return seriesPage(c, id, { error, nameError: true, sent });
+  }
   const name = cleanSeriesName(sent.name);
   const total = parseSeriesTotal(sent.total);
-  if (!name) return seriesPage(c, id, { error: 'A series needs a name. To take a book out of it, clear the series on the book.', sent });
-  if (total === undefined) return seriesPage(c, id, { error: 'The number of volumes is a whole number from 1 to 9999, or blank.', sent });
+  if (!name) return seriesPage(c, id, { error: t('series.error_name'), sent });
+  if (total === undefined) return seriesPage(c, id, { error: t('series.error_total'), sent });
   const now = await updateSeries(c.env.DB, id, name, total, writerOf(c)); // a merge moves volumes: their history names who (§16 #84)
   return c.redirect(`/series/${now ?? id}`);
 });

@@ -7,11 +7,12 @@ import { deleteGoal, getGoal, getSiteSettings, getUserById, goalsOf, listPeople,
 import type { AppEnv } from '../env';
 import { MAX_GOAL_TARGET, parseGoalTarget, settableYears } from '../lib/goals';
 import { GoalMeter } from '../views/components';
+import { useI18n } from '../views/i18n';
 import { page, todayOf } from '../views/layout';
 
 const goals = new Hono<AppEnv>();
 
-const notYours = (c: Context<AppEnv>) => c.text('That reading goal is someone else’s: only they or an admin can change it.', 403);
+const notYours = (c: Context<AppEnv>) => c.text(c.get('i18n').t('goals.not_yours'), 403);
 
 type PageProps = {
   whose: { id: number; username: string };
@@ -31,6 +32,7 @@ type PageProps = {
 };
 
 const GoalsPage: FC<PageProps> = ({ whose, self, me, admin, people, list, today, shared, error, year, target }) => {
+  const { t } = useI18n();
   const years = settableYears(today);
   const chosenYear = year ?? years[0]!;
   const current = list.find((g) => g.year === chosenYear);
@@ -39,34 +41,34 @@ const GoalsPage: FC<PageProps> = ({ whose, self, me, admin, people, list, today,
     <>
       <div class="page-head">
         <div>
-          <h1>Reading goals</h1>
-          <span class="sub">BOOKS FINISHED IN A YEAR</span>
+          <h1>{t('nav.goals')}</h1>
+          <span class="sub">{t('goals.sub')}</span>
         </div>
       </div>
       {admin && people.length > 1 ? (
         <form method="get" action="/goals" class="inline-form goal-member">
           <label>
-            Member{' '}
+            {t('goals.member')}{' '}
             <select name="member">
               {people.map((p) => (
                 <option value={String(p.id)} selected={p.id === whose.id}>
-                  {p.id === me ? `${p.username} (you)` : p.username}
+                  {p.id === me ? t('picker.you', { name: p.username }) : p.username}
                 </option>
               ))}
             </select>
           </label>
           <button type="submit" class="btn">
-            Show
+            {t('picker.show')}
           </button>
         </form>
       ) : null}
       <article class="panel form-card" id="goal-form">
-        <p class="eyebrow">{self ? 'Your goal' : `${whose.username}’s goal`}</p>
+        <p class="eyebrow">{self ? t('goals.your_goal') : t('goals.their_goal', { name: whose.username })}</p>
         {error ? <p class="error" role="alert">{error}</p> : null}
         <form method="post" action={`/goals${query}`} class="goal-form">
           <input type="hidden" name="userId" value={String(whose.id)} />
           <label>
-            Year
+            {t('column.year')}
             <select name="year">
               {years.map((y) => (
                 <option value={String(y)} selected={y === chosenYear}>
@@ -76,7 +78,7 @@ const GoalsPage: FC<PageProps> = ({ whose, self, me, admin, people, list, today,
             </select>
           </label>
           <label>
-            Books
+            {t('goals.books')}
             <input
               type="number"
               name="target"
@@ -87,34 +89,31 @@ const GoalsPage: FC<PageProps> = ({ whose, self, me, admin, people, list, today,
               value={target ?? (current ? String(current.target) : '')}
             />
           </label>
-          <button type="submit">Save goal</button>
+          <button type="submit">{t('goals.save')}</button>
         </form>
         <p class="muted form-note">
-          Every book {self ? 'you finish' : 'they finish'} with an end date in that year counts, a re-read too. Records and
-          board games don’t, and nor does a finish with no date. Setting a new number keeps the count.
-          {shared
-            ? ' Connected households following a view of your books see when a goal is set, passes halfway and is reached, signed with the display name — never which book or when it was read.'
-            : ''}
+          {self ? t('goals.note_yours') : t('goals.note_theirs')}
+          {shared ? ` ${t('goals.note_shared')}` : ''}
         </p>
       </article>
       <section>
-        <p class="eyebrow">{self ? 'Your goals' : `${whose.username}’s goals`}</p>
+        <p class="eyebrow">{self ? t('goals.your_goals') : t('goals.their_goals', { name: whose.username })}</p>
         {list.length ? (
           <ul class="goal-list">
             {list.map((g) => (
               <li>
                 <div class="goal-year mono">{g.year}</div>
                 <GoalMeter count={g.count} target={g.target} year={g.year} today={today} />
-                <form method="post" action={`/goals/${g.id}/delete${query}`} class="inline" data-confirm={`Delete the ${g.year} goal?`}>
+                <form method="post" action={`/goals/${g.id}/delete${query}`} class="inline" data-confirm={t('goals.delete_confirm', { year: g.year })}>
                   <button type="submit" class="btn">
-                    Delete
+                    {t('item.delete')}
                   </button>
                 </form>
               </li>
             ))}
           </ul>
         ) : (
-          <p class="muted">No goals yet.</p>
+          <p class="muted">{t('goals.none')}</p>
         )}
       </section>
     </>
@@ -145,7 +144,7 @@ async function render(c: Context<AppEnv>, memberId: number, extra: Pick<PageProp
   c.status(status);
   return page(
     c,
-    'Reading goals',
+    c.get('i18n').t('nav.goals'),
     <GoalsPage
       whose={whose}
       self={memberId === user.id}
@@ -162,22 +161,23 @@ async function render(c: Context<AppEnv>, memberId: number, extra: Pick<PageProp
 
 goals.get('/goals', async (c) => {
   const memberId = whoseGoals(c, c.req.query('member'));
-  if (memberId === null) return c.text('You can see and set only your own reading goals.', 403);
+  if (memberId === null) return c.text(c.get('i18n').t('goals.see_own'), 403);
   return render(c, memberId);
 });
 
 goals.post('/goals', async (c) => {
+  const { t } = c.get('i18n');
   const body = await c.req.parseBody();
   const memberId = whoseGoals(c, typeof body['userId'] === 'string' ? body['userId'] : undefined);
-  if (memberId === null) return c.text('You can set only your own reading goal: an admin can set anyone’s.', 403);
+  if (memberId === null) return c.text(t('goals.set_own'), 403);
   const year = Number(body['year']);
   const rawTarget = typeof body['target'] === 'string' ? body['target'] : '';
   const target = parseGoalTarget(rawTarget);
   if (!settableYears(todayOf(c)).includes(year)) {
-    return render(c, memberId, { error: 'A goal can be set for this year or next.', target: rawTarget }, 400);
+    return render(c, memberId, { error: t('goals.error_year'), target: rawTarget }, 400);
   }
   if (target === null) {
-    return render(c, memberId, { error: `Give a number of books from 1 to ${MAX_GOAL_TARGET}.`, year, target: rawTarget }, 400);
+    return render(c, memberId, { error: t('goals.error_target', { max: MAX_GOAL_TARGET }), year, target: rawTarget }, 400);
   }
   const user = c.get('user');
   if (!(await setGoal(c.env.DB, memberId, year, target, { id: user.id, admin: user.role === 'admin' }))) return c.notFound();

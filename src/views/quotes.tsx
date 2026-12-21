@@ -3,7 +3,8 @@
 import type { FC } from 'hono/jsx';
 import type { QuoteEntry } from '../db/queries';
 import { ledgerDate } from '../lib/dates';
-import { personName, type Person, type Viewer } from './components';
+import type { Person, Viewer } from './components';
+import { useI18n } from './i18n';
 
 export const QuotesSection: FC<{ itemId: number; quotes: QuoteEntry[]; viewer: Viewer; people: Person[]; error?: string }> = ({
   itemId,
@@ -12,10 +13,12 @@ export const QuotesSection: FC<{ itemId: number; quotes: QuoteEntry[]; viewer: V
   people,
   error,
 }) => {
+  const { t } = useI18n();
+  const nameOf = (id: number | null) => people.find((p) => p.id === id)?.username ?? t('now.former_member');
   const base = `/items/${itemId}/quotes`;
   return (
     <div class="detail-section" id="quotes">
-      <p class="eyebrow">Quotes and highlights</p>
+      <p class="eyebrow">{t('quotes.section')}</p>
       {error ? (
         <p class="error" role="alert" id="quote-error">
           {error}
@@ -33,37 +36,37 @@ export const QuotesSection: FC<{ itemId: number; quotes: QuoteEntry[]; viewer: V
                   <span class={mine ? 'reviewer reviewer-self' : 'reviewer'}>
                     {mine ? (
                       <>
-                        You <span class="muted">· {personName(people, q.userId)}</span>
+                        {t('now.you')} <span class="muted">· {nameOf(q.userId)}</span>
                       </>
                     ) : (
-                      personName(people, q.userId)
+                      nameOf(q.userId)
                     )}
                   </span>
                   {q.page ? <span class="mono muted">{q.page}</span> : null}
                   <span class="mono muted">{ledgerDate(q.at)}</span>
                   {q.source === 'kindle' ? <span class="pill ghost">Kindle</span> : null}
-                  {q.shared ? <span class="pill">Shared</span> : null}
+                  {q.shared ? <span class="pill">{t('visibility.shared')}</span> : null}
                 </p>
                 {q.note ? <p class="quote-note prewrap">{q.note}</p> : null}
                 {editable ? (
                   <details class="read-edit">
-                    <summary>Edit</summary>
+                    <summary>{t('item.edit')}</summary>
                     <form method="post" action={`${base}/${q.id}`} class="quote-form">
-                      <textarea name="text" rows={3} aria-label="Quote" required>
+                      <textarea name="text" rows={3} aria-label={t('quotes.quote')} required>
                         {q.text}
                       </textarea>
-                      <input name="where" value={q.page ?? ''} placeholder="Page or location" aria-label="Page or location" class="mono" />
-                      <textarea name="note" rows={2} aria-label="Your note" placeholder="Your note (optional)">
+                      <input name="where" value={q.page ?? ''} placeholder={t('quotes.where')} aria-label={t('quotes.where')} class="mono" />
+                      <textarea name="note" rows={2} aria-label={t('quotes.note')} placeholder={t('quotes.note_optional')}>
                         {q.note ?? ''}
                       </textarea>
                       <label class="inline-check">
-                        <input type="checkbox" name="shared" value="1" checked={q.shared} /> Show on share pages
+                        <input type="checkbox" name="shared" value="1" checked={q.shared} /> {t('members.fields_on_shares')}
                       </label>
-                      <button type="submit">Save</button>
+                      <button type="submit">{t('members.save')}</button>
                     </form>
-                    <form method="post" action={`${base}/${q.id}/delete`} class="inline-form" data-confirm={mine ? 'Delete your quote?' : `Delete ${personName(people, q.userId)}’s quote?`}>
+                    <form method="post" action={`${base}/${q.id}/delete`} class="inline-form" data-confirm={mine ? t('quotes.delete_yours') : t('quotes.delete_theirs', { name: nameOf(q.userId) })}>
                       <button type="submit" class="btn-danger">
-                        Delete
+                        {t('item.delete')}
                       </button>
                     </form>
                   </details>
@@ -74,20 +77,17 @@ export const QuotesSection: FC<{ itemId: number; quotes: QuoteEntry[]; viewer: V
         </ol>
       ) : null}
       <details class="read-edit quote-add" open={!!error}>
-        <summary>Add a quote</summary>
+        <summary>{t('quotes.add_one')}</summary>
         <form method="post" action={base} class="quote-form">
-          <textarea name="text" rows={3} aria-label="Quote" placeholder="A line worth keeping" required></textarea>
-          <input name="where" placeholder="Page or location" aria-label="Page or location" class="mono" />
-          <textarea name="note" rows={2} aria-label="Your note" placeholder="Your note (optional)"></textarea>
+          <textarea name="text" rows={3} aria-label={t('quotes.quote')} placeholder={t('quotes.placeholder')} required></textarea>
+          <input name="where" placeholder={t('quotes.where')} aria-label={t('quotes.where')} class="mono" />
+          <textarea name="note" rows={2} aria-label={t('quotes.note')} placeholder={t('quotes.note_optional')}></textarea>
           <label class="inline-check">
-            <input type="checkbox" name="shared" value="1" /> Show on share pages
+            <input type="checkbox" name="shared" value="1" /> {t('members.fields_on_shares')}
           </label>
-          <button type="submit">Add quote</button>
+          <button type="submit">{t('quotes.add')}</button>
         </form>
-        <p class="muted form-note">
-          Yours, private until you tick “Show on share pages” — then the quote and its page appear on any share link that
-          shows this book, signed with your display name while names are on there. Your note never leaves the app.
-        </p>
+        <p class="muted form-note">{t('quotes.add_note', { showOnShares: t('members.fields_on_shares') })}</p>
       </details>
     </div>
   );

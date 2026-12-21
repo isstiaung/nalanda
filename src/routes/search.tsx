@@ -3,6 +3,7 @@ import { listLibraries, listPeople, searchItems, shelfFlags } from '../db/querie
 import type { AppEnv } from '../env';
 import { ItemTable } from '../views/components';
 import { BulkBar, BulkNotice } from '../views/bulk';
+import { Fill } from '../views/i18n';
 import { page } from '../views/layout';
 import { parseReadBy, readByValue, ReadByMenu } from './libraries';
 
@@ -35,52 +36,65 @@ search.get('/search', async (c) => {
   const qs = params.toString();
   const back = `/search${qs ? `?${qs}` : ''}`;
 
+  const { t, n } = c.get('i18n');
   return page(
     c,
-    q ? `Search: ${q}` : 'Search',
+    q ? t('search.title_for', { q }) : t('nav.search'),
     <>
       <div class="page-head">
         <div>
-          <h1>Search</h1>
+          <h1>{t('nav.search')}</h1>
           {q ? (
             <span class="sub">
-              {capped ? `THE ${items.length} BEST` : items.length} {items.length === 1 ? 'RESULT' : 'RESULTS'} FOR “{q.toUpperCase()}”
+              {capped ? t('search.sub_best', { count: items.length, q: q.toUpperCase() }) : n('search.sub', items.length, { q: q.toUpperCase() })}
             </span>
           ) : (
-            <span class="sub">TITLES · CREATORS · DESCRIPTIONS · NOTES · LOCATIONS</span>
+            <span class="sub">{t('search.sub_covers')}</span>
           )}
         </div>
       </div>
       <BulkNotice query={c.req.query()} libraries={libs} />
       <form method="get" action="/search" role="search" class={people.length > 1 ? 'search-by-reader' : undefined}>
         {/* eslint-disable-next-line no-restricted-syntax -- this page is a search box: typing is why you came */}
-        <input type="search" name="q" value={q} placeholder="Search the catalog…" aria-label="Search the catalog" aria-describedby="search-help" autofocus />
+        <input type="search" name="q" value={q} placeholder={t('search.placeholder')} aria-label={t('search.label')} aria-describedby="search-help" autofocus />
         {people.length > 1 || reader ? (
           <>
             <ReadByMenu value={readBy} me={user.id} people={people} />
             {/* the form's own action: a plain submit */}
-            <button type="submit">Search</button>
+            <button type="submit">{t('add.search')}</button>
           </>
         ) : null}
       </form>
       <p class="muted form-note search-help" id="search-help">
-        Narrow with <code>author:</code>, <code>title:</code>, <code>tag:</code>, <code>status:</code> (unread, reading, read, abandoned),{' '}
-        <code>year:</code> (2019, or 2010-2019), <code>lang:</code> (a code or a name) and <code>type:</code> (book, game, record). Quote a phrase:{' '}
-        <code>author:"le guin"</code>. Operators can stand alone — <code>tag:fantasy status:unread</code> lists by title.
+        {/* the operators, and the values they take, are what the search reads: the same in every language */}
+        <Fill
+          text={t('search.help')}
+          with={{
+            author: <code>author:</code>,
+            title: <code>title:</code>,
+            tag: <code>tag:</code>,
+            status: <code>status:</code>,
+            statuses: 'unread, reading, read, abandoned',
+            year: <code>year:</code>,
+            lang: <code>lang:</code>,
+            type: <code>type:</code>,
+            types: 'book, game, record',
+            phrase: <code>author:"le guin"</code>,
+            alone: <code>tag:fantasy status:unread</code>,
+          }}
+        />
       </p>
       {q ? (
         items.length ? (
           <>
             <ItemTable items={items} onLoanIds={onLoanIds} wantedIds={wantedIds} borrowedIds={borrowedIds} libraryNames={libraryNames} selectable />
             {capped ? (
-              <p class="muted form-note">
-                Showing the {SEARCH_LIMIT} best matches — there may be more. Add a word to narrow the search, or filter a shelf.
-              </p>
+              <p class="muted form-note">{t('search.capped', { count: SEARCH_LIMIT })}</p>
             ) : null}
             <BulkBar back={back} admin={user.role === 'admin'} libraries={libs} />
           </>
         ) : (
-          <p class="muted">Nothing found for “{q}”. Search covers titles, creators, descriptions, notes, and locations — and the operators above.</p>
+          <p class="muted">{t('search.none', { q })}</p>
         )
       ) : null}
     </>,
