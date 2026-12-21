@@ -29,7 +29,6 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 - The page that confirms a bulk delete said it could not be undone. Deleted items wait in the trash for 30 days, and it
   now says so.
 - A household's own translation file can be up to 512 KB: a full Tamil one had outgrown the old limit of 200 KB.
-
 - **Backups now include covers and display fonts.** A cover photographed with a phone, or an uploaded font, was kept
   only in Cloudflare's storage: losing that lost it for good. `npm run backup` now also fetches every cover and font
   into `backups/objects/`, only new ones after the first run, and `npm run restore:objects` puts them back
