@@ -21,6 +21,7 @@ import {
 } from '../db/federation';
 import { isGoalKind, type ActivityKind, type Comment, type GoalKind } from '../db/schema';
 import type { AppEnv } from '../env';
+import type { Translator } from '../i18n';
 import { refreshInBackground } from '../federation/background';
 import { FEED_PAGE_BYTES, FEED_PAGE_ENTRIES, RECENT_COMMENT_DAYS } from '../federation/config';
 import { coverUrl, parseFeedGoal, parseFeedItem, type FeedGoal, type FeedItem } from '../federation/items';
@@ -28,6 +29,7 @@ import { goalPercent } from '../lib/goals';
 import { loadIdentity } from '../federation/keys';
 import { CoverFallback, ProgressFill, stars } from '../views/components';
 import { cspAllowImages } from '../lib/csp';
+import { Fill, mediaCount, useI18n } from '../views/i18n';
 import { page, ShownPost, shownAnswer } from '../views/layout';
 import { CommentForm, CommentView } from './comments';
 import { ledgerDate } from '../lib/dates';
@@ -171,9 +173,6 @@ function runs(cards: AnyCard[]): AnyCard[][] {
   return out;
 }
 
-const VERB_ORDER: ActivityKind[] = ['started', 'progress', 'finished', 'rated', 'reviewed'];
-const VERB: Record<ActivityKind, string> = { started: 'started', progress: 'reading', finished: 'finished', rated: 'rated', reviewed: 'reviewed' };
-
 /**
  * A book finished before and being read again (§16 #41): its newest page belongs to a read with a finished one
  * before it, and no finish has come since. Its earlier finish stays shared all the while — the book is still
@@ -184,28 +183,71 @@ function rereading(card: Card): boolean {
   return !!newest && (card.progressReadCount ?? 0) >= 1 && (card.finishedAt === null || newest.published > card.finishedAt);
 }
 
-function verbs(card: Card): string {
+/**
+ * What the card's entries say happened, as the end of a sentence's key: every combination is a sentence of its own in
+ * the strings table (`feed.did_finished_rated`, `feed.by_finished_rated`), so each language orders and joins it itself.
+ */
+function happened(card: Card) {
   const again = rereading(card);
-  const list = VERB_ORDER.filter((k) => card.kinds.has(k))
-    // once a book is finished its progress is the story of how, not what's happening now — unless it's a re-read,
-    // when the earlier finish is the old news
-    .filter((k) => !(k === 'progress' && card.kinds.has('finished') && !again) && !(k === 'finished' && again))
-    // a start says less than the pages or the finish that followed it
-    .filter((k) => !(k === 'started' && (card.kinds.has('progress') || card.kinds.has('finished'))))
-    .map((k) =>
-      k === 'progress' && again ? 're-reading' : k === 'finished' && (card.finishedReadCount ?? 0) >= 2 ? 'finished again' : VERB[k],
-    );
-  return list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : (list[0] ?? '');
+  const { kinds } = card;
+  // once a book is finished its progress is the story of how, not what's happening now — unless it's a re-read,
+  // when the earlier finish is the old news. And a start says less than the pages or the finish that followed it.
+  const first =
+    kinds.has('finished') && !again
+      ? (card.finishedReadCount ?? 0) >= 2
+        ? 'finished_again'
+        : 'finished'
+      : kinds.has('progress')
+        ? again
+          ? 'rereading'
+          : 'reading'
+        : kinds.has('started')
+          ? 'started'
+          : null;
+  const then = kinds.has('rated') ? (kinds.has('reviewed') ? 'rated_reviewed' : 'rated') : kinds.has('reviewed') ? 'reviewed' : null;
+  if (first && then) return `${first}_${then}` as const;
+  return first ?? then;
 }
+
+/**
+ * A feed sentence with its two slots — `{by}`, a member of the other household, and `{title}` — each in its own
+ * element, and the words around them muted, wherever the language puts them. Both are another household's words:
+ * escaped text, like everything else here.
+ */
+const FeedLine: FC<{ text: string; by?: string | null; title?: string }> = ({ text, by, title }) => {
+  const parts = text.split(/\{(by|title)\}/); // text, slot, text, slot, …, text
+  return (
+    <>
+      {parts.map((part, i) => {
+        if (i % 2 === 1) {
+          // the space after a name sits inside its span
+          return part === 'by' ? <span class="feed-by">{`${by ?? ''}${/^\s/.test(parts[i + 1]!) ? ' ' : ''}`}</span> : <strong>{title}</strong>;
+        }
+        const words = part.trim();
+        const before = i > 0 && parts[i - 1] === 'by' ? '' : /^\s*/.exec(part)![0];
+        if (!words) return before;
+        return (
+          <>
+            {before}
+            <span class="muted">{words}</span>
+            {/\s*$/.exec(part)![0]}
+          </>
+        );
+      })}
+    </>
+  );
+};
 
 const PROGRESS_SHOWN = 5;
 
 // `thread`: the item's comment thread, or null on a card that doesn't carry it — with names shared, several people's
 // cards can review one book, and its one thread goes under the first of them only (§16 #45)
 const FeedCard: FC<{ card: Card; showHousehold: boolean; thread: Comment[] | null }> = ({ card, showHousehold, thread }) => {
+  const { t } = useI18n();
   const { item } = card;
   const cover = coverUrl(card.baseUrl, item.coverKey);
   const again = rereading(card);
+  const did = happened(card);
   // a re-read's timeline is its own pages, not the earlier read's
   const timeline = again && card.finishedAt ? card.progress.filter((p) => p.published > card.finishedAt!) : card.progress;
   return (
@@ -215,7 +257,7 @@ const FeedCard: FC<{ card: Card; showHousehold: boolean; thread: Comment[] | nul
           <img
             class="cover-img"
             src={cover}
-            alt={`Cover of ${item.title}`}
+            alt={t('cover.alt', { title: item.title })}
             loading="lazy"
             referrerpolicy="no-referrer"
             data-fallback={item.mediaType}
@@ -230,15 +272,13 @@ const FeedCard: FC<{ card: Card; showHousehold: boolean; thread: Comment[] | nul
           <span class="feed-date">{ledgerDate(card.published)}</span>
         </p>
         <p class="feed-line">
-          {/* a name from another household: escaped text, like everything else here */}
-          {card.by ? <span class="feed-by">{card.by} </span> : null}
-          <span class="muted">{verbs(card)}</span> <strong>{item.title}</strong>
+          {did ? <FeedLine text={t(card.by ? `feed.by_${did}` : `feed.did_${did}`)} by={card.by} title={item.title} /> : <strong>{item.title}</strong>}
           {item.creators ? <small> · {item.creators}</small> : null}
           {/* their household wants it (§16 #53): a boolean from them, rendered as our own fixed text */}
           {item.wanted && !item.inCollection ? (
             <>
               {' '}
-              <span class="pill wanted">Wanted</span>
+              <span class="pill wanted">{t('pill.wanted')}</span>
             </>
           ) : null}
         </p>
@@ -256,7 +296,7 @@ const FeedCard: FC<{ card: Card; showHousehold: boolean; thread: Comment[] | nul
               {timeline.slice(0, PROGRESS_SHOWN).map((p) => (
                 <li>
                   <span class="mono">{p.percent !== null ? `${p.percent}%` : '—'}</span>
-                  <span class="mono">p. {p.page}</span>
+                  <span class="mono">{t('share.page', { page: p.page })}</span>
                   {/* one entry, on the day the card already names above: its date once is enough */}
                   {timeline.length === 1 && p.published.slice(0, 10) === card.published.slice(0, 10) ? null : (
                     <span class="mono muted">{ledgerDate(p.published)}</span>
@@ -264,7 +304,7 @@ const FeedCard: FC<{ card: Card; showHousehold: boolean; thread: Comment[] | nul
                 </li>
               ))}
               {timeline.length > PROGRESS_SHOWN ? (
-                <li class="muted">+{timeline.length - PROGRESS_SHOWN} earlier</li>
+                <li class="muted">{t('feed.earlier', { count: timeline.length - PROGRESS_SHOWN })}</li>
               ) : null}
             </ol>
           </>
@@ -277,7 +317,7 @@ const FeedCard: FC<{ card: Card; showHousehold: boolean; thread: Comment[] | nul
         ) : null}
         {card.review && thread ? (
           <details class="thread" id={`thread-${card.connectionId}-${card.itemId}`} open={thread.length > 0}>
-            <summary>{thread.length ? `Comments (${thread.length})` : 'Comment'}</summary>
+            <summary>{thread.length ? t('feed.comments', { count: thread.length }) : t('feed.comment')}</summary>
             {thread.map((comment) => (
               <CommentView
                 comment={comment}
@@ -289,9 +329,9 @@ const FeedCard: FC<{ card: Card; showHousehold: boolean; thread: Comment[] | nul
             <CommentForm
               action="/feed/comments"
               fields={{ connectionId: String(card.connectionId), itemId: String(card.itemId), stamp: card.itemStamp }}
-              label="Send"
+              label={t('feed.send')}
             />
-            <small class="muted">Seen only by {card.householdName} and this library.</small>
+            <small class="muted">{t('feed.seen_only', { household: card.householdName })}</small>
           </details>
         ) : null}
       </div>
@@ -299,21 +339,23 @@ const FeedCard: FC<{ card: Card; showHousehold: boolean; thread: Comment[] | nul
   );
 };
 
-/** What a goal entry says happened, after the member's name. */
-function goalVerb(kind: GoalKind, goal: FeedGoal): string {
+/** A goal entry's sentence, its `{by}` left for FeedLine to fill. */
+function goalSentence({ t, n }: Translator, kind: GoalKind, goal: FeedGoal): string {
   switch (kind) {
     case 'goal_set':
-      return `set a goal of ${goal.target} ${goal.target === 1 ? 'book' : 'books'} for ${goal.year}`;
+      return n('feed.goal_set', goal.target, { year: goal.year });
     case 'goal_halfway':
-      return `is halfway to their ${goal.year} goal`;
+      return t('feed.goal_halfway', { year: goal.year });
     case 'goal_reached':
-      return `reached their ${goal.year} goal`;
+      return t('feed.goal_reached', { year: goal.year });
   }
 }
 
 // Everything here came from another instance: the name and the numbers render as escaped text, and the bar's width
 // is a whole number worked out here from two checked integers — never a string of theirs.
 const GoalFeedCard: FC<{ card: GoalCard; showHousehold: boolean }> = ({ card, showHousehold }) => {
+  const i18n = useI18n();
+  const { t, n } = i18n;
   const { goal } = card;
   return (
     <article class="feed-card feed-goal">
@@ -323,16 +365,11 @@ const GoalFeedCard: FC<{ card: GoalCard; showHousehold: boolean }> = ({ card, sh
           <span class="feed-date">{ledgerDate(card.published)}</span>
         </p>
         <p class="feed-line">
-          <span class="feed-by">{goal.by} </span>
-          <span class="muted">{goalVerb(card.kind, goal)}</span>
+          <FeedLine text={goalSentence(i18n, card.kind, goal)} by={goal.by} />
         </p>
         <p class="goal-line">
-          <span class="goal-count">
-            {goal.count} of {goal.target}
-          </span>{' '}
-          <span class="muted mono">
-            {goal.target === 1 ? 'book' : 'books'} in {goal.year}
-          </span>
+          <span class="goal-count">{t('goal.of', { count: goal.count, target: goal.target })}</span>{' '}
+          <span class="muted mono">{n('feed.goal_books', goal.target, { year: goal.year })}</span>
         </p>
         {/* the figures above say the same */}
         <div class="progress-track" aria-hidden="true">
@@ -354,6 +391,8 @@ feed.get('/feed', async (c) => {
   const identity = await loadIdentity(c.env.FEDERATION_PRIVATE_KEY);
   if (!identity) return c.notFound();
   const user = c.get('user');
+  const i18n = c.get('i18n');
+  const { t, n } = i18n;
   const settings = await getFederationSettings(c.env.DB);
   const before = parseBefore(c.req.query('before'));
   const firstPage = before === null;
@@ -401,28 +440,31 @@ feed.get('/feed', async (c) => {
 
   return page(
     c,
-    'Feed',
+    t('nav.feed'),
     <>
       <div class="page-head">
         <div>
-          <h1>Feed</h1>
-          <span class="sub">FROM THE HOUSEHOLDS YOU FOLLOW</span>
+          <h1>{t('nav.feed')}</h1>
+          <span class="sub">{t('feed.sub')}</span>
         </div>
       </div>
       {removed > 0 ? (
-        <article class="notice">
-          {removed === 1 ? '1 entry was' : `${removed} entries were`} removed because the households that shared them no
-          longer do.
-        </article>
+        <article class="notice">{n('feed.removed', removed)}</article>
       ) : null}
       {recent.length ? (
         <section>
-          <p class="eyebrow">Comments on your reviews</p>
+          <p class="eyebrow">{t('feed.comments_on_yours')}</p>
           <ul class="recent-comments">
             {recent.map((r) => (
               <li>
-                <strong>{r.authorName}</strong> <span class="muted">({r.householdName})</span> on{' '}
-                <a href={`/items/${r.itemId}#comments`}>{r.itemTitle}</a>{' '}
+                <Fill
+                  text={t('feed.comment_on')}
+                  with={{
+                    author: <strong>{r.authorName}</strong>,
+                    household: <span class="muted">({r.householdName})</span>,
+                    title: <a href={`/items/${r.itemId}#comments`}>{r.itemTitle}</a>,
+                  }}
+                />{' '}
                 <small class="muted mono">{ledgerDate(r.createdAt)}</small>
               </li>
             ))}
@@ -431,30 +473,28 @@ feed.get('/feed', async (c) => {
       ) : null}
       {!settings ? (
         <p class="muted">
-          Connections aren’t set up on this library yet.
+          {t('feed.not_set_up')}
           {user.role === 'admin' ? (
             <>
               {' '}
-              Start on the <a href="/connections">Connections</a> page.
+              <Fill text={t('feed.not_set_up_admin')} with={{ connections: <a href="/connections">{t('nav.connections')}</a> }} />
             </>
           ) : null}
         </p>
       ) : subscriptions === 0 ? (
         <p class="muted">
           {user.role === 'admin' ? (
-            <>
-              You don’t follow anything yet. On <a href="/connections">Connections</a>, choose <strong>Feed</strong> next to a
-              connected household to see the views they share.
-            </>
+            <Fill
+              text={t('feed.follow_none_admin')}
+              with={{ connections: <a href="/connections">{t('nav.connections')}</a>, feed: <strong>{t('nav.feed')}</strong> }}
+            />
           ) : (
-            'Nothing is followed yet. An admin can follow the views connected households share, from the Connections page.'
+            t('feed.follow_none')
           )}
         </p>
       ) : groups.length === 0 ? (
         <p class="muted">
-          {firstPage
-            ? 'Nothing yet. New activity is fetched in the background whenever this page opens — check back in a moment.'
-            : 'Nothing older.'}
+          {t(firstPage ? 'feed.empty' : 'feed.empty_older')}
         </p>
       ) : (
         <div class="feed">
@@ -464,14 +504,11 @@ feed.get('/feed', async (c) => {
                 <summary>
                   <strong>{run[0]!.householdName}</strong>{' '}
                   <span class="mono">
-                    · {run.length}{' '}
-                    {run.every((card) => card.type === 'item' && card.item.mediaType === 'book')
-                      ? 'books'
-                      : run.some((card) => card.type === 'goal')
-                        ? 'entries'
-                        : 'items'}{' '}
                     ·{' '}
-                    {ledgerDate(run[0]!.published)}
+                    {run.every((card) => card.type === 'item' && card.item.mediaType === 'book')
+                      ? mediaCount(i18n, 'book', run.length)
+                      : n(run.some((card) => card.type === 'goal') ? 'share.reviews_count' : 'share.items', run.length)}{' '}
+                    · {ledgerDate(run[0]!.published)}
                   </span>
                 </summary>
                 <div class="feed">
@@ -500,15 +537,15 @@ feed.get('/feed', async (c) => {
         <nav class="pagination">
           <span />
           <span />
-          <a href={`/feed?before=${encodeURIComponent(`${next.publishedAt}~${next.id}`)}`}>Older →</a>
+          <a href={`/feed?before=${encodeURIComponent(`${next.publishedAt}~${next.id}`)}`}>{t('feed.older')}</a>
         </nav>
       ) : null}
       {settings && firstPage ? (
         <ShownPost
           action="/feed/seen"
           fields={{ upTo: head.head, removed }}
-          button="Mark all as read and check for new"
-          note="Without JavaScript this page doesn’t mark what you have seen, or fetch what is new, by itself."
+          button={t('feed.mark_read')}
+          note={t('feed.no_script')}
         />
       ) : null}
     </>,
