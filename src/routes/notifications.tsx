@@ -9,6 +9,8 @@ import { listNotifications, notificationsWatermark, seeNotifications } from '../
 import type { Notification } from '../db/schema';
 import type { AppEnv } from '../env';
 import { loadIdentity } from '../federation/keys';
+import type { StringKey } from '../i18n';
+import { Fill, useI18n } from '../views/i18n';
 import { page, ShownPost, shownAnswer } from '../views/layout';
 import { ledgerDateTime } from '../lib/dates';
 
@@ -16,70 +18,37 @@ const notificationsRoutes = new Hono<AppEnv>();
 
 const SHOWN = 100;
 
-/** One sentence per kind. Who is always a household; what is a book title, when there is one. */
+/** One sentence per kind; `untitled` is the one for a notification with no title to name. */
+const SENTENCE: Record<Notification['kind'], { text: StringKey; untitled?: StringKey }> = {
+  connection_request: { text: 'notifications.connection_request' },
+  connection_accepted: { text: 'notifications.connection_accepted' },
+  connection_declined: { text: 'notifications.connection_declined' },
+  connection_withdrawn: { text: 'notifications.connection_withdrawn' },
+  disconnected: { text: 'notifications.disconnected' },
+  borrow_request: { text: 'notifications.borrow_request' },
+  borrow_withdrawn: { text: 'notifications.borrow_withdrawn' },
+  borrow_accepted: { text: 'notifications.borrow_accepted' },
+  borrow_declined: { text: 'notifications.borrow_declined' },
+  returned: { text: 'notifications.returned' },
+  comment: { text: 'notifications.comment', untitled: 'notifications.comment_review' },
+  recommendation: { text: 'notifications.recommendation', untitled: 'notifications.recommendation_something' },
+};
+
+/** Who is always a household; the title is a book's, when there is one. */
 const Sentence: FC<{ n: Notification }> = ({ n }) => {
-  const who = <strong>{n.householdName}</strong>;
-  const what = n.subject ? <em>{n.subject}</em> : 'a book';
-  switch (n.kind) {
-    case 'connection_request':
-      return <>{who} wants to connect — confirm or decline</>;
-    case 'connection_accepted':
-      return <>{who} accepted — you're connected</>;
-    case 'connection_declined':
-      return <>{who} declined to connect</>;
-    case 'connection_withdrawn':
-      return <>{who} withdrew their request to connect</>;
-    case 'disconnected':
-      return <>{who} disconnected</>;
-    case 'borrow_request':
-      return (
-        <>
-          {who} asked to borrow {what}
-        </>
-      );
-    case 'borrow_withdrawn':
-      return (
-        <>
-          {who} withdrew their request for {what}
-        </>
-      );
-    case 'borrow_accepted':
-      return (
-        <>
-          {who} lent you {what}
-        </>
-      );
-    case 'borrow_declined':
-      return (
-        <>
-          {who} declined your request for {what}
-        </>
-      );
-    case 'returned':
-      return (
-        <>
-          {who} marked {what} as returned
-        </>
-      );
-    case 'comment':
-      return (
-        <>
-          {who} commented on {n.subject ? what : 'a review'}
-        </>
-      );
-    case 'recommendation':
-      return (
-        <>
-          {who} recommended {n.subject ? what : 'something'} to you
-        </>
-      );
-  }
+  const { t } = useI18n();
+  const sentence = SENTENCE[n.kind];
+  if (!sentence) return null; // a kind a later version recorded, before a rollback to this one
+  const household = <strong>{n.householdName}</strong>;
+  const title = n.subject ? <em>{n.subject}</em> : t('notifications.a_book');
+  return <Fill text={t((!n.subject && sentence.untitled) || sentence.text)} with={{ household, title }} />;
 };
 
 notificationsRoutes.get('/notifications', async (c) => {
   // Every notification is about a connection, so there are none without them.
   if (!(await loadIdentity(c.env.FEDERATION_PRIVATE_KEY))) return c.notFound();
   const user = c.get('user');
+  const { t } = c.get('i18n');
   const [{ readUpTo, stale }, list] = await Promise.all([
     notificationsWatermark(c.env.DB, user.id),
     listNotifications(c.env.DB, user.id, SHOWN),
@@ -92,12 +61,12 @@ notificationsRoutes.get('/notifications', async (c) => {
 
   return page(
     c,
-    'Notifications',
+    t('nav.notifications'),
     <>
       <div class="page-head">
         <div>
-          <h1>Notifications</h1>
-          <span class="sub">CONNECTIONS, BORROWING, COMMENTS AND RECOMMENDATIONS</span>
+          <h1>{t('nav.notifications')}</h1>
+          <span class="sub">{t('notifications.sub')}</span>
         </div>
       </div>
       {list.length ? (
@@ -106,7 +75,7 @@ notificationsRoutes.get('/notifications', async (c) => {
             <li class={n.id > readUpTo ? 'unread' : undefined}>
               <a href={n.href}>
                 {/* the dot is colour alone; this says it */}
-                {n.id > readUpTo ? <span class="sr-only">New: </span> : null}
+                {n.id > readUpTo ? <span class="sr-only">{t('notifications.new')}</span> : null}
                 <Sentence n={n} />
               </a>
               <span class="mono muted">{ledgerDateTime(n.at)}</span>
@@ -114,22 +83,22 @@ notificationsRoutes.get('/notifications', async (c) => {
           ))}
         </ol>
       ) : (
-        <p class="muted">Nothing yet. When a household asks to connect, wants to borrow something, comments on a review or recommends something to you, it shows up here.</p>
+        <p class="muted">{t('notifications.empty')}</p>
       )}
-      <p class="muted">New activity from the households you follow is counted on Feed instead. Notifications are kept for six months.</p>
+      <p class="muted">{t('notifications.note')}</p>
       {newest !== null ? (
         <ShownPost
           action="/notifications/seen"
           fields={{ upTo: newest }}
-          button="Mark all as read"
-          note="Without JavaScript this page doesn’t mark what you have seen by itself."
+          button={t('notifications.mark_read')}
+          note={t('notifications.mark_read_note')}
         />
       ) : stale ? (
         <ShownPost
           action="/notifications/seen"
           fields={{ upTo: readUpTo }}
-          button="Clear out old notifications"
-          note="Without JavaScript this page doesn’t clear out notifications older than six months by itself."
+          button={t('notifications.clear_old')}
+          note={t('notifications.clear_old_note')}
         />
       ) : null}
     </>,

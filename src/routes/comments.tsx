@@ -24,6 +24,7 @@ import { loadIdentity, type Identity } from '../federation/keys';
 import { commentCreate, commentDelete } from '../federation/messages';
 import { pushQueued } from '../federation/outbox';
 import { ledgerDate } from '../lib/dates';
+import { Fill, useI18n } from '../views/i18n';
 
 const comments = new Hono<AppEnv>();
 
@@ -42,24 +43,27 @@ export const CommentView: FC<{
   household: string;
   canDelete: boolean;
   back: string;
-}> = ({ comment, household, canDelete, back }) => (
-  <div class="comment">
-    {/* a div, not a p: a form inside a p closes it early, leaving Delete on a line of its own */}
-    <div class="comment-meta">
-      <strong>{comment.authorName}</strong> · {comment.fromUs ? 'this library' : household} ·{' '}
-      <span class="mono">{ledgerDate(comment.createdAt)}</span>
-      {canDelete ? (
-        <form method="post" action={`/comments/${comment.id}/delete`} class="inline">
-          <input type="hidden" name="back" value={back} />
-          <button type="submit" class="comment-delete">
-            Delete
-          </button>
-        </form>
-      ) : null}
+}> = ({ comment, household, canDelete, back }) => {
+  const { t } = useI18n();
+  return (
+    <div class="comment">
+      {/* a div, not a p: a form inside a p closes it early, leaving Delete on a line of its own */}
+      <div class="comment-meta">
+        <strong>{comment.authorName}</strong> · {comment.fromUs ? t('comments.this_library') : household} ·{' '}
+        <span class="mono">{ledgerDate(comment.createdAt)}</span>
+        {canDelete ? (
+          <form method="post" action={`/comments/${comment.id}/delete`} class="inline">
+            <input type="hidden" name="back" value={back} />
+            <button type="submit" class="comment-delete">
+              {t('item.delete')}
+            </button>
+          </form>
+        ) : null}
+      </div>
+      <p class="prewrap">{comment.body}</p>
     </div>
-    <p class="prewrap">{comment.body}</p>
-  </div>
-);
+  );
+};
 
 export const CommentForm: FC<{ action: string; fields: Record<string, string>; label: string }> = ({ action, fields, label }) => (
   <form method="post" action={action} class="comment-form">
@@ -79,29 +83,30 @@ export async function itemComments(c: Context<AppEnv>, item: Item): Promise<Chil
   if (!(await enabled(c))) return null;
   const rows = await commentsOnOurItem(c.env.DB, item.id);
   if (!rows.length) return null;
+  const { t } = c.get('i18n');
   const threads = new Map<number, ThreadComment[]>();
   for (const row of rows) threads.set(row.connectionId, [...(threads.get(row.connectionId) ?? []), row]);
   const back = `/items/${item.id}#comments`;
   return (
     <div class="detail-section" id="comments">
-      <p class="eyebrow">Comments from connections</p>
+      <p class="eyebrow">{t('comments.title')}</p>
       {[...threads.values()].map((thread) => {
         const first = thread[0]!;
         return (
           <div class="thread">
             <p class="thread-head">
-              With <strong>{first.householdName}</strong>
+              <Fill text={t('comments.with')} with={{ household: <strong>{first.householdName}</strong> }} />
             </p>
             {thread.map((comment) => (
               <CommentView comment={comment} household={first.householdName} canDelete={true} back={back} />
             ))}
             {first.connectionStatus === 'active' ? (
-              <CommentForm action={`/items/${item.id}/comments`} fields={{ connectionId: String(first.connectionId) }} label="Reply" />
+              <CommentForm action={`/items/${item.id}/comments`} fields={{ connectionId: String(first.connectionId) }} label={t('comments.reply')} />
             ) : null}
           </div>
         );
       })}
-      <p class="muted">Each thread is seen only by this library and the household in it.</p>
+      <p class="muted">{t('comments.note')}</p>
     </div>
   );
 }
