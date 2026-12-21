@@ -19,7 +19,8 @@ quotes.get('/quotes', async (c) => {
   const pageNum = Number.parseInt(c.req.query('page') ?? '1', 10) || 1;
   const { quotes: list, more } = await quotesOf(c.env.DB, member.id, pageNum);
   const here = (p: number) => `/quotes?${new URLSearchParams({ ...(mine ? {} : { member: String(member.id) }), page: String(p) })}`;
-  const title = mine ? 'Your quotes' : `${member.username}’s quotes`;
+  const { t } = c.get('i18n');
+  const title = mine ? t('quotes.yours') : t('quotes.theirs', { name: member.username });
   return page(
     c,
     title,
@@ -27,19 +28,19 @@ quotes.get('/quotes', async (c) => {
       <div class="page-head">
         <div>
           <h1>{title}</h1>
-          <span class="sub">NEWEST FIRST{pageNum > 1 ? ` · PAGE ${pageNum}` : ''}</span>
+          <span class="sub">{pageNum > 1 ? t('quotes.sub_page', { page: pageNum }) : t('quotes.sub')}</span>
         </div>
         {people.length > 1 ? (
           <form method="get" action="/quotes" class="inline-form">
-            <select name="member" aria-label="Whose quotes">
+            <select name="member" aria-label={t('quotes.whose')}>
               {people.map((p) => (
                 <option value={String(p.id)} selected={p.id === member.id}>
-                  {p.id === user.id ? `${p.username} (you)` : p.username}
+                  {p.id === user.id ? t('picker.you', { name: p.username }) : p.username}
                 </option>
               ))}
             </select>
             <button type="submit" class="btn">
-              Show
+              {t('picker.show')}
             </button>
           </form>
         ) : null}
@@ -62,7 +63,7 @@ quotes.get('/quotes', async (c) => {
                 {q.page ? <span class="mono muted">{q.page}</span> : null}
                 <span class="mono muted">{ledgerDate(q.at)}</span>
                 {q.source === 'kindle' ? <span class="pill ghost">Kindle</span> : null}
-                {q.shared ? <span class="pill">Shared</span> : null}
+                {q.shared ? <span class="pill">{t('visibility.shared')}</span> : null}
               </p>
               {q.note ? <p class="quote-note prewrap">{q.note}</p> : null}
             </li>
@@ -70,13 +71,13 @@ quotes.get('/quotes', async (c) => {
         </ol>
       ) : (
         <p class="muted">
-          {mine ? 'No quotes yet. Add one from any book’s page, or import your Kindle highlights under Import / export.' : 'No quotes.'}
+          {t(mine ? 'quotes.none_yours' : 'quotes.none')}
         </p>
       )}
       {pageNum > 1 || more ? (
-        <nav class="pagination" aria-label="Pages">
-          {pageNum > 1 ? <a href={here(pageNum - 1)}>← Newer</a> : null}
-          {more ? <a href={here(pageNum + 1)}>Older ({QUOTES_PER_PAGE} a page) →</a> : null}
+        <nav class="pagination" aria-label={t('quotes.pages')}>
+          {pageNum > 1 ? <a href={here(pageNum - 1)}>{t('quotes.newer')}</a> : null}
+          {more ? <a href={here(pageNum + 1)}>{t('quotes.older', { count: QUOTES_PER_PAGE })}</a> : null}
         </nav>
       ) : null}
     </>,

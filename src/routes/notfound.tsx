@@ -5,7 +5,7 @@
 // endpoints, htmx partials, JSON, and missing files — keeps the plain-text 404 its callers read.
 import type { Context } from 'hono';
 import type { AppEnv, SessionUser } from '../env';
-import { page } from '../views/layout';
+import { i18nOf, page } from '../views/layout';
 import { shareNotFound } from './share';
 
 const FILE_LIKE = /\.[a-z0-9]{1,5}$/i;
@@ -30,19 +30,21 @@ export async function notFound(c: Context<AppEnv>): Promise<Response> {
   const user = c.get('user') as SessionUser | undefined; // unset before the session middleware
   if (!user || c.req.header('HX-Request') || path.startsWith('/api/')) return c.text('Not found', 404);
   c.status(404);
+  // signed in, so the session middleware has set it: no call to D1 here
+  const { t } = await i18nOf(c);
   return page(
     c,
-    'Not found',
+    t('notfound.title'),
     <>
       <div class="page-head">
         <div>
-          <h1>Not found</h1>
-          <span class="sub">NOTHING AT THIS ADDRESS</span>
+          <h1>{t('notfound.title')}</h1>
+          <span class="sub">{t('notfound.sub')}</span>
         </div>
       </div>
-      <p class="muted">It may have been removed, or the link is mistyped.</p>
+      <p class="muted">{t('notfound.text')}</p>
       <p class="back-link">
-        <a href="/">← Overview</a>
+        <a href="/">← {t('nav.overview')}</a>
       </p>
     </>,
   );

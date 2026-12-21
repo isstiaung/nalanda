@@ -6,14 +6,12 @@ import { Hono } from 'hono';
 import type { FC } from 'hono/jsx';
 import { yearInReview } from '../db/queries';
 import type { AppEnv } from '../env';
+import type { PluralKey, StringKey, Translator } from '../i18n';
 import {
   barPercent,
-  MONTH_NAMES,
-  MONTHS,
   outOfFive,
   parseYear,
   pickerYears,
-  plural,
   soloYear,
   yearHasData,
   type PlayStats,
@@ -21,20 +19,26 @@ import {
   type YearStats,
 } from '../lib/yearreview';
 import { ProgressFill, stars } from '../views/components';
+import { useI18n } from '../views/i18n';
 import { page, todayOf } from '../views/layout';
 
 const yearReview = new Hono<AppEnv>();
+
+const num = (count: number) => count.toLocaleString('en-US');
+/** A count and its noun, the number grouped as every figure here is: "1,234 books". */
+const counted = (i18n: Translator, key: PluralKey, count: number) => i18n.n(key, count, { count: num(count) });
 
 type Column = { key: 'mine' | 'household'; label: string; stats: YearStats };
 
 /** Books finished each month as bars — drawn for the eye, hidden from assistive tech, which reads the table instead. */
 const MonthChart: FC<{ col: Column; year: number }> = ({ col, year }) => {
+  const { t } = useI18n();
   const max = Math.max(...col.stats.months.map((m) => m.books));
   const cap = `yr-chart-${col.key}`;
   return (
     <figure class="yr-chart" aria-labelledby={cap}>
       <figcaption id={cap} class="yr-chart-cap">
-        Books finished by month
+        {t('share.year_chart')}
       </figcaption>
       <div class="yr-bars" aria-hidden="true">
         {col.stats.months.map((m, i) => (
@@ -43,27 +47,25 @@ const MonthChart: FC<{ col: Column; year: number }> = ({ col, year }) => {
             <span class="yr-bar">
               <ProgressFill percent={barPercent(m.books, max)} rising />
             </span>
-            <span class="yr-m">{MONTHS[i]}</span>
+            <span class="yr-m">{t(`month.short_${i + 1}` as StringKey)}</span>
           </div>
         ))}
       </div>
       {/* hidden by its wrapper: a table sizes to its content whatever its own width says, and would widen a phone */}
       <div class="sr-only">
         <table>
-          <caption>
-            {col.label}: books finished and pages read in each month of {year}
-          </caption>
+          <caption>{t('year.chart_table', { who: col.label, year })}</caption>
           <thead>
             <tr>
-              <th scope="col">Month</th>
-              <th scope="col">Books finished</th>
-              <th scope="col">Pages read</th>
+              <th scope="col">{t('share.year_month')}</th>
+              <th scope="col">{t('share.year_books_label_other')}</th>
+              <th scope="col">{t('share.year_pages_label')}</th>
             </tr>
           </thead>
           <tbody>
             {col.stats.months.map((m, i) => (
               <tr>
-                <th scope="row">{MONTH_NAMES[i]}</th>
+                <th scope="row">{t(`month.long_${i + 1}` as StringKey)}</th>
                 <td>{m.books}</td>
                 <td>{m.pages}</td>
               </tr>
@@ -75,24 +77,25 @@ const MonthChart: FC<{ col: Column; year: number }> = ({ col, year }) => {
   );
 };
 
-const nobody = (col: Column, year: number) =>
-  col.key === 'mine' ? `You finished no books with a date in ${year}.` : `Nobody finished a book with a date in ${year}.`;
+const nobody = ({ t }: Translator, col: Column, year: number) => t(col.key === 'mine' ? 'year.none_yours' : 'year.none_household', { year });
 
 const BooksAndPages: FC<{ col: Column; year: number }> = ({ col, year }) => {
+  const i18n = useI18n();
+  const { t, n } = i18n;
   const s = col.stats;
-  if (!s.books) return <p class="muted">{nobody(col, year)}</p>;
+  if (!s.books) return <p class="muted">{nobody(i18n, col, year)}</p>;
   const unmeasured = s.books - s.withLength;
   return (
     <>
       <div class="stat-row">
         <div class="stat">
-          <div class="stat-n">{s.books.toLocaleString('en-US')}</div>
-          <div class="stat-label">{s.books === 1 ? 'Book finished' : 'Books finished'}</div>
+          <div class="stat-n">{num(s.books)}</div>
+          <div class="stat-label">{n('share.year_books_label', s.books)}</div>
         </div>
         <div class="stat">
-          <div class="stat-n">{s.pages.toLocaleString('en-US')}</div>
-          <div class="stat-label">Pages read</div>
-          {unmeasured ? <div class="stat-detail">{plural(unmeasured, 'book', 'books')} with no length</div> : null}
+          <div class="stat-n">{num(s.pages)}</div>
+          <div class="stat-label">{t('share.year_pages_label')}</div>
+          {unmeasured ? <div class="stat-detail">{counted(i18n, 'share.year_no_length', unmeasured)}</div> : null}
         </div>
       </div>
       <MonthChart col={col} year={year} />
@@ -101,40 +104,42 @@ const BooksAndPages: FC<{ col: Column; year: number }> = ({ col, year }) => {
 };
 
 const AuthorsAndTags: FC<{ col: Column; year: number }> = ({ col, year }) => {
+  const i18n = useI18n();
+  const { t, n } = i18n;
   const s = col.stats;
-  if (!s.books) return <p class="muted">{nobody(col, year)}</p>;
+  if (!s.books) return <p class="muted">{nobody(i18n, col, year)}</p>;
   return (
     <>
-      <h4>Most-read authors</h4>
+      <h4>{t('share.year_authors')}</h4>
       {s.authors.length ? (
         <ol class="yr-list">
           {s.authors.map((a) => (
             <li>
               <span class="yr-name">{a.name}</span>
               <span class="yr-count">
-                {plural(a.books, 'book', 'books')}
-                {a.finishes > a.books ? ` · ${plural(a.finishes, 'finish', 'finishes')}` : ''}
+                {counted(i18n, 'media.book_count', a.books)}
+                {a.finishes > a.books ? ` · ${counted(i18n, 'share.year_finishes', a.finishes)}` : ''}
               </span>
             </li>
           ))}
         </ol>
       ) : (
-        <p class="muted">No authors on these books.</p>
+        <p class="muted">{t('year.no_authors')}</p>
       )}
-      <h4>Most-used tags</h4>
+      <h4>{t('share.year_tags')}</h4>
       {s.tags.length ? (
         <ol class="yr-list">
-          {s.tags.map((t) => (
+          {s.tags.map((tag) => (
             <li>
-              <a href={`/tags/${encodeURIComponent(t.name)}`} class="tag yr-name">
-                {t.name}
+              <a href={`/tags/${encodeURIComponent(tag.name)}`} class="tag yr-name">
+                {tag.name}
               </a>
-              <span class="yr-count">{plural(t.books, 'book', 'books')}</span>
+              <span class="yr-count">{counted(i18n, 'media.book_count', tag.books)}</span>
             </li>
           ))}
         </ol>
       ) : (
-        <p class="muted">No tags on these books.</p>
+        <p class="muted">{t('year.no_tags')}</p>
       )}
     </>
   );
@@ -146,27 +151,29 @@ const Rating: FC<{ halfStars: number }> = ({ halfStars }) => (
       {stars(Math.max(1, Math.round(halfStars)))}
     </span>{' '}
     <span class="mono">{outOfFive(halfStars)}</span>
-    <span class="sr-only"> out of 5</span>
+    <span class="sr-only"> {useI18n().t('share.year_out_of_5')}</span>
   </span>
 );
 
 const Highlights: FC<{ col: Column; year: number }> = ({ col, year }) => {
+  const i18n = useI18n();
+  const { t, n } = i18n;
   const s = col.stats;
-  if (!s.books) return <p class="muted">{nobody(col, year)}</p>;
+  if (!s.books) return <p class="muted">{nobody(i18n, col, year)}</p>;
   const sameBook = s.longest && s.shortest && s.longest.id === s.shortest.id;
   return (
     <>
-      <h4>Average rating given</h4>
+      <h4>{t('share.year_rating')}</h4>
       {s.rating ? (
         <p class="yr-average">
-          <Rating halfStars={s.rating.average} /> <span class="muted mono">from {plural(s.rating.count, 'rating', 'ratings')}</span>
+          <Rating halfStars={s.rating.average} /> <span class="muted mono">{counted(i18n, 'year.from_ratings', s.rating.count)}</span>
         </p>
       ) : (
-        <p class="muted">{col.key === 'mine' ? 'You rated none of these books.' : 'Nobody rated these books.'}</p>
+        <p class="muted">{t(col.key === 'mine' ? 'year.unrated_yours' : 'year.unrated_household')}</p>
       )}
       {s.topRated.length ? (
         <>
-          <h4>Highest rated</h4>
+          <h4>{t('share.year_top_rated')}</h4>
           <ol class="yr-list">
             {s.topRated.map((b) => (
               <li>
@@ -180,37 +187,37 @@ const Highlights: FC<{ col: Column; year: number }> = ({ col, year }) => {
         </>
       ) : null}
       <dl class="props yr-props">
-        <dt>Longest</dt>
+        <dt>{t('share.year_longest')}</dt>
         <dd>
           {s.longest ? (
             <>
               <a href={`/items/${s.longest.id}`}>{s.longest.title}</a>
-              <span class="mono muted">{plural(s.longest.length, 'page', 'pages')}</span>
+              <span class="mono muted">{counted(i18n, 'share.year_pages', s.longest.length)}</span>
             </>
           ) : (
-            <span class="muted">No book with a length</span>
+            <span class="muted">{t('year.no_length')}</span>
           )}
         </dd>
-        <dt>Shortest</dt>
+        <dt>{t('share.year_shortest')}</dt>
         <dd>
           {s.shortest && !sameBook ? (
             <>
               <a href={`/items/${s.shortest.id}`}>{s.shortest.title}</a>
-              <span class="mono muted">{plural(s.shortest.length, 'page', 'pages')}</span>
+              <span class="mono muted">{counted(i18n, 'share.year_pages', s.shortest.length)}</span>
             </>
           ) : (
-            <span class="muted">{sameBook ? 'The same book: the only one with a length' : 'No book with a length'}</span>
+            <span class="muted">{t(sameBook ? 'year.same_book' : 'year.no_length')}</span>
           )}
         </dd>
-        <dt>Fastest read</dt>
+        <dt>{t('year.fastest')}</dt>
         <dd>
           {s.fastest ? (
             <>
               <a href={`/items/${s.fastest.id}`}>{s.fastest.title}</a>
-              <span class="mono muted">{s.fastest.days === 1 ? 'in a day' : `in ${s.fastest.days} days`}</span>
+              <span class="mono muted">{n('year.in_days', s.fastest.days)}</span>
             </>
           ) : (
-            <span class="muted">No finish with a start date</span>
+            <span class="muted">{t('year.no_fastest')}</span>
           )}
         </dd>
       </dl>
@@ -218,37 +225,46 @@ const Highlights: FC<{ col: Column; year: number }> = ({ col, year }) => {
   );
 };
 
-const PlayLog: FC<{ label: string; noun: [string, string]; verb: [string, string]; log: PlayStats; year: number }> = ({ label, noun, verb, log, year }) => (
-  <div class="yr-col">
-    <h3>{label}</h3>
-    {log.plays ? (
-      <>
-        <div class="stat-row">
-          <div class="stat">
-            <div class="stat-n">{log.plays.toLocaleString('en-US')}</div>
-            <div class="stat-label">{log.plays === 1 ? verb[0] : verb[1]}</div>
-            <div class="stat-detail">{plural(log.items, noun[0], noun[1])}</div>
+/** What each log is called: its things counted, its plays, and the line for a year with none. */
+const PLAY_LOGS = {
+  vinyl: { label: 'share.year_records', items: 'names.records', plays: 'share.year_spins', none: 'share.year_no_records' },
+  boardgame: { label: 'share.year_games', items: 'names.games', plays: 'share.year_game_plays', none: 'share.year_no_games' },
+} as const satisfies Record<string, { label: StringKey; items: PluralKey; plays: PluralKey; none: StringKey }>;
+
+const PlayLog: FC<{ type: keyof typeof PLAY_LOGS; log: PlayStats; year: number }> = ({ type, log, year }) => {
+  const i18n = useI18n();
+  const { t, n } = i18n;
+  const words = PLAY_LOGS[type];
+  return (
+    <div class="yr-col">
+      <h3>{t(words.label)}</h3>
+      {log.plays ? (
+        <>
+          <div class="stat-row">
+            <div class="stat">
+              <div class="stat-n">{num(log.plays)}</div>
+              <div class="stat-label">{n(words.plays, log.plays)}</div>
+              <div class="stat-detail">{counted(i18n, words.items, log.items)}</div>
+            </div>
           </div>
-        </div>
-        <h4>Most played</h4>
-        <ol class="yr-list">
-          {log.top.map((t) => (
-            <li>
-              <a href={`/items/${t.id}`} class="yr-name">
-                {t.title}
-              </a>
-              <span class="yr-count">{t.plays === 1 ? 'once' : `${t.plays.toLocaleString('en-US')} times`}</span>
-            </li>
-          ))}
-        </ol>
-      </>
-    ) : (
-      <p class="muted">
-        No {noun[1]} {noun[1] === 'records' ? 'spun' : 'played'} in {year}.
-      </p>
-    )}
-  </div>
-);
+          <h4>{t('share.year_most_played')}</h4>
+          <ol class="yr-list">
+            {log.top.map((p) => (
+              <li>
+                <a href={`/items/${p.id}`} class="yr-name">
+                  {p.title}
+                </a>
+                <span class="yr-count">{p.plays === 1 ? t('share.played_once') : t('share.played_times', { count: num(p.plays) })}</span>
+              </li>
+            ))}
+          </ol>
+        </>
+      ) : (
+        <p class="muted">{t(words.none, { year })}</p>
+      )}
+    </div>
+  );
+};
 
 /** One of the reading sections: the member's column beside the household's (or alone, when they would be the same). */
 const Pair: FC<{ id: string; title: string; cols: Column[]; year: number; body: FC<{ col: Column; year: number }> }> = ({
@@ -274,11 +290,13 @@ const Pair: FC<{ id: string; title: string; cols: Column[]; year: number; body: 
 );
 
 const YearPage: FC<{ review: YearReview; today: string }> = ({ review, today }) => {
+  const i18n = useI18n();
+  const { t } = i18n;
   const { year } = review;
   const current = Number(today.slice(0, 4));
   const solo = soloYear(review);
-  const cols: Column[] = [{ key: 'mine', label: 'You', stats: review.mine }];
-  if (!solo) cols.push({ key: 'household', label: 'Household', stats: review.household });
+  const cols: Column[] = [{ key: 'mine', label: t('now.you'), stats: review.mine }];
+  if (!solo) cols.push({ key: 'household', label: t('year.household'), stats: review.household });
   const hasData = yearHasData(review);
   const hasReading = review.household.books > 0;
   const { undated } = review;
@@ -286,11 +304,11 @@ const YearPage: FC<{ review: YearReview; today: string }> = ({ review, today }) 
     <>
       <div class="page-head">
         <div>
-          <h1>Year in review</h1>
-          <span class="sub">{year} · BOOKS, RECORDS AND GAMES</span>
+          <h1>{t('nav.year')}</h1>
+          <span class="sub">{year} · {t('year.sub')}</span>
         </div>
         <form method="get" action="/year-in-review" class="inline-form yr-picker">
-          <label for="yr-year">Year</label>
+          <label for="yr-year">{t('column.year')}</label>
           <select id="yr-year" name="year">
             {pickerYears(review.years, current, year).map((y) => (
               <option value={String(y)} selected={y === year}>
@@ -299,66 +317,58 @@ const YearPage: FC<{ review: YearReview; today: string }> = ({ review, today }) 
             ))}
           </select>
           <button type="submit" class="btn">
-            Show
+            {t('picker.show')}
           </button>
         </form>
       </div>
       {/* what the You and Household columns mean: only when there are columns to explain */}
       {hasReading ? (
         <p class="muted yr-intro">
-          {solo
-            ? 'Your reading: every book you finished with an end date in the year, re-reads too.'
-            : 'You: the books you finished and the ratings you gave. Household: everyone’s. A book counts in the year it was finished, a re-read too.'}
+          {t(solo ? 'year.intro_solo' : 'year.intro')}
         </p>
       ) : null}
 
       {!hasData ? (
         <article class="panel yr-empty">
           <p>
-            {year > current
-              ? `${year} hasn’t started yet.`
-              : year === current
-                ? `Nothing yet for ${year}: finish a book, or press Played on a record or a game, and it shows here.`
-                : `Nothing for ${year}: no book finished with a date in it, and no plays.`}
+            {t(year > current ? 'year.empty_future' : year === current ? 'year.empty_now' : 'year.empty_past', { year })}
           </p>
         </article>
       ) : null}
 
       {hasReading ? (
         <>
-          <Pair id="yr-books" title="Books and pages" cols={cols} year={year} body={BooksAndPages} />
-          <Pair id="yr-authors" title="Authors and tags" cols={cols} year={year} body={AuthorsAndTags} />
-          <Pair id="yr-ratings" title="Ratings and highlights" cols={cols} year={year} body={Highlights} />
+          <Pair id="yr-books" title={t('share.year_books_pages')} cols={cols} year={year} body={BooksAndPages} />
+          <Pair id="yr-authors" title={t('share.year_authors_tags')} cols={cols} year={year} body={AuthorsAndTags} />
+          <Pair id="yr-ratings" title={t('year.highlights')} cols={cols} year={year} body={Highlights} />
         </>
       ) : hasData ? (
         <section class="yr-section" aria-labelledby="yr-books">
           <h2 class="eyebrow" id="yr-books">
-            Books
+            {t('goals.books')}
           </h2>
-          <p class="muted">No book finished with a date in {year}.</p>
+          <p class="muted">{t('share.year_no_books', { year })}</p>
         </section>
       ) : null}
 
       {hasData ? (
         <section class="yr-section" aria-labelledby="yr-plays">
           <h2 class="eyebrow" id="yr-plays">
-            Records and games
+            {t('share.year_plays')}
           </h2>
-          <p class="muted form-note">The household’s play log: a play is nobody’s own, so this is everyone’s, shown once.</p>
+          <p class="muted form-note">{t('year.plays_note')}</p>
           <div class="yr-pair">
-            <PlayLog label="Records" noun={['record', 'records']} verb={['Spin', 'Spins']} log={review.plays.vinyl} year={year} />
-            <PlayLog label="Games" noun={['game', 'games']} verb={['Play', 'Plays']} log={review.plays.boardgame} year={year} />
+            <PlayLog type="vinyl" log={review.plays.vinyl} year={year} />
+            <PlayLog type="boardgame" log={review.plays.boardgame} year={year} />
           </div>
         </section>
       ) : null}
 
       {undated.household ? (
         <p class="muted yr-undated">
-          Finished, date unknown:{' '}
           {solo && undated.mine === undated.household
-            ? plural(undated.household, 'book', 'books')
-            : `${plural(undated.mine, 'book', 'books')} of yours, ${undated.household.toLocaleString('en-US')} in the household`}{' '}
-          — with no end date, they count in no year.
+            ? counted(i18n, 'year.undated', undated.household)
+            : i18n.n('year.undated_both', undated.mine, { count: num(undated.mine), household: num(undated.household) })}
         </p>
       ) : null}
     </>
@@ -369,7 +379,7 @@ yearReview.get('/year-in-review', async (c) => {
   const today = todayOf(c);
   const year = parseYear(c.req.query('year')) ?? Number(today.slice(0, 4));
   const review = await yearInReview(c.env.DB, c.get('user').id, year);
-  return page(c, `Year in review · ${year}`, <YearPage review={review} today={today} />);
+  return page(c, `${c.get('i18n').t('nav.year')} · ${year}`, <YearPage review={review} today={today} />);
 });
 
 export default yearReview;
