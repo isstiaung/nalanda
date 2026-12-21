@@ -52,7 +52,7 @@ the folder; one that keeps BoardGameGeek keeps the logo.
 
 ## Build and test only
 
-`wrangler`, `drizzle-kit`, `vitest`, `@cloudflare/vitest-pool-workers`,
+`wrangler`, `drizzle-kit`, `vitest`, `@cloudflare/vitest-plugin`,
 `@cloudflare/workers-types`, and `typescript` — all MIT or Apache-2.0, none shipped.
 
 The accessibility audit (ARCH.md §18) adds these, also never shipped:

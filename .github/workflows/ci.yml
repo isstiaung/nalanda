@@ -55,7 +55,7 @@ jobs:
       # eslint-plugin-jsx-a11y only: the static half of the accessibility audit (ARCH.md §18)
       - run: npm run lint
 
-      # vitest-pool-workers boots workerd and applies migrations/ to a fresh D1
+      # @cloudflare/vitest-plugin boots workerd and applies migrations/ to a fresh D1
       - run: npm test
 
   # The suite as it will run a month and a year from now (vitest.config.ts moves both clocks): a test that fails only

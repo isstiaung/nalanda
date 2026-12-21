@@ -16,3 +16,7 @@ the two properties that made the original trustworthy: an unmatched request thro
 rather than reaching the network, and unconsumed interceptors fail the test. Bundled
 codemod not used: it only rewrites the object form, and ours builds migrations async.
 Lesson recorded in `.github/dependabot.yml`: group minor/patch, never majors.
+
+*Amended 2026-12-22:* the package is now `@cloudflare/vitest-plugin`, renamed by Cloudflare; the old name gets no more
+releases. Moved with Vitest 4 → 5, which only the new name supports. Nothing in the harness changed but the name:
+`cloudflareTest()`, `reset()`, `applyD1Migrations()` and the `fetch` stub are as described above.

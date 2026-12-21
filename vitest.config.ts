@@ -2,7 +2,7 @@
 // with a plain Vitest config and a `cloudflareTest()` Vite plugin carrying the same
 // options. (The package ships a codemod for this, but it only handles the object form —
 // ours builds migrations asynchronously first.)
-import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-pool-workers';
+import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
 import { configDefaults, defineConfig } from 'vitest/config';
 
 export default defineConfig(async () => {

@@ -34,7 +34,7 @@ links, and import/export everything as CSV.
 | Metadata | Open Library + Google Books (books) · BoardGameGeek (board games) · Discogs (vinyl) | All free — see §7 |
 | Auth | Built-in multi-user (admin + members), WebCrypto PBKDF2 + signed session cookie | Family accounts with no email infra and no paid services (§8) |
 | Dev/deploy | `wrangler dev` / `wrangler deploy` | Local D1+R2 emulation built in; no CI required |
-| Tests | Vitest + `@cloudflare/vitest-pool-workers` | Tests run inside the real Workers runtime |
+| Tests | Vitest + `@cloudflare/vitest-plugin` | Tests run inside the real Workers runtime |
 
 Runtime npm dependencies: **`hono`, `drizzle-orm`, `fast-xml-parser`** (BGG's API is XML and
 Workers has no DOMParser). htmx, the ZXing-WASM fallback and the Eczar fonts are vendored
