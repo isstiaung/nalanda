@@ -56,6 +56,10 @@ export function todayIn(zone: string, at: number = Date.now()): string {
   return `${get('year').padStart(4, '0')}-${get('month')}-${get('day')}`;
 }
 
+/** The hour it is in `zone` at `at`, 0 to 23. */
+export const hourIn = (zone: string, at: number): number =>
+  Number(new Intl.DateTimeFormat('en-GB', { timeZone: zoneOf(zone), hour: '2-digit', hourCycle: 'h23' }).format(new Date(at)));
+
 /** Today for the device a request comes from: its `tz` cookie's zone, else UTC. */
 export const todayFor = (cookie: string | undefined): string => todayIn(zoneOf(cookie));
 

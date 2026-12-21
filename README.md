@@ -105,6 +105,7 @@ wrangler secret put DISCOGS_TOKEN     # free — enables vinyl barcode lookup
 wrangler secret put BGG_TOKEN         # free once BGG approves your app — board game search (runbooks/deploy.md → API tokens)
 wrangler secret put HOME_SHARE_TOKEN  # optional — logged-out "/" redirects to this share
 wrangler secret put FEDERATION_PRIVATE_KEY  # optional — turns on connections; see runbooks/connections.md
+wrangler secret put PUSH_PRIVATE_KEY  # optional — reminders of due dates; see runbooks/deploy.md → Reminders
 
 D1_DATABASE_ID=<the id> npm run deploy   # remote migrations, then wrangler deploy
 ```

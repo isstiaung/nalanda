@@ -63,7 +63,8 @@ fork keeps this repository's history, so each new release reaches you with one c
    - `GOOGLE_BOOKS_KEY`: optional, raises the book-lookup quota;
    - `HOME_SHARE_TOKEN`: a front door, below;
    - `FEDERATION_PRIVATE_KEY`: connections with other households, see
-     [connections.md](connections.md).
+     [connections.md](connections.md);
+   - `PUSH_PRIVATE_KEY`: reminders of due dates, [below](#reminders).
 
 **Updating:** on GitHub, open your fork, switch to the `deploy-site` branch, and press **Sync fork**
 → **Update branch**
@@ -300,3 +301,16 @@ npx wrangler tail            # live logs while you click around
 ```
 
 Log in, scan one barcode, open a share link in a private window. Done.
+
+## Reminders
+
+Optional (ARCH.md §16 #130). A device can be told, at nine in its own morning, that something lent or borrowed is due.
+
+1. `npm run push:keygen` prints a key. Store it: `npx wrangler secret put PUSH_PRIVATE_KEY`, or as a **Secret** in the
+   dashboard.
+2. On each device, **Account → Reminders → Remind me on this device**, then **Send one now** to see it arrive. An iPhone
+   or iPad has to have Nalanda on its Home Screen first.
+
+The deploy adds one hourly [cron trigger](https://developers.cloudflare.com/workers/configuration/cron-triggers/); the
+free plan has five an account. Without the key it does nothing. Delete the secret to turn reminders off everywhere; a new
+key means each device turns them on again.

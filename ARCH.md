@@ -77,7 +77,7 @@ Cloudflare Worker — one Hono app (auth'd routes | public share routes)
                                                BoardGameGeek · Discogs
 ```
 
-No queues, no cron, no cache layer, no second service. The Worker is stateless; all state is
+No queues, no cron but one (reminders of due dates, hourly — §16 #130), no cache layer, no second service. The Worker is stateless; all state is
 D1 + R2.
 
 ## 5. Data model
@@ -860,7 +860,7 @@ games ever matter · Cloudflare Access as an optional extra gate · custom domai
 
 **Non-goals:** multi-tenant SaaS, native mobile apps, offline sync (holding scans for review is not sync — §16 #48), public social features
 or fediverse interop, ebook file hosting (calibre-web's territory), background jobs of any
-kind. (Pairwise connections between two self-hosted instances are in scope — §16 #29.)
+kind but the hourly look for due dates (§16 #130). (Pairwise connections between two self-hosted instances are in scope — §16 #29.)
 
 ## 15. Risks
 
@@ -1018,6 +1018,7 @@ is a section of this document and "#N" another decision.
 | 127 | 2026-12-22 | [A backup holds the bucket's files too: covers and display fonts the database names, fetched once each into `backups/objects/` after the tables; `npm run restore:objects` puts them back, typed by their bytes](docs/decisions/127-backups-hold-covers-and-fonts.md) |
 | 128 | 2026-12-22 | [Covers first: line glyphs and title pages in place of emoji, cover checkboxes that wait for the pointer (or Select, on a touch screen), Save view only when there is something to save, one primary action for an unread book, and a cover that travels to its item page](docs/decisions/128-ui-polish-covers-first.md) |
 | 129 | 2026-12-22 | [“Do your connections have it?”: a button on something not owned asks every connected household for that one title; `GET /federation/find` matches the title column of owned items inside a connection view, never the search index; nothing is sent until it is pressed, and nothing stored](docs/decisions/129-ask-connections.md) |
+| 130 | 2026-12-22 | [Reminders of due dates: an hourly cron wakes each device that asked, at nine in its own morning, with an empty Web Push; the service worker asks the signed-in app what is due, so nothing passes through a push service; off until turned on, a secret of its own, never backed up](docs/decisions/130-reminders.md) |
 
 ## 17. Appendix: why SSR + htmx and not Next.js / Vite + React
 

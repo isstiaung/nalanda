@@ -109,6 +109,9 @@ src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's devi
                    custom.ts (the household's custom fields: what a value may be by kind, the item form's
                    values, what a share page may show, the export's `custom` cell by name — ARCH.md §16 #95;
                    the panel is in routes/settings.tsx, the queries in db/queries.ts)
+src/reminders.ts   the hourly cron: wakes each device that asked, in its own morning (ARCH.md §16 #130). With
+                   lib/push.ts (the key, the allowed push services, one empty push), db/queries/reminders.ts,
+                   routes/reminders.tsx (Account's panel, /reminders/due) and public/reminders.js
 src/federation/    connections between instances (docs/proposals/connections.md): keys,
                    RFC 9421 signing profile, peer HTTP, messages, item whitelist (items.ts),
                    feed pulls (feed.ts), receiving comments, borrowing and recommendations

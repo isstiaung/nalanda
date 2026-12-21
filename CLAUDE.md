@@ -95,6 +95,8 @@ household's copy · [paper] On paper · [pair] Signing in a device · [kosync] K
   `accepts` `Recommend` (`ACCEPTS`, `peerAccepts()`); want/dismiss never sent back; covers sandboxed. [rec]
 - **KOReader** (`/kosync`, #116): own username + key, never a cookie; Origin check skipped by path; writes only
   the owner's open read; devices private; fails in `kosync_attempts`; a GET counts nothing. [kosync]
+- **Reminders** (#130): the push is empty; `sw.js` asks `/reminders/due` with the session, stores nothing; the hourly
+  cron (`src/reminders.ts`) is the only background job, `pushEndpoint()` the only addresses. [covers]
 - Pairing's rough place (#122) stays on the pairing row as untrusted text. [pair]
 - Peer strings: escaped text only, never in an inline handler; a thread shows only to its two households. [conn]
 - `/covers/:key`, `/fonts/:key` (#96) public by design: random UUIDs, never enumerable or derived; a font
@@ -135,6 +137,7 @@ npm run record-covers:remote -- <step>  # one-off: Discogs-stored record covers 
                                         # or dropped; same steps (runbooks/record-covers.md, #67)
 npm run vendor             # re-copy vendored assets after bumping htmx/zxing/font versions
 npm run federation:keygen  # Ed25519 identity → FEDERATION_PRIVATE_KEY, printed once, never on disk
+npm run push:keygen        # P-256 key for reminders → PUSH_PRIVATE_KEY, printed once, never on disk (#130)
 npm run reset-admin -- <admin> --url=https://…  # a locked-out admin's one-time reset link (#100);
                                                 # changes nothing until used; --local for the dev database
 ```
@@ -189,7 +192,7 @@ Long forms in [docs/conventions.md](docs/conventions.md): `#…` names the secti
 - Develop against local D1; `--remote` only for deploy, migrate, backup, `backfill:`/`record-covers:remote`.
 - Any destructive remote operation (dropping data, hand-run `wrangler d1 execute --remote`) needs a fresh
   `npm run backup` first.
-- Secrets (`SESSION_SECRET`, `DISCOGS_TOKEN`, `BGG_TOKEN`, optional `GOOGLE_BOOKS_KEY`, `HOME_SHARE_TOKEN`
+- Secrets (`SESSION_SECRET`, `DISCOGS_TOKEN`, `BGG_TOKEN`, optional `GOOGLE_BOOKS_KEY`, `PUSH_PRIVATE_KEY`, `HOME_SHARE_TOKEN`
   #21) via `wrangler secret put` — never in code, `wrangler.jsonc` or git; locally `.dev.vars` (gitignored).
 - **`FEDERATION_PRIVATE_KEY`**: the instance's identity, never in git or D1 (lost = reconnect everyone);
   unset, connections 404. A **restored copy** sets `FEDERATION_OFFLINE=1` before its first page (#92).

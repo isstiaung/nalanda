@@ -336,7 +336,11 @@ function startSession(d1: D1Database, ns: NewSession, userIdSql: string, binds: 
     // the session this browser held before ends — only once the new one is in: a wrong code, or a claim that finds
     // nothing, leaves whoever was signed in here signed in
     ...(ns.replaces
-      ? [d1.prepare('DELETE FROM sessions WHERE id = ?1 AND EXISTS (SELECT 1 FROM sessions WHERE id = ?2)').bind(ns.replaces, ns.sid)]
+      ? [
+          // reminders follow the same person on the same browser (§16 #130), and never whoever signs in after them
+          d1.prepare('UPDATE push_devices SET session_id = ?2 WHERE session_id = ?1 AND user_id = (SELECT user_id FROM sessions WHERE id = ?2)').bind(ns.replaces, ns.sid),
+          d1.prepare('DELETE FROM sessions WHERE id = ?1 AND EXISTS (SELECT 1 FROM sessions WHERE id = ?2)').bind(ns.replaces, ns.sid),
+        ]
       : []),
   ];
 }

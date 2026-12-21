@@ -5,6 +5,9 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Added
 
+- **Reminders.** A device can tell you, at nine in the morning, that something lent or borrowed is nearly due, due or
+  overdue. Turn it on under **Account → Reminders**; it is off until you do. The notification's text never passes through
+  Google's or Apple's service: they only carry an empty nudge (ARCH.md §16 #130).
 - **Do your connections have it?** On anything you don't own, and on an Add result that isn't in your catalog, one
   button asks every connected household whether it is on a shelf they share, and whether a copy is free. Nothing is sent
   until you press it. A household has to be on this version too before it can answer (ARCH.md §16 #129).
@@ -28,3 +31,9 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 - The test suite runs on Vitest 5 and `@cloudflare/vitest-plugin`, the new name of Cloudflare's test integration, which
   clears every high-severity advisory left in the development tools.
 - Hono 5, the web framework's new major version. Nothing changes for a host.
+
+### Upgrading
+
+- For reminders, store a key once: `npm run push:keygen`, then `npx wrangler secret put PUSH_PRIVATE_KEY`
+  ([runbook](../runbooks/deploy.md#reminders)). Without it nothing changes. This release adds a migration (0070) and an
+  hourly cron trigger.

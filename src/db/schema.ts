@@ -493,6 +493,24 @@ export const sessions = sqliteTable(
 export type DeviceSession = typeof sessions.$inferSelect;
 
 /**
+ * A device a member asked to be reminded on (ARCH.md §16 #130): where its browser's push service takes a message, and
+ * nothing it could be read with. Good only while its session is (`session_id`, no foreign key: a new password on this
+ * device starts a new session, and startSession() moves the row to it). `zone` says when its morning is; `checked_on`,
+ * the device's day it was last seen to.
+ */
+export const pushDevices = sqliteTable('push_devices', {
+  endpoint: text('endpoint').primaryKey(),
+  userId: integer('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  sessionId: text('session_id').notNull().unique(),
+  zone: text('zone').notNull(),
+  origin: text('origin').notNull(), // this instance's own address, which a push service wants named
+  checkedOn: text('checked_on'),
+  createdAt: text('created_at').notNull().default(now),
+});
+
+/**
  * Signing in a device from another one (ARCH.md §16 #99), either way round, for a few minutes:
  * - `code`: a signed-in device shows a short code (and its QR); the new device enters it. The row names the account
  *   from the start, bound to its key and generation as a session is (#56, #70).

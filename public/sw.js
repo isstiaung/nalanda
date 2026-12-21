@@ -1,4 +1,5 @@
-// Nalanda's service worker (ARCH.md §16 #48). It exists for one thing: scanning barcodes with no signal.
+// Nalanda's service worker (ARCH.md §16 #48). It exists for two things: scanning barcodes with no signal, and showing a
+// reminder of what is due (§16 #130, at the end).
 //
 // It never stores a page or an API answer. Phones get shared, and a signed-in page is someone's catalog, so
 // the only things it keeps are the static files listed in STATIC below — the offline page, its stylesheet,
@@ -11,7 +12,7 @@
 // STATIC or this file's behaviour changes: installing the new worker fills a fresh cache, and activating it
 // deletes every older one.
 
-const VERSION = 6; // 6: zxing-wasm 3.1.8 — the vendored decoder files in STATIC changed; 5: boot.js — what the layout ran inline before first paint — and offline.js, the offline page's own script, joined STATIC: no page has an inline script (§16 #118); 4: palette.js (§16 #111), the spine view's colours, spines.js (§16 #109), and stocktake.js with the scanner's sink for it (§16 #112) joined STATIC; 3: the scanner's states (§16 #105); 2: the Devanagari Eczar and Tiro Tamil faces joined STATIC (§16 #93)
+const VERSION = 7; // 7: reminders of due dates, the push and notificationclick handlers (§16 #130); 6: zxing-wasm 3.1.8 — the vendored decoder files in STATIC changed; 5: boot.js — what the layout ran inline before first paint — and offline.js, the offline page's own script, joined STATIC: no page has an inline script (§16 #118); 4: palette.js (§16 #111), the spine view's colours, spines.js (§16 #109), and stocktake.js with the scanner's sink for it (§16 #112) joined STATIC; 3: the scanner's states (§16 #105); 2: the Devanagari Eczar and Tiro Tamil faces joined STATIC (§16 #93)
 const CACHE = `nalanda-static-v${VERSION}`;
 
 // Every one of these is a file in public/. A test fetches each (test/pwa.spec.ts), since one missing file fails
@@ -124,3 +125,26 @@ async function offlinePage() {
   const kept = await caches.match('/offline.html', { cacheName: CACHE });
   return kept || new Response('Offline.', { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8' } });
 }
+
+// ---------- reminders (ARCH.md §16 #130) ----------
+
+// The message is empty: what is due is asked for here, with this device's own session, and never stored. Signed out or
+// offline, there is only the name to show — a browser takes a subscription away from a push that shows nothing.
+self.addEventListener('push', (event) => {
+  event.waitUntil(
+    fetch('/reminders/due', { redirect: 'error' })
+      .then((response) => {
+        if (!response.ok) throw new Error(String(response.status));
+        return response.json();
+      })
+      .catch(() => ({ title: 'Nalanda', body: '', url: '/' }))
+      .then(({ title, body, url }) =>
+        self.registration.showNotification(title, { body, tag: 'due', icon: '/icons/icon-192.png', data: { url } }),
+      ),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(self.clients.openWindow(event.notification.data?.url ?? '/'));
+});

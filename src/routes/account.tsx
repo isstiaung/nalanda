@@ -23,6 +23,7 @@ import {
   type DeviceRow,
   koreaderFrom,
   koreaderStatements,
+  pushDeviceStatement,
 } from '../db/queries';
 import type { AppEnv } from '../env';
 import { hashLinkToken, hasSessionSecret, hashApiToken, hashPassword, isLinkToken, newApiToken, verifyPassword } from '../lib/auth';
@@ -40,6 +41,8 @@ import { invalid } from '../views/components';
 import { type FreshKoreader, KoreaderPanel, type KoreaderPanelProps } from '../views/koreader';
 import { Fill, useI18n } from '../views/i18n';
 import { page } from '../views/layout';
+import { loadPushKey } from '../lib/push';
+import { reminderOutcome, RemindersPanel, type RemindersPanelProps } from './reminders';
 import { longerThan } from '../lib/limits';
 
 const account = new Hono<AppEnv>();
@@ -294,6 +297,7 @@ const Form = ({
   freshToken,
   tokenError,
   koreader,
+  reminders,
 }: {
   mustChange: boolean;
   error?: string;
@@ -312,6 +316,7 @@ const Form = ({
   tokens?: Array<{ id: number; name: string; createdAt: string }>; // none on a refused password change: the section is below it
   freshToken?: { name: string; token: string } | null;
   tokenError?: string;
+  reminders?: RemindersPanelProps | null; // due dates on this device (§16 #130); null without the instance's key
   koreader?: KoreaderPanelProps | null; // KOReader devices and the books they reported (§16 #116)
 }) => {
   const { t } = useI18n();
@@ -348,6 +353,7 @@ const Form = ({
       {mustChange ? null : <DisplayNameForm displayName={displayName ?? null} saved={nameSaved} />}
       {mustChange ? null : <LanguageForm locale={locale ?? null} household={household ?? 'en'} saved={languageSaved} />}
       {mustChange ? null : <DevicesForm done={devicesDone} devices={devices ?? []} current={current ?? null} pair={pair} />}
+      {mustChange || !reminders ? null : <RemindersPanel {...reminders} />}
       {mustChange || !recovery ? null : <RecoveryForm {...recovery} />}
       {mustChange ? null : <TokensForm tokens={tokens ?? []} fresh={freshToken} error={tokenError} />}
       {mustChange || !koreader ? null : <KoreaderPanel {...koreader} />}
@@ -381,9 +387,10 @@ export async function accountPage(
   const { displayName, locale, tokens, devices, recoveryMade, recoveryTag: storedTag, more } = await userWithTokens(
     c.env.DB,
     user.id,
-    user.mustChangePassword ? [] : koreaderStatements(c.env.DB, user),
+    user.mustChangePassword ? [] : [...koreaderStatements(c.env.DB, user), pushDeviceStatement(c.env.DB, c.get('sessionId'))],
   );
   const kosync = user.mustChangePassword ? null : koreaderFrom(more);
+  const pushKey = user.mustChangePassword ? null : await loadPushKey(c.env.PUSH_PRIVATE_KEY);
   const { t } = c.get('i18n');
   // a password just changed took the recovery code with it (§16 #100): say so, beside the button that makes another
   const passwordChanged = c.req.query('ok') === '1';
@@ -416,6 +423,9 @@ export async function accountPage(
               error: extras.recoveryError,
             }
           : null
+      }
+      reminders={
+        pushKey && { publicKey: pushKey.publicKey, on: !!more.at(-1)?.results.length, session: !!c.get('sessionId'), outcome: reminderOutcome(c.req.query('reminders')) }
       }
       tokens={tokens}
       freshToken={extras.freshToken ?? null}

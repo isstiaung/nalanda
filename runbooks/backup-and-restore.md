@@ -51,7 +51,8 @@ Left out on purpose: `login_attempts` and `kosync_attempts` (login's and KOReade
 day), `import_in_progress` (holds a row only inside an import's own batch, so it's always
 empty), `sessions` (the devices signed in — a restore signs out every device that signed in since device
 sessions, and each signs in again, ARCH.md §16 #98), `device_pairings` (a request to sign a device in,
-good for five minutes, §16 #99), and `d1_migrations` (recreated when migrations are applied). The federation private key
+good for five minutes, §16 #99), `push_devices` (the devices that asked for reminders, which work only while
+signed in, §16 #130), and `d1_migrations` (recreated when migrations are applied). The federation private key
 isn't in the database at all — it's a secret, so keep your own copy of it.
 This procedure is rehearsed: a 315-item backup restored with every row present and the
 FTS index rebuilt to match.
