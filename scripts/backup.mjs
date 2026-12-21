@@ -35,6 +35,7 @@ export const TABLES = [
   'kosync_devices', // members' KOReader devices, their passwords as hashes (ARCH.md §16 #116): after users
   'account_links', // one-time invite and reset links, as hashes (ARCH.md §16 #97): after users. An invite's row is also
   // what says an account never joined, so a restore keeps it
+  'passkeys', // members' passkeys, public halves only (ARCH.md §16 #131): after users. Good on a copy at the same address
   'recovery_codes', // admins' recovery codes, as hashes (ARCH.md §16 #100): after users. A restore keeps them, so an admin
   // locked out of a restored copy still has the way back in
   'libraries',

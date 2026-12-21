@@ -14,7 +14,7 @@ with a remote, and a password left in a browser nobody watches. In the auth relo
 decided** on signing in from a device that is already signed in, in **both directions**: the
 signed-in device shows something the new one takes, *and* the new device shows something a
 signed-in phone scans. Passkeys, a second factor, Google/Apple/Microsoft sign-in and email codes
-were each considered and set aside.
+were each considered and set aside. (Passkeys came later: #131.)
 
 **What was decided:**
 - **A code from a signed-in device.** Account → Devices → *Sign in another device* shows a code

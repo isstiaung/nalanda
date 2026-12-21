@@ -112,6 +112,8 @@ src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's devi
 src/reminders.ts   the hourly cron: wakes each device that asked, in its own morning (ARCH.md §16 #130). With
                    lib/push.ts (the key, the allowed push services, one empty push), db/queries/reminders.ts,
                    routes/reminders.tsx (Account's panel, /reminders/due) and public/reminders.js
+src/lib/webauthn.ts  passkeys' checks (ARCH.md §16 #131); routes/passkeys.tsx (the login button, Account's panel),
+                   db/queries/passkeys.ts, public/passkeys.js
 src/federation/    connections between instances (docs/proposals/connections.md): keys,
                    RFC 9421 signing profile, peer HTTP, messages, item whitelist (items.ts),
                    feed pulls (feed.ts), receiving comments, borrowing and recommendations

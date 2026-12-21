@@ -1441,6 +1441,9 @@ button.comment-delete:hover, button.progress-delete:hover { background: none; co
    Sending is a quiet disclosure on the item's page, indigo like any working form —
    vermilion stays for circulation. The Recommended list reuses the feed's cards:
    what arrives from a connection reads the same wherever it shows. */
+/* the login page's passkey button (ARCH.md §16 #131) */
+.passkey-sign-in { margin-top: 1rem; }
+
 /* reminders on Account (ARCH.md §16 #130) */
 .reminder-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 

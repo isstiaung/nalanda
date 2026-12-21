@@ -5,6 +5,9 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Added
 
+- **Passkeys.** Sign in with a fingerprint, a face or a screen lock. Add one under **Account → Passkeys**; the log in
+  page then offers it, and your password keeps working. A new password, or *Sign out other devices*, removes them all, so
+  a lost phone can't sign in (ARCH.md §16 #131).
 - **Reminders.** A device can tell you, at nine in the morning, that something lent or borrowed is nearly due, due or
   overdue. Turn it on under **Account → Reminders**; it is off until you do. The notification's text never passes through
   Google's or Apple's service: they only carry an empty nudge (ARCH.md §16 #130).
@@ -35,5 +38,5 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 ### Upgrading
 
 - For reminders, store a key once: `npm run push:keygen`, then `npx wrangler secret put PUSH_PRIVATE_KEY`
-  ([runbook](../runbooks/deploy.md#reminders)). Without it nothing changes. This release adds a migration (0070) and an
-  hourly cron trigger.
+  ([runbook](../runbooks/deploy.md#reminders)). Without it nothing changes. This release adds two migrations (0070,
+  0071) and an hourly cron trigger.

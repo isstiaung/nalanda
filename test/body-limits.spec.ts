@@ -139,7 +139,7 @@ describe('a public POST', () => {
         expect(state.sent, `${route} read a signed-out body`).toBeLessThanOrEqual(2048);
       }
     }
-    expect(publicForms).toBe(8);
+    expect(publicForms).toBe(10);
   });
 });
 

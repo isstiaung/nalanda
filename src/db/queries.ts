@@ -21,6 +21,16 @@ export {
   updateSiteSettings,
 } from './queries/settings';
 export {
+  addPasskey,
+  MAX_PASSKEYS,
+  passkeyAccount,
+  type PasskeyRow,
+  passkeysOf,
+  passkeysStatement,
+  removePasskey,
+  usePasskey,
+} from './queries/passkeys';
+export {
   type DueThing,
   daysWithDue,
   dueOn,

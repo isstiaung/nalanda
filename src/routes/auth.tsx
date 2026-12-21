@@ -48,6 +48,7 @@ import { invalid } from '../views/components';
 import { useI18n } from '../views/i18n';
 import { Brand, i18nOf, page, partial } from '../views/layout';
 import { longerThan, MAX_USERNAME } from '../lib/limits';
+import { PasskeyButton } from './passkeys';
 
 const auth = new Hono<AppEnv>();
 
@@ -112,6 +113,7 @@ const LoginForm = ({ error, note, fieldsWrong = true }: { error?: string; note?:
       <p class="form-note">
         <a href="/recover">{t('login.forgot')}</a>
       </p>
+      <PasskeyButton />
       {/* or from a device already signed in (§16 #99): a code it shows, or a QR this one shows for a phone to scan */}
       <div class="pair-ways">
         <a href="/pair">{t('login.with_code')}</a>
@@ -171,7 +173,8 @@ auth.get('/login', async (c) => {
   const { t } = await i18nOf(c); // the household's language: nobody is signed in yet (§16 #93)
   // a setup that lost the race to another (below) lands here
   const note = c.req.query('raced') === undefined ? undefined : t('login.raced');
-  return page(c, t('login.title'), <LoginForm note={note} />);
+  const error = c.req.query('passkey') === 'failed' ? t('login.passkey_failed') : undefined;
+  return page(c, t('login.title'), <LoginForm note={note} error={error} fieldsWrong={false} />);
 });
 
 /** The lockout, as the login page and Account both answer it: the sentence, and 429 so a script can tell it from a wrong guess. */

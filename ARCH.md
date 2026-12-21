@@ -475,6 +475,9 @@ Multi-user, built into the app (no email infrastructure, no paid services):
   wrong answer ends the request); the new device's htmx poll (204 while it waits) then claims its
   session in one batch. Codes and requests
   are kept as hashes, bound to the account's key and generation, in `device_pairings`, never backed up.
+- **Passkeys** (§16 #131). A member may add up to ten on Account, for their password, and sign in with one from the
+  login page: `POST /passkey/start` gives a challenge in a signed cookie, `/passkey/finish` checks the answer
+  (`src/lib/webauthn.ts`). `passkeys` holds public keys only, bound to the account's key and generation.
 - **Admin recovery** (§16 #100). Setup's batch also makes the first admin's **recovery code**, shown
   once on the page setup answers with: twenty characters, kept as a SHA-256 in `recovery_codes`, one per
   account. `/recover` (from *Forgot your password?*) takes username, code and a new password under
@@ -1019,6 +1022,7 @@ is a section of this document and "#N" another decision.
 | 128 | 2026-12-22 | [Covers first: line glyphs and title pages in place of emoji, cover checkboxes that wait for the pointer (or Select, on a touch screen), Save view only when there is something to save, one primary action for an unread book, and a cover that travels to its item page](docs/decisions/128-ui-polish-covers-first.md) |
 | 129 | 2026-12-22 | [“Do your connections have it?”: a button on something not owned asks every connected household for that one title; `GET /federation/find` matches the title column of owned items inside a connection view, never the search index; nothing is sent until it is pressed, and nothing stored](docs/decisions/129-ask-connections.md) |
 | 130 | 2026-12-22 | [Reminders of due dates: an hourly cron wakes each device that asked, at nine in its own morning, with an empty Web Push; the service worker asks the signed-in app what is due, so nothing passes through a push service; off until turned on, a secret of its own, never backed up](docs/decisions/130-reminders.md) |
+| 131 | 2026-12-22 | [Passkeys, beside the password: WebAuthn checked with WebCrypto alone, no package; added only with the password; bound to the account’s key and generation, so a new password or “Sign out other devices” ends them; a signed, unstored challenge that works once](docs/decisions/131-passkeys.md) |
 
 ## 17. Appendix: why SSR + htmx and not Next.js / Vite + React
 

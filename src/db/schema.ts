@@ -511,6 +511,30 @@ export const pushDevices = sqliteTable('push_devices', {
 });
 
 /**
+ * A member's passkeys (ARCH.md §16 #131): the public half of a key their phone, computer or password manager holds.
+ * Bound to the account's key and generation as a session is, so a new password or "Sign out other devices" ends them.
+ * `used_at` is the time of the last challenge it answered, in milliseconds: only a later one signs in, so an answer
+ * works once. (Authenticators' own counters are not used: synced passkeys always say 0.)
+ */
+export const passkeys = sqliteTable(
+  'passkeys',
+  {
+    id: text('id').primaryKey(), // the credential's own id, base64url
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    sessionKey: text('session_key').notNull(),
+    generation: integer('generation').notNull(),
+    publicKey: text('public_key').notNull(), // SPKI, base64url
+    algorithm: text('algorithm', { enum: ['-7', '-257'] }).notNull(), // COSE: ES256, RS256
+    name: text('name').notNull().default(''), // the browser that made it, "Chrome · macOS"
+    createdAt: text('created_at').notNull().default(now),
+    usedAt: integer('used_at').notNull().default(0),
+  },
+  (t) => [index('idx_passkeys_user').on(t.userId)],
+);
+
+/**
  * Signing in a device from another one (ARCH.md §16 #99), either way round, for a few minutes:
  * - `code`: a signed-in device shows a short code (and its QR); the new device enters it. The row names the account
  *   from the start, bound to its key and generation as a session is (#56, #70).

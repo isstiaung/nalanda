@@ -89,7 +89,7 @@ export const BARE_POLICY = "default-src 'none'; frame-ancestors 'none'";
 
 /**
  * What the app may ask the browser for, and what it never does: the camera, for scanning; the clipboard, to copy a
- * recovery code; the rest switched off, for this origin and any frame — a script that got in could not turn them on.
+ * recovery code; passkeys, to sign in; the rest switched off, for this origin and any frame — a script that got in could not turn them on.
  */
 export const PERMISSIONS_POLICY = [
   'camera=(self)',
@@ -106,7 +106,8 @@ export const PERMISSIONS_POLICY = [
   'microphone=()',
   'midi=()',
   'payment=()',
-  'publickey-credentials-get=()',
+  'publickey-credentials-create=(self)', // passkeys, made and used here only (§16 #131)
+  'publickey-credentials-get=(self)',
   'screen-wake-lock=()',
   'serial=()',
   'usb=()',
