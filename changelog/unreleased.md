@@ -19,7 +19,16 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   button asks every connected household whether it is on a shelf they share, and whether a copy is free. Nothing is sent
   until you press it. A household has to be on this version too before it can answer (ARCH.md §16 #129).
 
+- **The whole interface in Hindi and Tamil.** Lending, connections, sharing, the feed, search, series, goals, quotes, Year
+  in review, bulk edit and every section of an item's page now follow the language you chose. Both are machine drafts:
+  if you read either, download the strings from **Account**, correct them, and import the file or send a pull request
+  (ARCH.md §16 #93).
+
 ### Fixed
+
+- The page that confirms a bulk delete said it could not be undone. Deleted items wait in the trash for 30 days, and it
+  now says so.
+- A household's own translation file can be up to 512 KB: a full Tamil one had outgrown the old limit of 200 KB.
 
 - **Backups now include covers and display fonts.** A cover photographed with a phone, or an uploaded font, was kept
   only in Cloudflare's storage: losing that lost it for good. `npm run backup` now also fetches every cover and font

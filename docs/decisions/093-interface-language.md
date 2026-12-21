@@ -43,7 +43,8 @@ imported by an admin, or as a pull request that ships to everyone.
   with the household's overrides merged, pretty-printed; English for a locale that isn't shipped.
   **An admin imports a household translation** under Members: a JSON file read in the browser
   (`public/translations.js`, like the CSV import) and posted as JSON to
-  `POST /settings/translations`, at most 200 KB (413 beyond it; 400 for anything that isn't an
+  `POST /settings/translations`, at most 512 KB (200 KB until the table outgrew it: a Tamil
+  download is 315 KB, and has to come back whole; 413 beyond it; 400 for anything that isn't an
   object of key → string, or a locale that isn't shipped); only keys in the table are kept, the
   rest counted as ignored; the `translations` table holds one row per locale (`locale`, `strings`
   JSON, `updated_at`), and the household's strings override the shipped ones key by key — on share
@@ -57,16 +58,14 @@ imported by an admin, or as a pull request that ships to everyone.
   SIL OFL 1.1, one weight) vendored as its Tamil subset alone and declared for Tamil's range alone,
   so a Tamil heading uses it and a Latin one never does. Both are in the service worker's `STATIC`
   (`VERSION` 2) and THIRD-PARTY.md; nothing is fetched from a CDN.
-- **The scope of this step** ("step 1 and a bit"): the layout (sidebar, mobile bar, skip link, brand
-  line), log in and setup, the Overview, a shelf's page with its filter bar, presets and views bar,
-  an item page's labels, pills and buttons, the Add page, Account, Members, Import/export's headings
-  and buttons, the Trash, and the share pages' own strings. Left English for later steps, keyed as
-  each PR reaches them: the item page's sections (reading, reviews, plays, quotes, series, the buy
-  section, history), the item form, bulk edit, the pages beyond these (tags, series, creators,
-  publishers, loans, borrowed, wants, goals, year in review, play tonight, search, quotes, shares,
-  connections, feed, notifications, recommendations), the long explanations on Import/export and in
-  the shelf's share panel, the 404 page, provider notices, and every text a script writes
-  (`app.js`, `import.js`, `scan-review.js`). Language names in the item form stay English
+- **What is covered** (the first step, 2026-10-02, took the layout, log in, the Overview, a shelf, Add, Account, Members
+  and the Trash; the rest followed by 2026-12-22): every page and partial, the item page's sections and form, bulk edit,
+  the lending, sharing and connections pages, the feed's sentences, and the refusals a form shows. A check in `src/lib`
+  still answers in English, for the import and the tests that share it; `refusalText()` (`src/routes/items.tsx`) finds
+  its key, so rewording one of those sentences means rewording its key too (`test/i18n.spec.ts` holds them together).
+  **Still English:** the long explanations on Import/export and in the shelf's share panel, provider notices, plain-text
+  answers only a script or a signed-out visitor meets, texts a script writes (`app.js`, `import.js`, `scan-review.js`),
+  Discogs' and BoardGameGeek's required wording, Discogs' grade names, and language names in the item form
   (`src/lib/language.ts`).
 
 **What it rules out:** a translation service or any call out to translate (the drafts are files in

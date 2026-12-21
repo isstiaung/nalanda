@@ -86,9 +86,9 @@ shares.get('/shares', async (c) => {
             text={t('shares.empty')}
             with={{
               current_view: <strong>{t('shelf.publish')}</strong>,
-              this_tag: <strong>{t('shares.publish_tag')}</strong>,
+              this_tag: <strong>{t('tags.publish')}</strong>,
               want_list: <a href="/wants">{t('shares.want_list_word')}</a>,
-              gift_list: <strong>{t('shares.publish_gift_list')}</strong>,
+              gift_list: <strong>{t('wants.publish')}</strong>,
             }}
           />
         </p>

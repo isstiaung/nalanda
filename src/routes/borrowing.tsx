@@ -33,7 +33,7 @@ import { getSigned } from '../federation/http';
 import { coverUrl, isId, parseItemDetail, parseShelfItem, type ShelfItem } from '../federation/items';
 import { loadIdentity, type Identity } from '../federation/keys';
 import { borrowAccept, borrowDecline, borrowRequest, borrowWithdraw, type DirectedMessage } from '../federation/messages';
-import { federationOffline, OFFLINE_NOTICE } from '../federation/offline';
+import { federationOffline } from '../federation/offline';
 import { pushNow, pushQueued } from '../federation/outbox';
 import { DiscogsAttribution, discogsLink } from '../views/attribution';
 import type { StringKey } from '../i18n';
@@ -129,7 +129,7 @@ export const TheirCover: FC<{ baseUrl: string; coverKey: string | null; title: s
 /** A notice, not an error: a household being offline is ordinary, and vermilion stays for circulation and danger. */
 const Unreachable: FC<{ connection: Connection; offline: boolean }> = ({ connection, offline }) => {
   const { t } = useI18n();
-  return <article class="notice">{offline ? OFFLINE_NOTICE : t('household.unreachable', { household: connection.householdName })}</article>;
+  return <article class="notice">{offline ? t('connections.offline') : t('household.unreachable', { household: connection.householdName })}</article>;
 };
 
 type Match = { view: number; item: ShelfItem };
@@ -182,7 +182,7 @@ borrowing.get('/households/find', async (c) => {
         </ul>
       ) : null}
       {ctx.offline ? (
-        <p class="muted">{OFFLINE_NOTICE}</p>
+        <p class="muted">{t('connections.offline')}</p>
       ) : (
         <>
           {!households.length ? <p class="muted">{t('find.none_connected')}</p> : null}
@@ -459,7 +459,7 @@ borrowing.post('/households/:id/requests', async (c) => {
   if ((await sentToday(c.env.DB, connection.id)) >= MAX_SENT_PER_DAY) {
     return renderBorrowed(c, ctx, { error: t('household.day_limit', { household: connection.householdName }) });
   }
-  if (ctx.offline) return renderBorrowed(c, ctx, { error: OFFLINE_NOTICE }); // neither asked nor queued (§16 #92)
+  if (ctx.offline) return renderBorrowed(c, ctx, { error: t('connections.offline') }); // neither asked nor queued (§16 #92)
 
   // Their current word, not a cached page: the title kept, and whether a copy is still free.
   const res = await getSigned(ctx.identity, ctx.settings.baseUrl, connection.baseUrl, `/federation/item?view=${viewId}&id=${itemId}`);

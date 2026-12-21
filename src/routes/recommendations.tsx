@@ -123,7 +123,7 @@ function recommendSection(
   const code = c.req.query('recommend');
   const outcome = code && Object.hasOwn(OUTCOMES, code) ? OUTCOMES[code]! : null;
   const to = digits(c.req.query('to'));
-  const named = households.find((h) => h.id === to)?.householdName ?? t('recommend.them');
+  const named = households.find((h) => h.id === to)?.householdName ?? t(code === 'old' || code === 'refused' ? 'recommend.they' : 'recommend.them');
   const open = households.filter((h) => h.lastStatus !== 'open');
   const errorFor = (field: 'to' | 'note') => (outcome?.error && outcome.field === field ? 'recommend-status' : undefined);
 

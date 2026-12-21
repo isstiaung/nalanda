@@ -14,8 +14,9 @@ import {
 import type { AppEnv } from '../env';
 import { formatCount } from '../lib/money';
 import { isIsoDate } from '../lib/reads';
+import { formatName } from '../views/components';
 import { page, todayOf } from '../views/layout';
-import { formatLabel, formatsOf } from '../lib/formats';
+import { formatsOf } from '../lib/formats';
 import { loanRequestsSection } from './borrowing';
 import { MAX_LOAN_CONTACT, MAX_LOAN_NAME, MAX_LOAN_NOTE, textProblem, type TooLong } from '../lib/limits';
 import type { StringKey, Translator } from '../i18n';
@@ -86,7 +87,7 @@ loans.get('/loans', async (c) => {
                       </td>
                       <td data-label={t('item.borrower')}>
                         {l.borrower}
-                        {l.edition ? <small class="muted"> · {formatLabel(l.edition).toLowerCase()}</small> : null}
+                        {l.edition ? <small class="muted"> · {formatName(c.get('i18n'), l.edition).toLowerCase()}</small> : null}
                         {l.contact ? <small class="muted"> · {l.contact}</small> : null}
                       </td>
                       <td class="date hide-sm" data-label={t('loans.since')}>

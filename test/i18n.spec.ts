@@ -390,6 +390,13 @@ describe('the interface language', () => {
     expect((await as(ravi, '/strings/../x.json')).status).not.toBe(200);
   });
 
+  it('a file downloaded from /strings can be imported again, in every language, with room to grow', () => {
+    for (const locale of locales) {
+      const body = JSON.stringify({ locale, strings: stringsFor(locale) }, null, 2);
+      expect(new TextEncoder().encode(body).byteLength, locale).toBeLessThan(MAX_TRANSLATION_BYTES * 0.8);
+    }
+  });
+
   it('an admin imports the household’s own translation, which wins over the shipped one key by key', async () => {
     const asha = await member('asha', 'admin');
     const ravi = await member('ravi');
