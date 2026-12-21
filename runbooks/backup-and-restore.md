@@ -1,14 +1,23 @@
 # Runbook: Backup & restore
 
-The database is the source of truth. Cover images are re-fetchable (Cover backfill on
-`/import`), so backing up D1 is what matters.
+A backup is two things: the database, and the files it names in the R2 bucket — covers and display fonts. Covers
+that came from a provider can be fetched again, but **a cover someone photographed, and an uploaded font, exist
+nowhere else**, so `npm run backup` takes both (ARCH.md §16 #127).
 
 ## Routine backup
 
 ```sh
 npm run backup          # production → backups/remote-<date>/<table>.sql
 npm run backup:local    # local dev  → backups/local-<date>/<table>.sql
+                        # both, then: covers and fonts → backups/objects/<key>
 ```
+
+**Covers and fonts** go to one folder, `backups/objects/`, shared by every backup. A stored file never changes (a
+new cover gets a new name), so each run fetches only the ones not there yet: the first takes several minutes for a
+library of a couple of thousand covers, later ones only as long as the new covers need. Nothing is ever deleted from the
+folder. If some can't be fetched the script says so and exits with an error, but the tables are already whole; run
+it again for the rest. A file the database names and the bucket lacks is listed and is not an error. To skip them
+once: `npm run backup -- --tables-only`.
 
 A second backup on the same day goes to `remote-<date>-2`, then `-3`, and so on. It never writes over
 the first, which is usually the one taken before a deploy: the one you'd restore.
@@ -117,22 +126,28 @@ with them on. Migrated straight to the latest on an empty database, 0036 finds n
 empty (it never saved a switch) comes back with names and goals switched on — publishing names that
 were off. Restored at its own level and then migrated, it keeps what it had.
 
-The search index repopulates automatically as the items insert (trigger-driven). Cover
-keys ride along in the data: if the R2 bucket is intact, images work immediately; if the
-bucket was lost, clear and re-fetch:
+The search index repopulates automatically as the items insert (trigger-driven). Cover and font
+names ride along in the data: if the R2 bucket is intact, images work immediately. **If the
+bucket was lost**, put the files back from `backups/objects/`, after the tables:
 
 ```sh
-npm run wrangler:remote -- d1 execute nalanda --remote --command "UPDATE items SET cover_key = NULL"
+npm run restore:objects              # asks first, then writes every cover and font the database names
+npm run restore:objects -- --local   # the same, into the local dev bucket
+```
+
+It lists any file the folder doesn't have. Only for those, clear the covers that are gone and fetch what providers
+have — **never clear every `cover_key`**: a photographed cover whose name is lost can't be matched to its file again.
+
+```sh
+npm run wrangler:remote -- d1 execute nalanda --remote --command "UPDATE items SET cover_key = NULL WHERE cover_key IN ('<key>', …)"
 # then: production /import → Cover backfill
 ```
 
-A household's display fonts (ARCH.md §16 #96) live in the same bucket, and unlike covers nothing can
-fetch them again: keep the files you uploaded. With the bucket lost, a page names a font that is gone
-and its titles simply fall back to Eczar; clear the rows and upload the files again under **Members →
-Display font**:
+A display font (ARCH.md §16 #96) that is gone leaves its titles in Eczar. Clear its row and upload the file again
+under **Members → Display font**:
 
 ```sh
-npm run wrangler:remote -- d1 execute nalanda --remote --command "DELETE FROM display_fonts"
+npm run wrangler:remote -- d1 execute nalanda --remote --command "DELETE FROM display_fonts WHERE key = '<key>'"
 ```
 
 ### Local dev database

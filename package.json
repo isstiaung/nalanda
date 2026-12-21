@@ -17,6 +17,7 @@
     "deploy": "node scripts/deploy.mjs",
     "backup": "node scripts/backup.mjs",
     "backup:local": "node scripts/backup.mjs --local",
+    "restore:objects": "node scripts/backup-objects.mjs restore",
     "backfill:remote": "node --disable-warning=ExperimentalWarning scripts/backfill-remote.mjs",
     "record-covers:remote": "node --disable-warning=ExperimentalWarning scripts/record-covers.mjs",
     "federation:keygen": "node scripts/federation-keygen.mjs",

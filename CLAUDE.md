@@ -125,8 +125,9 @@ npm run wrangler:remote -- <args>  # any wrangler command against production D1 
 npm run deploy             # D1_DATABASE_ID from the env, never in the repo (a fork finds/creates `nalanda`
                            # by name); migrates, deploys
 npm run backup             # per-table data-only → backups/remote-<date>/ (D1 can't dump FTS5; schema from
-                           # migrations/ — backup runbook)
+                           # migrations/ — backup runbook), then new covers + fonts → backups/objects/ (#127)
 npm run backup:local       # same, for the local dev database
+npm run restore:objects    # those files back into the bucket; asks first (--local for dev)
 npm run backfill:remote -- <step>  # covers + descriptions: rehearse|export|enrich|upload|apply|status;
                                    # apply wants a backup < 12 h old (runbook)
 npm run record-covers:remote -- <step>  # one-off: Discogs-stored record covers → the Cover Art Archive's,

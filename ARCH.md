@@ -833,14 +833,14 @@ architecture change.
 ## 13. Backups & exit strategy
 
 - `npm run backup` → `wrangler d1 export --remote` writes a plain `.sql` dump to `backups/`
-  on your machine. Run it whenever; it's your library, keep copies.
+  on your machine, and fetches the covers and display fonts it names from R2 into `backups/objects/`, each
+  once (§16 #127). Run it whenever; it's your library, keep copies.
 - D1 Time Travel gives point-in-time restore as a safety net for oops-moments.
 - CSV export from the UI at any time covers the data in app-agnostic form.
 - Worst-case migration off Cloudflare: the dump is standard SQLite; Hono runs unchanged on
   Node/Bun/Deno; **Drizzle helps here** — it speaks `better-sqlite3` natively, so the port
   swaps the D1 driver for a file-backed one plus `src/lib/covers.ts` and `src/lib/fonts.ts`
-  for the filesystem. Covers are re-fetchable from providers even if you skip copying the
-  bucket; a household's display fonts (§16 #96) are not — keep the files you uploaded.
+  for the filesystem. `backups/objects/` holds the bucket's files, named as the database names them.
 
 ## 14. Scope
 
@@ -1014,6 +1014,7 @@ is a section of this document and "#N" another decision.
 | 124 | 2026-12-02 | [A Calibre catalogue (its CSV, or `calibredb list --for-machine`'s JSON flattened in the browser) imports as books held as e-books — audiobooks when every file is audio: recognised by its columns, a row accepted or left out with a reason in one place (`acceptCalibreRow()`); a book already here is matched as Goodreads matches and only ever gains (the format, a missing ISBN or the file's as an "also held as" edition, a series, tags, the importer's first rating) — never what was typed, never `copies`; new books owned unless the Import page's choice says "not owned"; no file path, Calibre id or library name stored; the Kindle ASIN and `#custom` columns as private custom fields (#119); the rating's scale read from the file's largest; one write batch; column names unverified against a real export and listed](docs/decisions/124-calibre-import.md) |
 | 125 | 2026-12-02 | [A Kindle file suggests a matched book's reading — "Start a read on <first clipping's day>" for a member with no read, "You reached at least page N on <day>" from the furthest clipping carrying a page (never a Location scaled) for one with none or an open read it moves forwards — as ticked boxes in the preview, written only when ticked and recomputed on the server; the importer's own reads, never a finish, one batch per book with its quotes inside the import marker, the page's feed entries taken back in the same batch (its triggers ignore the marker)](docs/decisions/125-progress-from-kindle-clippings.md) |
 | 126 | 2026-12-02 | [The progress field on Now and the item page takes a page or a percentage (`212`, `47%`, `47.5%`): one server parser, `parseProgressInput()`, turns a percentage into a page of the book's length (nearest, a half up, never below 1; 100% is the last page, never a finish) and refuses one for a book with no page count with a link to set it; the text keyboard, since no numeric one has %; the manifest's shortcuts open Reading now and Scan](docs/decisions/126-one-tap-progress.md) |
+| 127 | 2026-12-22 | [A backup holds the bucket's files too: covers and display fonts the database names, fetched once each into `backups/objects/` after the tables; `npm run restore:objects` puts them back, typed by their bytes](docs/decisions/127-backups-hold-covers-and-fonts.md) |
 
 ## 17. Appendix: why SSR + htmx and not Next.js / Vite + React
 
