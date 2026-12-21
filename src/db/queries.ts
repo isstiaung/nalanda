@@ -31,6 +31,7 @@ export {
   usePasskey,
 } from './queries/passkeys';
 export {
+  carryPushDevice,
   type DueThing,
   daysWithDue,
   dueOn,

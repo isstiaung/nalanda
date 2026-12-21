@@ -4,6 +4,7 @@ import {
   accountLinkFor,
   countUsers,
   createFirstAdmin,
+  carryPushDevice,
   createSession,
   deleteSession,
   ensureSessionKey,
@@ -59,6 +60,7 @@ const auth = new Hono<AppEnv>();
 export async function signIn(c: Context<AppEnv>, secret: string, account: SessionRef): Promise<void> {
   const ns = await newSessionFor(c);
   await createSession(c.env.DB, account, ns);
+  await carryPushDevice(c.env.DB, ns);
   await setSessionCookie(c, secret, account, ns.sid);
 }
 

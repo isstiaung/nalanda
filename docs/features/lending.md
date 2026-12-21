@@ -31,6 +31,13 @@ people, overdue flagged, and what was returned. An item with an open borrow can'
 until it's returned, and an owned item can't be recorded as borrowed. Private like loans; the CSV
 carries a `borrowed` cell shaped like `loans`.
 
+## Reminders
+
+A device can be told at nine in its own morning that something lent or borrowed is due: two days before, on the day, the
+day after, then weekly until it's back ([#130](../decisions/130-reminders.md)). Each member turns it on per device, under
+**Account → Reminders**, once whoever runs the library has stored a key ([runbook](../../runbooks/deploy.md#reminders)).
+The push itself is empty; the device asks the library what is due.
+
 ## Between households
 
 Connected households ask to borrow from each other's shared shelves, and a lend is tracked on both

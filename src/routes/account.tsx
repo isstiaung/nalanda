@@ -1,5 +1,6 @@
 import { type Context, Hono } from 'hono';
 import {
+  carryPushDevice,
   createApiToken,
   forgetLoginAttempt,
   getUserById,
@@ -526,6 +527,7 @@ account.post('/account/password', async (c) => {
   const ns = await newSessionFor(c);
   const account = await setPassword(c.env.DB, user.id, await hashPassword(next), false, ns);
   if (!account || !hasSessionSecret(c.env.SESSION_SECRET)) return c.redirect('/login');
+  await carryPushDevice(c.env.DB, ns); // this device's reminders go on (§16 #130)
   await setSessionCookie(c, c.env.SESSION_SECRET, account, ns.sid);
   return c.redirect(user.mustChangePassword ? '/' : '/account?ok=1');
 });
@@ -565,6 +567,7 @@ account.post('/account/sign-out-others', async (c) => {
   const ns = await newSessionFor(c);
   const account = await signOutOtherDevices(c.env.DB, c.get('user').id, ns);
   if (!account || !hasSessionSecret(c.env.SESSION_SECRET)) return c.redirect('/login');
+  await carryPushDevice(c.env.DB, ns); // this device's reminders go on (§16 #130)
   await setSessionCookie(c, c.env.SESSION_SECRET, account, ns.sid);
   return c.redirect('/account?devices=out#devices');
 });

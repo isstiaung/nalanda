@@ -2,10 +2,10 @@
 // so that what is due is only ever read by the signed-in device itself.
 import { createExecutionContext, env, waitOnExecutionContext } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createLoan, createSession, deleteUser, savePushDevice, signOutOtherDevices } from '../src/db/queries';
+import { createLoan, createSession, deleteUser, savePushDevice } from '../src/db/queries';
 import type { Bindings } from '../src/env';
 import app from '../src/index';
-import { b64url, createSessionToken, SESSION_COOKIE } from '../src/lib/auth';
+import { b64url, createSessionToken, hashPassword, SESSION_COOKIE } from '../src/lib/auth';
 import { pushEndpoint } from '../src/lib/push';
 import { MAX_WAKES, sendReminders } from '../src/reminders';
 import { book, member, rows, type Member } from './member-helpers';
@@ -170,11 +170,15 @@ describe('whose device it is', () => {
   it('follows a member through a new password on that device, and never to the next person signing in there', async () => {
     await remindOn(asha, 'one');
     await remindOn(asha, 'other');
-    await signOutOtherDevices(env.DB, asha.id, { sid: sidOf('two'), device: 'Test', replaces: sidOf('one') });
+    const held = `${SESSION_COOKIE}=${await createSessionToken(env.SESSION_SECRET!, { id: asha.id, sessionKey: asha.sessionKey }, Math.floor(Date.now() / 1000), sidOf('one'))}`;
+    const res = await request('/account/sign-out-others', held, {});
+    const now = /nalanda_session=[^;]+/.exec(res.headers.getSetCookie().join())![0];
     await lend('Dune', DAY);
     await sendReminders(bindings, at('09:00'));
     expect(sentTo()).toEqual(['one']); // the same browser, under its new session; the other device is out
-    await device(await member('ravi'), 'three', 'two');
+    const ravi = await member('ravi');
+    await env.DB.prepare('UPDATE users SET password_hash = ?1 WHERE id = ?2').bind(await hashPassword('right horse'), ravi.id).run();
+    expect((await request('/auth/login', now, { username: 'ravi', password: 'right horse' })).headers.get('location')).toBe('/');
     await env.DB.prepare('UPDATE push_devices SET checked_on = NULL').run();
     await sendReminders(bindings, at('10:00'));
     expect(woken).toHaveLength(1);
@@ -243,5 +247,18 @@ describe('what a woken device is told', () => {
 
   it('is nothing at all once signed out', async () => {
     expect((await request('/reminders/due', '')).status).toBe(302);
+  });
+});
+
+describe('a database without the reminders table — an older backup, or a migration that failed', () => {
+  it('still signs people in, on a browser that was signed in before', async () => {
+    await device(asha, 'one');
+    await env.DB.prepare('DROP TABLE push_devices').run();
+    const held = await device(asha, 'two');
+    const passwordHash = await hashPassword('right horse');
+    await env.DB.prepare('UPDATE users SET password_hash = ?1 WHERE id = ?2').bind(passwordHash, asha.id).run();
+    const res = await request('/auth/login', held, { username: 'asha', password: 'right horse' });
+    expect(res.headers.get('location')).toBe('/');
+    expect(await rows("SELECT id FROM sessions WHERE id LIKE 'two%'")).toEqual([]);
   });
 });

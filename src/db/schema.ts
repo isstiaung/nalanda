@@ -495,7 +495,7 @@ export type DeviceSession = typeof sessions.$inferSelect;
 /**
  * A device a member asked to be reminded on (ARCH.md §16 #130): where its browser's push service takes a message, and
  * nothing it could be read with. Good only while its session is (`session_id`, no foreign key: a new password on this
- * device starts a new session, and startSession() moves the row to it). `zone` says when its morning is; `checked_on`,
+ * device starts a new session, and carryPushDevice() moves the row to it). `zone` says when its morning is; `checked_on`,
  * the device's day it was last seen to.
  */
 export const pushDevices = sqliteTable('push_devices', {
