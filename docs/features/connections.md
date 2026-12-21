@@ -44,6 +44,12 @@ book's page and at the top of Feed, one thread per household, seen by the two of
 text, up to 2,000 characters; a household can send you 200 messages a day and yours 100 to each.
 While their library is offline a comment waits in yours for up to 30 days.
 
+## Asking for a title
+
+On something you don't own, and on an Add result that isn't in your catalog, **Do your connections have it?** asks every
+connected household whether it is on a shelf they share, and links to it with whether a copy is free
+([#129](../decisions/129-ask-connections.md)). Nothing is sent until you press it. Both households need this version.
+
 ## Borrowing
 
 **Borrowed → Browse connected households**, open a book with a copy free, **Ask to borrow**. The
