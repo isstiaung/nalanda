@@ -2356,3 +2356,8 @@ html:has(.stocktake-bar) { scroll-padding-top: calc(var(--stocktake-bar, 6.5rem)
   .stocktake-bar input { flex: 1 1 auto; width: 9.5rem; font-size: 16px; } /* 16px: iOS doesn't zoom the page into a focused field */
   html:has(.stocktake-bar) { scroll-padding-top: calc(var(--stocktake-bar, 11rem) + 0.75rem); }
 }
+
+/* Devanagari joins its letters along a headline and Tamil stacks its vowel signs: tracking made for Latin capitals pulls
+   both apart. The brand, and digits and codes read one by one, keep theirs. */
+:is(:lang(hi), :lang(ta)):not(.brand-name, .brand-sub, .rating, .acc-no, .pair-digits, .pair-type, .recovery-digits),
+:is(:lang(hi), :lang(ta)) .data-table.cards td[data-label]::before { letter-spacing: normal; }
