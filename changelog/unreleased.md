@@ -12,5 +12,10 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Changed
 
+- **Covers come first on a shelf.** The checkbox no longer sits on every cover: it appears as you reach one, and on a
+  phone a **Select** button brings them out. An item with no cover gets a title page with its name on it, in place of an
+  emoji. Opening an item carries its cover across to its page (unless your device asks for less motion). *Save view*
+  appears once you have filtered or sorted something, and a book you haven't started leads with **Start reading**
+  (ARCH.md §16 #128).
 - Dependencies updated within their ranges, clearing the critical advisories against Vite and cross-spawn. Both are
   development tools: nothing in the running app was affected.

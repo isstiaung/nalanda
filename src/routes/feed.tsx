@@ -26,7 +26,7 @@ import { FEED_PAGE_BYTES, FEED_PAGE_ENTRIES, RECENT_COMMENT_DAYS } from '../fede
 import { coverUrl, parseFeedGoal, parseFeedItem, type FeedGoal, type FeedItem } from '../federation/items';
 import { goalPercent } from '../lib/goals';
 import { loadIdentity } from '../federation/keys';
-import { MEDIA_ICON, ProgressFill, stars } from '../views/components';
+import { CoverFallback, ProgressFill, stars } from '../views/components';
 import { cspAllowImages } from '../lib/csp';
 import { page, ShownPost, shownAnswer } from '../views/layout';
 import { CommentForm, CommentView } from './comments';
@@ -218,12 +218,10 @@ const FeedCard: FC<{ card: Card; showHousehold: boolean; thread: Comment[] | nul
             alt={`Cover of ${item.title}`}
             loading="lazy"
             referrerpolicy="no-referrer"
-            data-fallback={MEDIA_ICON[item.mediaType]}
+            data-fallback={item.mediaType}
           />
         ) : (
-          <div class="cover-fallback" aria-hidden="true">
-            {MEDIA_ICON[item.mediaType]}
-          </div>
+          <CoverFallback type={item.mediaType} title={item.title} />
         )}
       </div>
       <div class="feed-body">

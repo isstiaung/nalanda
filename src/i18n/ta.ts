@@ -383,6 +383,7 @@ export const ta: Pack = {
     'table.finished_times': '{count} முறை முடித்தது',
     'table.select': '{title} தேர்வுசெய்',
     'table.select_all': 'இந்தப் பக்கத்தில் எல்லாவற்றையும் தேர்வுசெய்',
+    'table.select_mode': 'தேர்ந்தெடு',
     'page.prev': '← முந்தையது',
     'page.next': 'அடுத்தது →',
     'shelf.empty': 'இந்த அலமாரியில் இன்னும் எதுவும் இல்லை — {addItems} அல்லது {importCsv}.',

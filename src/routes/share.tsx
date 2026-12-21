@@ -47,7 +47,7 @@ import {
 } from '../lib/share';
 import { BggCredit, fromBgg } from '../views/attribution';
 import { languageName } from '../lib/language';
-import { BuyLinks, CustomProps, DetailsList, FormatPills, MEDIA_ICON, NotOwnedPill, Pagination, ProgressFill, RecordDetails, stars, WantedPill } from '../views/components';
+import { BuyLinks, CoverFallback, CustomProps, DetailsList, FormatPills, NotOwnedPill, Pagination, ProgressFill, RecordDetails, stars, WantedPill } from '../views/components';
 import { I18n, lengthUnit, mediaCount, mediaLabel, useI18n } from '../views/i18n';
 import { HouseholdFace, i18nOf } from '../views/layout';
 import { resolveLocale, translator, type Translator } from '../i18n';
@@ -313,10 +313,10 @@ const PublicCard: FC<{ item: PublicItem; token: string }> = ({ item, token }) =>
           src={`/covers/${item.coverKey}`}
           alt={t('cover.alt', { title: item.title })}
           loading="lazy"
-          data-fallback={MEDIA_ICON[item.mediaType]}
+          data-fallback={item.mediaType}
         />
       ) : (
-        <div class="cover-fallback">{MEDIA_ICON[item.mediaType]}</div>
+        <CoverFallback type={item.mediaType} title={item.title} />
       )}
     </div>
     <div class="item-meta">
@@ -386,9 +386,9 @@ const shareMark = (i18n: Translator, view: Share) => (view.tag !== null ? i18n.t
 
 const GiftCover: FC<{ item: GiftItem }> = ({ item }) =>
   item.coverKey ? (
-    <img class="cover-img" src={`/covers/${item.coverKey}`} alt={useI18n().t('cover.alt', { title: item.title })} loading="lazy" data-fallback={MEDIA_ICON[item.mediaType]} />
+    <img class="cover-img" src={`/covers/${item.coverKey}`} alt={useI18n().t('cover.alt', { title: item.title })} loading="lazy" data-fallback={item.mediaType} />
   ) : (
-    <div class="cover-fallback">{MEDIA_ICON[item.mediaType]}</div>
+    <CoverFallback type={item.mediaType} title={item.title} />
   );
 
 /** An item already on the household's shelves: a giver can skip it. The derived boolean only — never a count. */
@@ -1019,9 +1019,9 @@ share.get('/:token/items/:id', async (c) => {
     <article class="item-detail">
       <div class="item-detail-cover">
         {pub.coverKey ? (
-          <img class="cover-img" src={`/covers/${pub.coverKey}`} alt={t('cover.alt', { title: pub.title })} data-fallback={MEDIA_ICON[pub.mediaType]} />
+          <img class="cover-img" src={`/covers/${pub.coverKey}`} alt={t('cover.alt', { title: pub.title })} data-fallback={pub.mediaType} />
         ) : (
-          <div class="cover-fallback">{MEDIA_ICON[pub.mediaType]}</div>
+          <CoverFallback type={pub.mediaType} title={pub.title} />
         )}
       </div>
       <div class="item-detail-body">

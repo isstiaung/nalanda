@@ -96,7 +96,9 @@ describe('primary and secondary buttons', () => {
     const shelf = await createLibrary(env.DB, 'Books');
     const book = await createItem(env.DB, { libraryId: shelf.id, title: 'A book', mediaType: 'book', copies: 1 });
     const admin = await sessionCookie('admin');
-    expect(await (await plain.get(`/items/${book.id}`, admin)).text()).toContain('<button type="submit">Record</button>');
+    // Record is the reading section's action once a read is open; before that, Start reading is (§16 #128)
+    expect((await plain.postForm(`/items/${book.id}/reads/start`, {}, admin)).status).toBeLessThan(400);
+    expect(await (await plain.get(`/items/${book.id}`, admin)).text()).toMatch(/<button type="submit">\s*Record\s*<\/button>/);
     const shelfPage = await (await plain.get(`/libraries/${shelf.id}`, admin)).text();
     expect(shelfPage).toContain('<button type="submit">Rename</button>');
     expect(shelfPage).toContain('<button type="submit">Apply</button>'); // the Filters panel's one action (§16 #103)
@@ -636,7 +638,7 @@ describe('broken-cover fallback', () => {
       const html = await (await plain.get(path, cookie)).text();
       const imgs = coverImgs(html);
       expect(imgs.length, path).toBeGreaterThan(0);
-      for (const img of imgs) expect(img, path).toContain('data-fallback="🎲"');
+      for (const img of imgs) expect(img, path).toContain('data-fallback="boardgame"');
       expect(html, path).toContain('<script src="/covers.js" defer=""></script>');
     }
   });
@@ -646,7 +648,7 @@ describe('broken-cover fallback', () => {
     const book = await createItem(env.DB, { libraryId: shelf.id, title: 'Coverless', copies: 1 });
     const html = await (await plain.get(`/items/${book.id}`, await sessionCookie('member'))).text();
     expect(coverImgs(html)).toEqual([]);
-    expect(html).toContain('<div class="cover-fallback" aria-hidden="true">📖</div>');
+    expect(html).toContain('<div class="cover-fallback" aria-hidden="true"><span class="glyph glyph-book" aria-hidden="true"></span>');
   });
 
   it('marks add-flow results', async () => {
@@ -656,7 +658,7 @@ describe('broken-cover fallback', () => {
         libraries: [],
       }),
     );
-    expect(coverImgs(html)).toEqual([expect.stringContaining('data-fallback="💿"')]);
+    expect(coverImgs(html)).toEqual([expect.stringContaining('data-fallback="vinyl"')]);
   });
 
   it('marks public share pages, and loads the script there too', async () => {
@@ -666,7 +668,7 @@ describe('broken-cover fallback', () => {
     await createShare(env.DB, { token, name: 'Shelf', libraryId: shelf.id });
     for (const path of [`/share/${token}`, `/share/${token}/items/${book.id}`]) {
       const html = await (await plain.get(path)).text();
-      expect(coverImgs(html), path).toEqual([expect.stringContaining('data-fallback="📖"')]);
+      expect(coverImgs(html), path).toEqual([expect.stringContaining('data-fallback="book"')]);
       expect(html, path).toContain('<script src="/covers.js" defer=""></script>');
     }
   });
@@ -677,7 +679,7 @@ describe('broken-cover fallback', () => {
     const member = await sessionCookie('member');
     const feed = await (await a.get('/feed', member)).text();
     expect(coverImgs(feed)).toEqual([
-      expect.stringMatching(new RegExp(`src="${peer.url}/covers/${KEY}"[^>]*data-fallback="💿"`)),
+      expect.stringMatching(new RegExp(`src="${peer.url}/covers/${KEY}"[^>]*data-fallback="vinyl"`)),
     ]);
 
     vi.unstubAllGlobals();
@@ -694,6 +696,42 @@ describe('broken-cover fallback', () => {
         : json({}, 404),
     );
     const shelf = await (await a.get(`/households/${connectionId}/views/7`, member)).text();
-    expect(coverImgs(shelf)).toEqual([expect.stringMatching(new RegExp(`src="${peer.url}/covers/${KEY}"[^>]*data-fallback="📖"`))]);
+    expect(coverImgs(shelf)).toEqual([expect.stringMatching(new RegExp(`src="${peer.url}/covers/${KEY}"[^>]*data-fallback="book"`))]);
+  });
+});
+
+describe('a shelf of covers, and what waits to be wanted (ARCH.md §16 #128)', () => {
+  const plain = instanceA(env);
+
+  it('sets a missing cover as a title page, its type a glyph and never an emoji', async () => {
+    const shelf = await createLibrary(env.DB, 'Books');
+    await createItem(env.DB, { libraryId: shelf.id, title: 'No <cover>', copies: 1 });
+    const html = await (await plain.get(`/libraries/${shelf.id}?view=grid`, await sessionCookie('member'))).text();
+    expect(html).toContain('<span class="glyph glyph-book" aria-hidden="true"></span><span class="cover-title">No &lt;cover&gt;</span></div>');
+    for (const path of ['/', '/add', '/trash', `/libraries/${shelf.id}`]) {
+      const page = await (await plain.get(path, await sessionCookie('admin'))).text();
+      expect(page, path).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u);
+    }
+  });
+
+  it('offers Save view once there is something to save, and Select for a touch screen', async () => {
+    const shelf = await createLibrary(env.DB, 'Books');
+    await createItem(env.DB, { libraryId: shelf.id, title: 'One', copies: 1 });
+    const cookie = await sessionCookie('member');
+    const at = async (query: string) => (await plain.get(`/libraries/${shelf.id}${query}`, cookie)).text();
+    expect(await at('')).not.toContain('Save this view as');
+    expect(await at('?view=grid')).not.toContain('Save this view as'); // how it is shown is no view to save
+    expect(await at('?status=not_started')).toContain('Save this view as');
+    expect(await at('?view=grid')).toMatch(/<button type="button" class="btn pick-mode" data-pick-mode="[^"]*" aria-pressed="false" hidden="">/);
+  });
+
+  it('gives a book never started one primary action: Start reading, before the page field', async () => {
+    const shelf = await createLibrary(env.DB, 'Books');
+    const book = await createItem(env.DB, { libraryId: shelf.id, title: 'One', copies: 1 });
+    const html = await (await plain.get(`/items/${book.id}`, await sessionCookie('member'))).text();
+    expect(html).toContain('<button type="submit">Start reading</button>');
+    expect(html).toMatch(/<button type="submit" class="btn">\s*Record/);
+    expect(html).toContain('class="btn want-toggle"');
+    expect(html.indexOf('Start reading')).toBeLessThan(html.indexOf('id="reading-page"'));
   });
 });

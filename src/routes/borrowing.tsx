@@ -35,7 +35,7 @@ import { borrowAccept, borrowDecline, borrowRequest, borrowWithdraw, type Direct
 import { federationOffline, OFFLINE_NOTICE } from '../federation/offline';
 import { pushNow, pushQueued } from '../federation/outbox';
 import { DiscogsAttribution, discogsLink } from '../views/attribution';
-import { DetailsList, MEDIA_ICON, MEDIA_LABEL, Pagination, stars } from '../views/components';
+import { CoverFallback, DetailsList, MEDIA_LABEL, Pagination, stars } from '../views/components';
 import { cspAllowImages } from '../lib/csp';
 import { page, PullNews, todayOf } from '../views/layout';
 import { ledgerDate } from '../lib/dates';
@@ -115,12 +115,10 @@ export const TheirCover: FC<{ baseUrl: string; coverKey: string | null; title: s
       alt={`Cover of ${p.title}`}
       loading="lazy"
       referrerpolicy="no-referrer"
-      data-fallback={MEDIA_ICON[p.mediaType]}
+      data-fallback={p.mediaType}
     />
   ) : (
-    <div class="cover-fallback" aria-hidden="true">
-      {MEDIA_ICON[p.mediaType]}
-    </div>
+    <CoverFallback type={p.mediaType} title={p.title} />
   );
 };
 

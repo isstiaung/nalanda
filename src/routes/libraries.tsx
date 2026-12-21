@@ -236,7 +236,8 @@ const ViewsBar: FC<{ libraryId: number; views: SavedView[]; active: SavedView | 
         </form>
       ) : views.length >= MAX_SAVED_VIEWS_PER_SHELF ? (
         <span class="muted">{t('shelf.views_full', { max: MAX_SAVED_VIEWS_PER_SHELF })}</span>
-      ) : (
+      ) : query ? (
+        // only once there is something to save: on the plain shelf this was a row of controls with nothing to do
         <form method="post" action={`/libraries/${libraryId}/views`} class="inline-form">
           <input type="hidden" name="params" value={query} />
           <input name="name" placeholder={t('shelf.save_view_placeholder')} aria-label={t('shelf.view_name')} required maxlength={MAX_VIEW_NAME} />
@@ -244,7 +245,7 @@ const ViewsBar: FC<{ libraryId: number; views: SavedView[]; active: SavedView | 
             {t('shelf.save_view')}
           </button>
         </form>
-      )}
+      ) : null}
     </nav>
   );
 };

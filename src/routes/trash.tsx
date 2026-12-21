@@ -5,7 +5,8 @@ import { discardTrash, getTrash, listLibraries, listMembersWithKeys, listTrash, 
 import type { AppEnv } from '../env';
 import { deleteCover } from '../lib/covers';
 import { ledgerDateTime } from '../lib/dates';
-import { MEDIA_ICON } from '../views/components';
+import { MEDIA_TYPES } from '../db/schema';
+import { MediaGlyph } from '../views/components';
 import { Fill, mediaLabel, useI18n } from '../views/i18n';
 import { page } from '../views/layout';
 
@@ -96,9 +97,9 @@ const TrashLine = ({ row, shelf, by }: { row: TrashRow; shelf: string | null; by
   return (
     <tr>
       <td data-label={t('trash.item')}>
-        <span aria-hidden="true">{MEDIA_ICON[row.mediaType] ?? ''}</span> <strong>{row.title}</strong>
+        <MediaGlyph type={row.mediaType} /> <strong>{row.title}</strong>
         {row.creators ? <small class="muted"> · {row.creators}</small> : null}
-        <small class="muted"> · {MEDIA_ICON[row.mediaType] ? mediaLabel(i18n, row.mediaType) : row.mediaType}</small>
+        <small class="muted"> · {(MEDIA_TYPES as readonly string[]).includes(row.mediaType) ? mediaLabel(i18n, row.mediaType) : row.mediaType}</small>
       </td>
       <td data-label={t('trash.shelf')} class="hide-sm">
         {shelf ?? <span class="muted">{t('trash.shelf_removed')}</span>}

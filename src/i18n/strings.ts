@@ -386,6 +386,7 @@ export const en = {
   'table.finished_times': 'Finished {count} times',
   'table.select': 'Select {title}',
   'table.select_all': 'Select all on this page',
+  'table.select_mode': 'Select',
   'page.prev': '← Prev',
   'page.next': 'Next →',
   'shelf.empty': 'Nothing on this shelf yet — {addItems} or {importCsv}.',

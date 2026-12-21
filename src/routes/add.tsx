@@ -8,7 +8,7 @@ import { BggAttribution, DiscogsNotice } from '../views/attribution';
 import { scanQueueOwner } from '../lib/auth';
 import { isRecord } from '../lib/condition';
 import { formatsFromPressing, normalizeFormats } from '../lib/formats';
-import { CandidateCard, ItemForm, MEDIA_ICON, ReviewEntry, SCANNED_AT } from '../views/components';
+import { CandidateCard, ItemForm, ReviewEntry, SCANNED_AT } from '../views/components';
 import { Fill, mediaLabel, useI18n } from '../views/i18n';
 import { cspAllowImages, cspAllowWasm } from '../lib/csp';
 import { PREVIEW_IMAGE_SOURCES } from '../metadata/provider';
@@ -108,13 +108,13 @@ add.get('/add', async (c) => {
       {/* toggle buttons: aria-pressed says which panel is showing (app.js keeps it in step) */}
       <div class="tab-bar">
         <button type="button" class={tab('scan').class} data-tab="scan" aria-pressed={tab('scan').pressed}>
-          <span aria-hidden="true">📷</span> {t('add.tab_scan')}
+          <span class="glyph glyph-scan" aria-hidden="true"></span> {t('add.tab_scan')}
         </button>
         <button type="button" class={tab('search').class} data-tab="search" aria-pressed={tab('search').pressed}>
-          <span aria-hidden="true">🔎</span> {t('add.tab_search')}
+          <span class="glyph glyph-search" aria-hidden="true"></span> {t('add.tab_search')}
         </button>
         <button type="button" class={tab('manual').class} data-tab="manual" aria-pressed={tab('manual').pressed}>
-          <span aria-hidden="true">✍️</span> {t('add.tab_manual')}
+          <span class="glyph glyph-manual" aria-hidden="true"></span> {t('add.tab_manual')}
         </button>
       </div>
 
@@ -155,9 +155,9 @@ add.get('/add', async (c) => {
         <form hx-get="/add/results" hx-target="#search-results" hx-swap="innerHTML" class="inline-form">
           <input type="search" name="q" placeholder={t('add.search_placeholder')} aria-label={t('add.search_label')} required />
           <select name="type" aria-label={t('add.what_is_it')}>
-            <option value="book">{MEDIA_ICON.book} {mediaLabel(i18n, 'book')}</option>
-            <option value="boardgame">{MEDIA_ICON.boardgame} {mediaLabel(i18n, 'boardgame')}</option>
-            <option value="vinyl">{MEDIA_ICON.vinyl} {mediaLabel(i18n, 'vinyl')}</option>
+            <option value="book">{mediaLabel(i18n, 'book')}</option>
+            <option value="boardgame">{mediaLabel(i18n, 'boardgame')}</option>
+            <option value="vinyl">{mediaLabel(i18n, 'vinyl')}</option>
           </select>
           <button type="submit">{t('add.search')}</button>
         </form>

@@ -383,6 +383,7 @@ export const hi: Pack = {
     'table.finished_times': '{count} बार पूरा किया',
     'table.select': '{title} चुनें',
     'table.select_all': 'इस पृष्ठ पर सब चुनें',
+    'table.select_mode': 'चुनें',
     'page.prev': '← पिछला',
     'page.next': 'अगला →',
     'shelf.empty': 'इस शेल्फ़ पर अभी कुछ नहीं है — {addItems} या {importCsv}।',

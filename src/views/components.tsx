@@ -80,15 +80,20 @@ const PaceTick: FC<{ percent: number; title: string }> = ({ percent, title }) =>
   </svg>
 );
 
-export const MEDIA_ICON: Record<MediaType, string> = {
-  book: '📖',
-  boardgame: '🎲',
-  vinyl: '💿',
-  movie: '🎬',
-  music: '🎵',
-  videogame: '🎮',
-  other: '📦',
-};
+/** A media type's line glyph, drawn by app.css in the text's colour (`.glyph-book`…): decoration beside a title or a
+ *  type already in words, so hidden from assistive tech. A type this version doesn't know (an old trash row's) draws the
+ *  plain box. public/covers.js makes the same element for a cover that fails to load. */
+export const MediaGlyph: FC<{ type: string }> = ({ type }) => (
+  <span class={`glyph glyph-${(MEDIA_TYPES as readonly string[]).includes(type) ? type : 'other'}`} aria-hidden="true"></span>
+);
+
+/** What stands where a cover would: the type's glyph and, where there is room for it, the title set as a title page. */
+export const CoverFallback: FC<{ type: MediaType; title: string }> = ({ type, title }) => (
+  <div class="cover-fallback" aria-hidden="true">
+    <MediaGlyph type={type} />
+    <span class="cover-title">{title}</span>
+  </div>
+);
 
 export const STATUS_LABEL: Record<ItemStatus, string> = {
   not_started: 'Not started',
@@ -542,11 +547,20 @@ export const ReadingSection: FC<{
     a === null ? 1 : b === null ? -1 : personName(people, a).localeCompare(personName(people, b)),
   );
 
+  // a book never started offers two ways in — Start reading, or a page already reached: the first is the action, the
+  // second its quieter alternative, so it comes after and isn't primary
+  const start = open ? null : (
+    <form method="post" action={`${base}/reads/start`} class="inline-form" {...htmxTo(`${base}/reads/start`)}>
+      <button type="submit">{me.state.readCount > 0 ? 'Read again' : mine.length ? 'Start again' : 'Start reading'}</button>
+    </form>
+  );
   const own = (
     <>
       <p class={mine.length ? 'reading-summary' : 'reading-summary muted'}>{me.summary}</p>
 
       {open && me.page ? <ProgressLine page={me.page} length={item.length} percent={me.percent} /> : null}
+
+      {start && !mine.length ? <div class="read-actions">{start}</div> : null}
 
       {/* pages go to an open read; recording one on a book never started starts it (§16 #34) */}
       {open || !mine.length ? (
@@ -571,7 +585,9 @@ export const ReadingSection: FC<{
             {item.length ? 'A page, or how far as a percentage: 212 or 47%.' : 'A page. A percentage needs the book’s page count.'}
           </small>
           {/* each form's own action is primary (a plain submit); Stop is secondary (.btn), Delete a danger action */}
-          <button type="submit">Record</button>
+          <button type="submit" class={open ? undefined : 'btn'}>
+            Record
+          </button>
         </form>
       ) : null}
 
@@ -589,15 +605,13 @@ export const ReadingSection: FC<{
 
       <PageLog item={item} entries={me.current} removable={true} />
 
-      <div class="read-actions">
-        {open ? (
+      {open ? (
+        <div class="read-actions">
           <CloseReadForms item={item} read={open} today={today} rereading={me.state.rereading} />
-        ) : (
-          <form method="post" action={`${base}/reads/start`} class="inline-form" {...htmxTo(`${base}/reads/start`)}>
-            <button type="submit">{me.state.readCount > 0 ? 'Read again' : mine.length ? 'Start again' : 'Start reading'}</button>
-          </form>
-        )}
-      </div>
+        </div>
+      ) : mine.length ? (
+        <div class="read-actions">{start}</div>
+      ) : null}
 
       {mine.length ? (
         <>
@@ -1223,11 +1237,9 @@ export const Cover: FC<{ coverKey: string | null; title: string; mediaType: Medi
   mediaType,
 }) =>
   coverKey ? (
-    <img class="cover-img" src={`/covers/${coverKey}`} alt={useI18n().t('cover.alt', { title })} loading="lazy" data-fallback={MEDIA_ICON[mediaType]} />
+    <img class="cover-img" src={`/covers/${coverKey}`} alt={useI18n().t('cover.alt', { title })} loading="lazy" data-fallback={mediaType} />
   ) : (
-    <div class="cover-fallback" aria-hidden="true">
-      {MEDIA_ICON[mediaType]}
-    </div>
+    <CoverFallback type={mediaType} title={title} />
   );
 
 export const ItemCard: FC<{ item: Item; onLoan?: boolean; href?: string; wanted?: boolean; borrowed?: boolean }> = ({ item, onLoan, href, wanted, borrowed }) => (
@@ -1314,8 +1326,14 @@ export const ItemGrid: FC<{ items: Item[]; onLoanIds?: Set<number>; wantedIds?: 
 }) =>
   selectable ? (
     <>
-      <PickAll label />
-      <div class="item-grid">
+      <div class="pick-tools">
+        {/* a touch screen has no hover to bring the checkboxes out: this does (app.js shows it, app.css only there) */}
+        <button type="button" class="btn pick-mode" data-pick-mode aria-pressed="false" hidden>
+          {useI18n().t('table.select_mode')}
+        </button>
+        <PickAll label />
+      </div>
+      <div class="item-grid pick-grid">
         {items.map((item) => (
           <div class="pick-cell">
             <ItemCard item={item} onLoan={onLoanIds?.has(item.id)} wanted={wantedIds?.has(item.id)} borrowed={borrowedIds?.has(item.id)} />
@@ -1446,10 +1464,10 @@ export const ItemTable: FC<{
             <td class="col-title">
               <span class="cell-title">
                 {item.coverKey ? (
-                  <img class="thumb" src={`/covers/${item.coverKey}`} alt="" loading="lazy" data-fallback={MEDIA_ICON[item.mediaType]} />
+                  <img class="thumb" src={`/covers/${item.coverKey}`} alt="" loading="lazy" data-fallback={item.mediaType} />
                 ) : (
                   <span class="thumb-fallback" aria-hidden="true">
-                    {MEDIA_ICON[item.mediaType]}
+                    <MediaGlyph type={item.mediaType} />
                   </span>
                 )}
                 <span class="t">
@@ -1967,9 +1985,9 @@ const ShelfSelect: FC<{ libraries: Library[]; selected?: number }> = ({ librarie
 const CandidateCover: FC<{ candidate: Candidate }> = ({ candidate }) => (
   <div class="candidate-cover">
     {candidate.coverUrl ? (
-      <img src={candidate.coverUrl} alt="" loading="lazy" data-fallback={MEDIA_ICON[candidate.mediaType]} />
+      <img src={candidate.coverUrl} alt="" loading="lazy" data-fallback={candidate.mediaType} />
     ) : (
-      <div class="cover-fallback">{MEDIA_ICON[candidate.mediaType]}</div>
+      <CoverFallback type={candidate.mediaType} title={candidate.title} />
     )}
   </div>
 );
@@ -2603,7 +2621,7 @@ export const WantBar: FC<{
     <div class="want-bar" id="want-bar">
       <form method="post" action={`/items/${item.id}/want`} hx-post={`/items/${item.id}/want`} hx-target="#want-bar" hx-swap="outerHTML" class="inline">
         <input type="hidden" name="want" value={mine ? '0' : '1'} />
-        <button type="submit" class={mine ? 'want-toggle on' : 'want-toggle'} aria-pressed={mine ? 'true' : 'false'}>
+        <button type="submit" class={mine ? 'btn want-toggle on' : 'btn want-toggle'} aria-pressed={mine ? 'true' : 'false'}>
           <span aria-hidden="true">{mine ? '✓' : '+'}</span> {wantLabel(item.mediaType)}
         </button>
       </form>

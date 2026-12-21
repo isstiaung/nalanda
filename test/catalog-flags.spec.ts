@@ -281,7 +281,7 @@ describe('"In your catalog" on the Add page', () => {
 });
 
 describe('an item page’s Want and Where to buy', () => {
-  const wantButton = (page: string) => /class="want-toggle[^"]*"/.test(page);
+  const wantButton = (page: string) => /class="btn want-toggle[^"]*"/.test(page);
   const buySection = (page: string) => page.includes('id="buy"');
 
   it('offers no "Want to read" on an owned book someone has finished or is reading', async () => {
@@ -300,7 +300,7 @@ describe('an item page’s Want and Where to buy', () => {
     // a want already there stays removable, and says whose
     await setWant(env.DB, finished.id, ravi.id, true);
     const withWant = await html(ravi, `/items/${finished.id}`);
-    expect(withWant).toMatch(/class="want-toggle on" aria-pressed="true"/);
+    expect(withWant).toMatch(/class="btn want-toggle on" aria-pressed="true"/);
     expect(await html(asha, `/items/${finished.id}`)).toContain('wanted by ravi');
   });
 

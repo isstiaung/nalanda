@@ -25,7 +25,7 @@ import { scanQueueOwner } from '../lib/auth';
 import { formatCount } from '../lib/money';
 import { classifyBarcode, isbn13Of } from '../metadata';
 import { BulkNotice } from '../views/bulk';
-import { MEDIA_ICON, NotOwnedPill } from '../views/components';
+import { MediaGlyph, NotOwnedPill } from '../views/components';
 import { Fill, useI18n } from '../views/i18n';
 import { cspAllowWasm } from '../lib/csp';
 import { page, partial } from '../views/layout';
@@ -254,7 +254,7 @@ const Creators: FC<{ item: StocktakeItem }> = ({ item }) => (item.creators ? <sm
 
 const ItemLine: FC<{ item: StocktakeItem }> = ({ item }) => (
   <>
-    <span aria-hidden="true">{MEDIA_ICON[item.mediaType]}</span> <a href={`/items/${item.id}`}>{item.title}</a>
+    <MediaGlyph type={item.mediaType} /> <a href={`/items/${item.id}`}>{item.title}</a>
     <Creators item={item} />
     {item.copies === 0 ? (
       <>
