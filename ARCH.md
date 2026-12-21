@@ -1023,6 +1023,7 @@ is a section of this document and "#N" another decision.
 | 129 | 2026-12-22 | [“Do your connections have it?”: a button on something not owned asks every connected household for that one title; `GET /federation/find` matches the title column of owned items inside a connection view, never the search index; nothing is sent until it is pressed, and nothing stored](docs/decisions/129-ask-connections.md) |
 | 130 | 2026-12-22 | [Reminders of due dates: an hourly cron wakes each device that asked, at nine in its own morning, with an empty Web Push; the service worker asks the signed-in app what is due, so nothing passes through a push service; off until turned on, a secret of its own, never backed up](docs/decisions/130-reminders.md) |
 | 131 | 2026-12-22 | [Passkeys, beside the password: WebAuthn checked with WebCrypto alone, no package; added only with the password; bound to the account’s key and generation, so a new password or “Sign out other devices” ends them; a signed, unstored challenge that works once](docs/decisions/131-passkeys.md) |
+| 132 | 2026-12-22 | [The Overview leads with what you are reading, then the shelves; what isn’t there takes a line low down; in a list the usual answers are plain words and the exceptions keep their pills](docs/decisions/132-overview-leads-with-reading.md) |
 
 ## 17. Appendix: why SSR + htmx and not Next.js / Vite + React
 

@@ -7,7 +7,7 @@ import type { AppEnv } from '../env';
 import { federationOffline } from '../federation/offline';
 import { TZ_COOKIE, zoneOf } from '../lib/dates';
 import { loadPushKey, pushEndpoint, wake } from '../lib/push';
-import { useI18n } from '../views/i18n';
+import { Fill, useI18n } from '../views/i18n';
 import { todayOf } from '../views/layout';
 
 const reminders = new Hono<AppEnv>();
@@ -60,6 +60,22 @@ export const RemindersPanel = ({ publicKey, on, session, outcome }: RemindersPan
           <script src="/reminders.js" defer></script>
         </form>
       )}
+    </article>
+  );
+};
+
+/** For an admin of a library with no key to send with: that there are reminders, and where the two commands are. */
+export const RemindersNeedKey = () => {
+  const { t } = useI18n();
+  return (
+    <article class="panel form-card account-card" id="reminders">
+      <p class="eyebrow">{t('reminders.title')}</p>
+      <p class="muted">
+        <Fill
+          text={t('reminders.no_key')}
+          with={{ how: <a href="https://github.com/isstiaung/nalanda/blob/main/runbooks/deploy.md#reminders">{t('reminders.no_key_how')}</a> }}
+        />
+      </p>
     </article>
   );
 };

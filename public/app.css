@@ -637,6 +637,10 @@ html[data-hide-cols~="acc"] .col-acc { display: none; }
 .pill-btn { cursor: pointer; height: auto; line-height: inherit; } /* a <button> pill sizes like any other pill, not like a 30px button */
 .pill-btn:hover { border-color: var(--accent); color: var(--accent); }
 .pill.done.pill-btn:hover { border-color: var(--accent-strong); color: var(--accent-strong); }
+/* In a list the usual answers — unread, completed, owned — are plain words, so the pills left are the exceptions
+   (§16 #132). Owned is still a button: underlined under a pointer, ringed by the keyboard's focus. */
+.item-table :is(.col-status .pill[class='pill'], .col-status .pill.done, .col-holding .pill.done) { padding-inline: 0; border-color: transparent; background: none; color: var(--ink-2); font-weight: 500; }
+.item-table .col-holding .pill.done.pill-btn:hover { color: var(--accent-strong); text-decoration: underline; text-underline-offset: 3px; }
 
 .tag {
   display: inline-block;
@@ -1611,7 +1615,8 @@ form.search-by-reader select { width: auto; margin: 0; max-width: 100%; }
 .play-unknown { margin-top: 2rem; max-width: 46rem; }
 .play-unknown > .muted { font-size: 12.5px; margin: 0 0 0.6rem; }
 .play-more, .play-empty { max-width: 46rem; margin: 0.8rem 0 0; font-size: 12.5px; }
-.game-night { margin: 0; font-size: 13px; }
+.overview-lines { display: grid; gap: 0.4rem; font-size: 13px; }
+.overview-lines > p { margin: 0; }
 
 /* ── bulk edit (ARCH.md §16 #47) ─────────────────────────────────────────────
    A checkbox per item, and a bar that stays within reach at the foot of the screen

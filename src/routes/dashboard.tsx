@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { goalOf, listShares, pickNextRead, recentItems, shelvesWithTotals, type SavedView } from '../db/queries';
+import { listShares, overviewReading, pickNextRead, recentItems, shelvesWithTotals, type SavedView } from '../db/queries';
 import { formatCount, formatMoney } from '../lib/money';
 import type { Share } from '../db/schema';
 import type { AppEnv } from '../env';
@@ -9,6 +9,7 @@ import { Fill, mediaCount, visibilityLabel } from '../views/i18n';
 import { page, partial, todayOf } from '../views/layout';
 import { ledgerDate } from '../lib/dates';
 import { MAX_SHELF_NAME } from './libraries';
+import { ReadingCard } from './now';
 
 const dashboard = new Hono<AppEnv>();
 
@@ -32,15 +33,15 @@ dashboard.get('/', async (c) => {
   const { t, n } = i18n;
   const today = todayOf(c);
   const year = Number(today.slice(0, 4));
-  const [{ shelves: libraries, totals, holdings, views: savedViews, loans }, recent, shares, pick, goal] = await Promise.all([
+  const [{ shelves: libraries, totals, holdings, views: savedViews, loans }, recent, shares, pick, { goal, reading }] = await Promise.all([
     // the shelves and their counts, what the household paid per shelf and currency (§16 #61), the holdings by type and
     // the loans out and overdue by today, counted in SQL — one call, one pass over the items (§16 #68)
     shelvesWithTotals(c.env.DB, today),
     recentItems(c.env.DB, 12),
     listShares(c.env.DB),
     pickNextRead(c.env.DB, reader, notId),
-    // the signed-in member's own goal for this year (§16 #49) — one call, its count worked out in it
-    goalOf(c.env.DB, reader, year),
+    // the signed-in member's own goal for this year (§16 #49), its count worked out in it, and the books they have open
+    overviewReading(c.env.DB, reader, year),
   ]);
   // the recent cards' "Lent" and "Wanted" badges, as on a shelf (§16 #53) — they came with the items
   const onLoanIds = new Set(recent.filter((i) => i.onLoan).map((i) => i.id));
@@ -72,6 +73,18 @@ dashboard.get('/', async (c) => {
       .map((h) => mediaCount(i18n, h.mediaType, pick(h)))
       .join(' · ');
 
+  const tonight = gamesOwned > 0 || recordsOwned > 0;
+  const readNext = hasBooks ? (
+    <section aria-labelledby="read-next-head">
+      <p class="eyebrow" id="read-next-head">
+        {t('overview.read_next')}
+      </p>
+      <div id="read-next" aria-live="polite">
+        <ReadNextCard pick={pick} />
+      </div>
+    </section>
+  ) : null;
+
   return page(
     c,
     t('overview.title'),
@@ -99,58 +112,31 @@ dashboard.get('/', async (c) => {
         </div>
       </section>
 
-      {goal || hasBooks ? (
-      <section class="goal" id="goal">
-        <p class="eyebrow">{t('overview.goal', { year })}</p>
-        {goal ? (
-          <>
-            <GoalMeter count={goal.count} target={goal.target} year={year} today={today} />
-            <a href="/goals" class="goal-edit">
-              {t('overview.change_goal')}
-            </a>
-          </>
-        ) : (
-          <p class="muted">
-            <Fill text={t('overview.no_goal', { year })} with={{ setOne: <a href="/goals">{t('overview.set_one')}</a> }} />
+      {/* what you are in the middle of comes first, then the shelves; what isn't there yet waits further down (§16 #132) */}
+      {reading.length ? (
+        <section aria-labelledby="reading-now-head">
+          <p class="eyebrow" id="reading-now-head">
+            {t('now.reading')}
           </p>
-        )}
-      </section>
-      ) : null}
-
-      {hasBooks ? (
-        <section aria-labelledby="read-next-head">
-          <p class="eyebrow" id="read-next-head">
-            {t('overview.read_next')}
-          </p>
-          <div id="read-next" aria-live="polite">
-            <ReadNextCard pick={pick} />
-          </div>
+          <ul class="now-list">
+            {reading.map((r) => (
+              <ReadingCard read={r} me={reader} people={[]} back="home" />
+            ))}
+          </ul>
         </section>
       ) : null}
 
-      {gamesOwned > 0 ? (
-        <section aria-labelledby="game-night-head">
-          <p class="eyebrow" id="game-night-head">
-            {t('overview.game_night')}
-          </p>
-          <p class="game-night">
-            <a href="/play">{t('overview.play_tonight')}</a>{' '}
-            <span class="muted">{gamesOwned === 1 ? t('overview.one_game') : t('overview.pick_games', { count: gamesOwned })}</span>
-          </p>
+      {goal ? (
+        <section class="goal" id="goal">
+          <p class="eyebrow">{t('overview.goal', { year })}</p>
+          <GoalMeter count={goal.count} target={goal.target} year={year} today={today} />
+          <a href="/goals" class="goal-edit">
+            {t('overview.change_goal')}
+          </a>
         </section>
       ) : null}
 
-      {recordsOwned > 0 ? (
-        <section aria-labelledby="record-night-head">
-          <p class="eyebrow" id="record-night-head">
-            {t('overview.record_night')}
-          </p>
-          <p class="game-night">
-            <a href="/spin">{t('overview.spin_tonight')}</a>{' '}
-            <span class="muted">{recordsOwned === 1 ? t('overview.one_record') : t('overview.pick_records', { count: recordsOwned })}</span>
-          </p>
-        </section>
-      ) : null}
+      {reading.length ? null : readNext}
 
       <section>
         <p class="eyebrow">{t('overview.shelves')}</p>
@@ -209,6 +195,8 @@ dashboard.get('/', async (c) => {
         </details>
       </section>
 
+      {reading.length ? readNext : null}
+
       {loans.open ? (
         <section>
           <p class="eyebrow">{t('overview.circulation')}</p>
@@ -223,6 +211,28 @@ dashboard.get('/', async (c) => {
             {' — '}
             <a href="/loans">{t('overview.manage_loans')}</a>
           </p>
+        </section>
+      ) : null}
+
+      {tonight || (hasBooks && !goal) ? (
+        <section class="overview-lines">
+          {gamesOwned > 0 ? (
+            <p>
+              <a href="/play">{t('overview.play_tonight')}</a>{' '}
+              <span class="muted">{gamesOwned === 1 ? t('overview.one_game') : t('overview.pick_games', { count: gamesOwned })}</span>
+            </p>
+          ) : null}
+          {recordsOwned > 0 ? (
+            <p>
+              <a href="/spin">{t('overview.spin_tonight')}</a>{' '}
+              <span class="muted">{recordsOwned === 1 ? t('overview.one_record') : t('overview.pick_records', { count: recordsOwned })}</span>
+            </p>
+          ) : null}
+          {hasBooks && !goal ? (
+            <p class="muted" id="goal">
+              <Fill text={t('overview.no_goal', { year })} with={{ setOne: <a href="/goals">{t('overview.set_one')}</a> }} />
+            </p>
+          ) : null}
         </section>
       ) : null}
 

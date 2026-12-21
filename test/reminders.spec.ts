@@ -207,10 +207,19 @@ describe('Account', () => {
     expect(await rows('SELECT * FROM push_devices')).toEqual([]);
   });
 
-  it('shows nothing, and takes nothing, without the instance’s key', async () => {
+  it('takes nothing without the instance’s key, and tells an admin alone how to add one', async () => {
     const cookie = await device(asha, 'one');
     const off = { ...bindings, PUSH_PRIVATE_KEY: undefined };
-    expect(await (await request('/account', cookie, undefined, off)).text()).not.toContain('id="reminders"');
+    const page = async (role: string, from: Bindings = off) => {
+      await env.DB.prepare('UPDATE users SET role = ?1 WHERE id = ?2').bind(role, asha.id).run();
+      return (await request('/account', cookie, undefined, from)).text();
+    };
+    expect(await page('member')).not.toContain('id="reminders"');
+    expect(await page('member', bindings)).toContain('data-reminders=');
+    const admin = await page('admin');
+    expect(admin).toContain('runbooks/deploy.md#reminders');
+    expect(admin).not.toContain('data-reminders=');
+    expect(await page('admin', bindings)).not.toContain('runbooks/deploy.md#reminders');
     expect((await request('/account/reminders', cookie, { endpoint: `${FCM}abc` }, off)).status).toBe(404);
   });
 

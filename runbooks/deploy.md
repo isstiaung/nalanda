@@ -319,8 +319,8 @@ open and nothing to pay.
 3. **Turn it on, on each device**: **Account → Reminders → Remind me on this device**, then **Send one now** to see it
    arrive. An iPhone or iPad has to have Nalanda on its Home Screen first, and turns it on from there.
 
-No **Reminders** on Account? The key isn't stored, or isn't the whole line: `npx wrangler tail` says *PUSH_PRIVATE_KEY is
-not a P-256 private JWK* when it can't be read.
+Until there is a key, Account tells admins, and only them, that reminders need one, with a link here. Still saying so
+after you stored it? It isn't the whole line: `npx wrangler tail` says *PUSH_PRIVATE_KEY is not a P-256 private JWK*.
 
 Keep the key private. If it is lost, make another: each device turns reminders on again, and nothing else is affected.
 Delete the secret to turn reminders off for everyone.

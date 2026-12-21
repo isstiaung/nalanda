@@ -70,7 +70,8 @@ or review back is never news to a connection.
 
 ## What to read next
 
-The Overview suggests one book you haven't finished and aren't reading, owned or not, whoever else
+The Overview opens on the books you have open, up to three, each with a field for the page you've reached
+([#132](../decisions/132-overview-leads-with-reading.md)). It also suggests one book you haven't finished and aren't reading, owned or not, whoever else
 has read it ([#46](../decisions/046-read-next-suggests-signed-members.md)). **Another** draws a
 different one; **Start reading** opens your read and the book.
 

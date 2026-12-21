@@ -365,6 +365,8 @@ export {
   NOW_READING_LIMIT,
   NOW_PLAYED_LIMIT,
   nowReadingAndPlaying,
+  OVERVIEW_READING_LIMIT,
+  overviewReading,
   logPlay,
   getPlay,
   deletePlay,

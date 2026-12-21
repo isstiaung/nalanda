@@ -1306,11 +1306,12 @@ items.get('/items/:id/edit', async (c) => {
  * a retry would record the page, or add the read, twice (§16 #39).
  */
 /**
- * Where a page or a play posted without htmx lands: the Now page when it came from there (`back=now`, §16 #104) —
+ * Where a page or a play posted without htmx lands: the Now page when it came from there (`back=now`, §16 #104), the Overview (`back=home`) —
  * with which item was refused and a fixed code for why, which the page says in its own words — else the item's page.
  */
 export type NowRefusal = 'page' | 'nolength' | 'full' | 'closed' | 'date' | 'plays';
-const landing = (id: number, back: unknown, why?: NowRefusal) => (back === 'now' ? (why ? `/now?refused=${id}&why=${why}` : '/now') : `/items/${id}`);
+const landing = (id: number, back: unknown, why?: NowRefusal) =>
+  back === 'now' || back === 'home' ? (why ? `/now?refused=${id}&why=${why}` : back === 'now' ? '/now' : '/') : `/items/${id}`;
 
 async function readingResponse(c: Context<AppEnv>, id: number, error?: string, back?: unknown, why?: NowRefusal) {
   if (!c.req.header('HX-Request')) return c.redirect(landing(id, back, why));

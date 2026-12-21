@@ -46,7 +46,7 @@ import { Fill, useI18n } from '../views/i18n';
 import { page } from '../views/layout';
 import { loadPushKey } from '../lib/push';
 import { passkeyOutcome, PasskeysPanel } from './passkeys';
-import { reminderOutcome, RemindersPanel, type RemindersPanelProps } from './reminders';
+import { reminderOutcome, RemindersNeedKey, RemindersPanel, type RemindersPanelProps } from './reminders';
 import { longerThan } from '../lib/limits';
 
 const account = new Hono<AppEnv>();
@@ -303,6 +303,7 @@ const Form = ({
   koreader,
   passkeys,
   reminders,
+  remindersNeedKey,
 }: {
   mustChange: boolean;
   error?: string;
@@ -322,6 +323,7 @@ const Form = ({
   freshToken?: { name: string; token: string } | null;
   tokenError?: string;
   passkeys?: Parameters<typeof PasskeysPanel>[0];
+  remindersNeedKey?: boolean; // there is no key, and this is an admin, who can have one added
   reminders?: RemindersPanelProps | null; // due dates on this device (§16 #130); null without the instance's key
   koreader?: KoreaderPanelProps | null; // KOReader devices and the books they reported (§16 #116)
 }) => {
@@ -360,7 +362,7 @@ const Form = ({
       {mustChange ? null : <LanguageForm locale={locale ?? null} household={household ?? 'en'} saved={languageSaved} />}
       {mustChange ? null : <DevicesForm done={devicesDone} devices={devices ?? []} current={current ?? null} pair={pair} />}
       {mustChange || !passkeys ? null : <PasskeysPanel {...passkeys} />}
-      {mustChange || !reminders ? null : <RemindersPanel {...reminders} />}
+      {mustChange ? null : reminders ? <RemindersPanel {...reminders} /> : remindersNeedKey ? <RemindersNeedKey /> : null}
       {mustChange || !recovery ? null : <RecoveryForm {...recovery} />}
       {mustChange ? null : <TokensForm tokens={tokens ?? []} fresh={freshToken} error={tokenError} />}
       {mustChange || !koreader ? null : <KoreaderPanel {...koreader} />}
@@ -432,6 +434,7 @@ export async function accountPage(
           : null
       }
       passkeys={{ passkeys: (more.at(-2)?.results ?? []) as PasskeyRow[], outcome: passkeyOutcome(c.req.query('passkey')) }}
+      remindersNeedKey={!pushKey && user.role === 'admin'}
       reminders={
         pushKey && { publicKey: pushKey.publicKey, on: !!more.at(-1)?.results.length, session: !!c.get('sessionId'), outcome: reminderOutcome(c.req.query('reminders')) }
       }

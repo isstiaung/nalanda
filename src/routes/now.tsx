@@ -29,7 +29,8 @@ const CardCover: FC<{ item: Pick<NowReading, 'id' | 'title' | 'coverKey' | 'medi
   </a>
 );
 
-const ReadingCard: FC<{ read: NowReading; me: number; people: Array<{ id: number; username: string }> }> = ({ read, me, people }) => {
+/** A book being read; `back` is the page its form returns to: this one, or the Overview, which lists the member's own. */
+export const ReadingCard: FC<{ read: NowReading; me: number; people: Array<{ id: number; username: string }>; back?: 'now' | 'home' }> = ({ read, me, people, back = 'now' }) => {
   const { t } = useI18n();
   const mine = read.readerId === me;
   return (
@@ -53,7 +54,7 @@ const ReadingCard: FC<{ read: NowReading; me: number; people: Array<{ id: number
         {/* a page goes into your own read only (the route checks it again): a plain post, back here when it's done */}
         {mine ? (
           <form method="post" action={`/items/${read.id}/progress`} class="inline-form now-action">
-            <input type="hidden" name="back" value="now" />
+            <input type="hidden" name="back" value={back} />
             {/* a page, or a percentage of the book's page count (§16 #126): the text keyboard, since no numeric one has % */}
             <input
               name="page"

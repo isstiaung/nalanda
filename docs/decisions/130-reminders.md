@@ -30,3 +30,6 @@ next hour, and a failed one is tried again until eight in the evening.
 
 **What it rules out:** any other scheduled work without a decision of its own; pushes about comments, requests or
 connections; a payload.
+
+**Amended 2026-12-22:** without a key, Account says to an admin that reminders need one and links the runbook; a member still
+sees nothing, having nothing to do about it.
