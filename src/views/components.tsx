@@ -21,7 +21,7 @@ import { ledgerDate, ledgerDateTime } from '../lib/dates';
 import { CoverPhotoField } from './cover-photo';
 import { ALL_FORMATS, FORMATS, formatLabel, formatsOf, MAX_EDITIONS_PER_ITEM, type EditionDraft } from '../lib/formats';
 import { DEFAULT_LANGUAGE, LANGUAGES, languageName } from '../lib/language';
-import { ENGLISH, type Translator } from '../i18n';
+import { ENGLISH, isStringKey, type PluralKey, type StringKey, type Translator } from '../i18n';
 import { Fill, lengthUnit, mediaLabel, statusLabel, useI18n } from './i18n';
 
 export const MEDIA_LABEL: Record<MediaType, string> = {
@@ -42,17 +42,6 @@ export const LENGTH_UNIT: Partial<Record<MediaType, string>> = {
   movie: 'min',
   music: 'tracks',
   videogame: 'hours',
-};
-
-/** Lowercase count nouns for inline breakdowns: "12 books · 3 board games · 5 vinyl". */
-export const MEDIA_PLURAL: Record<MediaType, string> = {
-  book: 'books',
-  boardgame: 'board games',
-  vinyl: 'vinyl',
-  movie: 'movies',
-  music: 'music',
-  videogame: 'video games',
-  other: 'other',
 };
 
 /** A percentage as an attribute's value: a whole number from 0 to 100, whatever it was given. */
@@ -153,32 +142,32 @@ export const StatusPill: FC<{ status: ItemStatus }> = ({ status }) => (
 /** copies = 0: in the ledger, not on the shelf — a reading-log entry. */
 export const NotOwnedPill: FC = () => <span class="pill ghost">{useI18n().t('pill.not_owned')}</span>;
 /** What the history calls each of an item's fields (§16 #84); a column it doesn't know is shown by its name. */
-const HISTORY_FIELD: Record<string, string> = {
-  title: 'Title',
-  creators: 'Creators',
-  publisher: 'Publisher',
-  published: 'Published',
-  description: 'Description',
-  length: 'Length',
-  isbn13: 'ISBN-13',
-  isbn10_upc: 'ISBN-10 / UPC',
-  media_type: 'Type',
-  library_id: 'Shelf',
-  copies: 'Copies',
-  location: 'Location',
-  notes: 'Notes',
-  language: 'Language',
-  original_title: 'Original title',
-  cover_key: 'Cover',
-  formats: 'Held as',
-  series_id: 'Series',
-  series_number: 'Series number',
-  purchase_price: 'Price paid',
-  purchase_currency: 'Currency',
-  media_condition: 'Media condition',
-  sleeve_condition: 'Sleeve condition',
-  details: 'Details',
-  custom: 'Fields', // the custom fields' values (§16 #95), as the column holds them
+const HISTORY_FIELD: Record<string, StringKey> = {
+  title: 'column.title',
+  creators: 'itemform.creators',
+  publisher: 'item.publisher',
+  published: 'item.published',
+  description: 'itemform.description',
+  length: 'item.length',
+  isbn13: 'item.isbn13',
+  isbn10_upc: 'item.isbn10',
+  media_type: 'item.type',
+  library_id: 'item.shelf',
+  copies: 'item.copies',
+  location: 'item.location',
+  notes: 'problem.field_notes',
+  language: 'item.language',
+  original_title: 'itemform.original_title',
+  cover_key: 'history.cover',
+  formats: 'itemform.held_as',
+  series_id: 'item.series',
+  series_number: 'history.series_number',
+  purchase_price: 'history.price',
+  purchase_currency: 'history.currency',
+  media_condition: 'history.media',
+  sleeve_condition: 'history.sleeve',
+  details: 'item.details',
+  custom: 'itemform.fields', // the custom fields' values (§16 #95), as the column holds them
 };
 
 /**
@@ -187,22 +176,24 @@ const HISTORY_FIELD: Record<string, string> = {
  */
 export const ItemHistory: FC<{ entries: HistoryEntry[]; fields?: CustomField[] }> = ({ entries, fields }) => {
   // a custom row holds the column's JSON by id (§16 #95): shown through the fields' names, as the item page shows values
+  const { t, n } = useI18n();
   const shown = (e: HistoryEntry, value: string | null) => (e.field === 'custom' ? describeCustomHistory(value, fields ?? []) : value);
   return (
   <details class="item-history">
     <summary>
-      History <small class="muted">· admins only · {entries.length ? `${entries.length} ${entries.length === 1 ? 'change' : 'changes'}` : 'no changes'} in the last {HISTORY_DAYS} days</small>
+      {t('history.title')}{' '}
+      <small class="muted">{entries.length ? n('history.sub', entries.length, { days: HISTORY_DAYS }) : t('history.sub_none', { days: HISTORY_DAYS })}</small>
     </summary>
     {entries.length ? (
       <div class="data-table">
         <table>
           <thead>
             <tr>
-              <th>When</th>
-              <th>Who</th>
-              <th>Field</th>
-              <th>Before</th>
-              <th>After</th>
+              <th>{t('history.when')}</th>
+              <th>{t('history.who')}</th>
+              <th>{t('members.fields_field')}</th>
+              <th>{t('history.before')}</th>
+              <th>{t('history.after')}</th>
             </tr>
           </thead>
           <tbody>
@@ -210,7 +201,7 @@ export const ItemHistory: FC<{ entries: HistoryEntry[]; fields?: CustomField[] }
               <tr>
                 <td class="date">{ledgerDateTime(e.at)}</td>
                 <td>{e.by ?? <span class="muted">—</span>}</td>
-                <td>{HISTORY_FIELD[e.field] ?? e.field}</td>
+                <td>{Object.hasOwn(HISTORY_FIELD, e.field) ? t(HISTORY_FIELD[e.field]!) : e.field}</td>
                 <td class="history-value">{shown(e, e.before) ?? <span class="muted">—</span>}</td>
                 <td class="history-value">{shown(e, e.after) ?? <span class="muted">—</span>}</td>
               </tr>
@@ -219,7 +210,7 @@ export const ItemHistory: FC<{ entries: HistoryEntry[]; fields?: CustomField[] }
         </table>
       </div>
     ) : (
-      <p class="muted">Nothing changed on this item in the last {HISTORY_DAYS} days.</p>
+      <p class="muted">{t('history.none', { days: HISTORY_DAYS })}</p>
     )}
   </details>
   );
@@ -233,6 +224,7 @@ export const BorrowedPill: FC = () => <span class="pill borrowed">{useI18n().t('
  * past ones, and — while none is open — the form to record one. The mirror of the lend form.
  */
 export const BorrowedFrom: FC<{ itemId: number; borrows: Borrow[]; today: string }> = ({ itemId, borrows, today }) => {
+  const { t } = useI18n();
   const open = borrows.filter((b) => !b.returnedOn);
   const past = borrows.filter((b) => b.returnedOn);
   return (
@@ -242,19 +234,15 @@ export const BorrowedFrom: FC<{ itemId: number; borrows: Borrow[]; today: string
         return (
           <form method="post" action={`/borrows/${b.id}/return`} class="inline-form">
             <span class={overdue ? 'error' : undefined}>
-              Borrowed from <strong>{b.lender}</strong> on <span class="mono">{b.borrowedOn}</span>
-              {b.dueOn ? (
-                <>
-                  , due back <span class="mono">{b.dueOn}</span>
-                </>
-              ) : null}
+              <Fill text={t('borrowfrom.line')} with={{ lender: <strong>{b.lender}</strong>, date: <span class="mono">{b.borrowedOn}</span> }} />
+              {b.dueOn ? <Fill text={t('borrowfrom.due')} with={{ date: <span class="mono">{b.dueOn}</span> }} /> : null}
               {/* said in words, not by the vermilion alone */}
-              {overdue ? <strong> — overdue</strong> : null}
+              {overdue ? <strong>{t('item.lent_overdue')}</strong> : null}
               {b.contact ? <small class="muted"> · {b.contact}</small> : null}
               {b.note ? <small class="muted"> · {b.note}</small> : null}
             </span>
             <button type="submit" class="btn">
-              Mark returned
+              {t('item.mark_returned')}
             </button>
           </form>
         );
@@ -263,21 +251,24 @@ export const BorrowedFrom: FC<{ itemId: number; borrows: Borrow[]; today: string
         <ul class="borrow-history muted">
           {past.map((b) => (
             <li>
-              Borrowed from {b.lender}, <span class="mono">{b.borrowedOn}</span> to <span class="mono">{b.returnedOn}</span>
+              <Fill
+                text={t('borrowfrom.past')}
+                with={{ lender: b.lender, from: <span class="mono">{b.borrowedOn}</span>, to: <span class="mono">{b.returnedOn}</span> }}
+              />
             </li>
           ))}
         </ul>
       ) : null}
       {open.length ? null : (
         <form method="post" action={`/items/${itemId}/borrow`} class="inline-form lend-form">
-          <input name="lender" placeholder="Borrowed from" aria-label="Borrowed from" maxlength={MAX_LOAN_NAME} required />
-          <input name="contact" placeholder="Contact (optional)" aria-label="Contact (optional)" maxlength={MAX_LOAN_CONTACT} />
+          <input name="lender" placeholder={t('borrowfrom.lender')} aria-label={t('borrowfrom.lender')} maxlength={MAX_LOAN_NAME} required />
+          <input name="contact" placeholder={t('item.contact')} aria-label={t('item.contact')} maxlength={MAX_LOAN_CONTACT} />
           <label>
-            <span class="muted">Due back</span>
-            <input type="date" name="dueOn" aria-label="Due back" />
+            <span class="muted">{t('borrowfrom.due_label')}</span>
+            <input type="date" name="dueOn" aria-label={t('borrowfrom.due_label')} />
           </label>
-          <input name="note" placeholder="Note (optional)" aria-label="Note (optional)" maxlength={MAX_LOAN_NOTE} />
-          <button type="submit">Record borrow</button>
+          <input name="note" placeholder={t('borrowfrom.note')} aria-label={t('borrowfrom.note')} maxlength={MAX_LOAN_NOTE} />
+          <button type="submit">{t('borrowfrom.record')}</button>
         </form>
       )}
     </div>
@@ -318,35 +309,39 @@ export type Viewer = { id: number; admin: boolean };
 /** A member of the household, as the book's page names them. */
 export type Person = { id: number; username: string };
 
-/** A member's name, or how a member removed since reads. */
-export const personName = (people: Person[], id: number | null): string =>
-  (id !== null ? people.find((p) => p.id === id)?.username : undefined) ?? 'Former member';
+/** A member's name, or how a member removed since reads — `former`, in the page's language (`plays.former`). */
+export const personName = (people: Person[], id: number | null, former: string = ENGLISH.t('plays.former')): string =>
+  (id !== null ? people.find((p) => p.id === id)?.username : undefined) ?? former;
 
 const htmxTo = (url: string) => ({ 'hx-post': url, 'hx-target': '#reading', 'hx-swap': 'outerHTML' });
 
 /** A read's dates as a span: "2019-03-01 → 2019-03-20", with what isn't known left as "?". */
-const readSpan = (r: ReadDraft) =>
-  r.beganOn === null && r.endedOn === null && r.status !== 'in_progress'
-    ? 'dates not known'
-    : `${r.beganOn ?? '?'} → ${r.status === 'in_progress' ? 'now' : (r.endedOn ?? '?')}`;
-
-function outcome(r: ReadDraft, rereading: boolean, lastPage: number | null): string {
-  if (r.status === 'completed') return 'finished';
-  if (r.status === 'abandoned') return lastPage ? `stopped at p. ${lastPage}` : 'stopped';
-  return rereading ? 're-reading' : 'reading';
+function readSpan({ t }: Translator, r: ReadDraft): string {
+  if (r.status === 'in_progress') return t('reading.span_open', { began: r.beganOn ?? '?' });
+  return r.beganOn === null && r.endedOn === null ? t('reading.dates_unknown') : `${r.beganOn ?? '?'} → ${r.endedOn ?? '?'}`;
 }
 
-const PageLog: FC<{ item: Item; entries: ReadingPage[]; removable: boolean }> = ({ item, entries, removable }) =>
-  entries.length ? (
+function outcome({ t }: Translator, r: ReadDraft, rereading: boolean, lastPage: number | null): string {
+  if (r.status === 'completed') return t('reading.out_finished');
+  if (r.status === 'abandoned') return lastPage ? t('reading.out_stopped_at', { page: lastPage }) : t('reading.out_stopped');
+  return t(rereading ? 'reading.out_rereading' : 'reading.out_reading');
+}
+
+/** A read's place among its reader's: "1st", "2nd", "11th" — a key for each English ending, which other languages word alike. */
+const nthRead = ({ t }: Translator, n: number): string => t(`reading.nth_${ordinal(n).slice(-2) as 'st' | 'nd' | 'rd' | 'th'}`, { n });
+
+const PageLog: FC<{ item: Item; entries: ReadingPage[]; removable: boolean }> = ({ item, entries, removable }) => {
+  const { t } = useI18n();
+  return entries.length ? (
     <ol class="progress-log">
       {entries.map((e) => (
         <li>
-          <span class="mono">p. {e.page}</span>
+          <span class="mono">{t('share.page', { page: e.page })}</span>
           <span class="mono muted">{ledgerDate(e.at)}</span>
           {removable ? (
             <form method="post" action={`/items/${item.id}/progress/${e.id}/delete`} {...htmxTo(`/items/${item.id}/progress/${e.id}/delete`)}>
-              <button type="submit" class="progress-delete" aria-label={`Remove page ${e.page}, ${ledgerDate(e.at)}`}>
-                Remove
+              <button type="submit" class="progress-delete" aria-label={t('reading.remove_page', { page: e.page, date: ledgerDate(e.at) })}>
+                {t('shelf.remove')}
               </button>
             </form>
           ) : null}
@@ -354,13 +349,14 @@ const PageLog: FC<{ item: Item; entries: ReadingPage[]; removable: boolean }> = 
       ))}
     </ol>
   ) : null;
+};
 
 /**
  * One person's reading of a book, worked out from their reads alone (§16 #43): what the summary line, the buttons
  * and the page field say to them. `summarizeReads` is the household's rule, and with one person's reads it is that
  * person's.
  */
-function personalReading(item: Item, reads: ReadingRead[], entries: ReadingPage[], person: number | null) {
+function personalReading({ t, n }: Translator, item: Item, reads: ReadingRead[], entries: ReadingPage[], person: number | null) {
   const mine = reads.filter((r) => r.readerId === person);
   const ids = new Set(mine.map((r) => r.id));
   // summarizeReads takes insertion order, where a later read is a newer one
@@ -376,14 +372,19 @@ function personalReading(item: Item, reads: ReadingRead[], entries: ReadingPage[
   const pagesOf = (r: ReadingRead) => entries.filter((e) => e.readId === r.id);
   let summary: string;
   if (open) {
-    const since = open.beganOn ? `since ${open.beganOn}` : 'start date not known';
-    summary = state.rereading ? `Re-reading, ${since} · finished ${state.readCount === 1 ? 'once' : `${state.readCount} times`} before` : `Reading, ${since}`;
+    const since = { date: open.beganOn ?? '' };
+    summary = state.rereading
+      ? n(open.beganOn ? 'reading.again_since' : 'reading.again_unknown', state.readCount, since)
+      : t(open.beganOn ? 'reading.since' : 'reading.since_unknown', since);
   } else if (state.readCount > 0) {
-    summary = `Finished${state.completedOn ? ` ${state.completedOn}` : ', date not known'}${state.readCount > 1 ? ` · read ${state.readCount} times` : ''}`;
+    const on = { date: state.completedOn ?? '', count: state.readCount };
+    summary = state.completedOn
+      ? t(state.readCount > 1 ? 'reading.finished_on_times' : 'reading.finished_on', on)
+      : t(state.readCount > 1 ? 'reading.finished_unknown_times' : 'reading.finished_unknown', on);
   } else if (mine.length) {
-    summary = `Stopped${state.completedOn ? ` ${state.completedOn}` : ''}`;
+    summary = state.completedOn ? t('reading.stopped_on', { date: state.completedOn }) : t('reading.stopped');
   } else {
-    summary = 'Not started.';
+    summary = t('reading.not_started');
   }
   return { mine, ids, state, open, current, page, pagesOf, summary, percent: page ? progressPercent(page, item.length) : null };
 }
@@ -393,16 +394,17 @@ function personalReading(item: Item, reads: ReadingRead[], entries: ReadingPage[
  * allow both to them, so the page offers both. Each form's own action is primary; Stop is secondary.
  */
 const CloseReadForms: FC<{ item: Item; read: ReadingRead; today: string; rereading: boolean }> = ({ item, read, today, rereading }) => {
+  const { t } = useI18n();
   const base = `/items/${item.id}`;
   return (
     <>
       <form method="post" action={`${base}/reads/${read.id}/finish`} class="inline-form" {...htmxTo(`${base}/reads/${read.id}/finish`)}>
-        <input type="date" name="date" value={today} aria-label="Finished on" class="mono" />
-        <button type="submit">Finish</button>
+        <input type="date" name="date" value={today} aria-label={t('reading.finished_date')} class="mono" />
+        <button type="submit">{t('reading.finish')}</button>
       </form>
       <form method="post" action={`${base}/reads/${read.id}/stop`} class="inline-form" {...htmxTo(`${base}/reads/${read.id}/stop`)}>
         <button type="submit" class="btn">
-          {rereading ? 'Stop re-reading' : 'Stop reading'}
+          {t(rereading ? 'reading.stop_again' : 'reading.stop')}
         </button>
       </form>
     </>
@@ -453,59 +455,61 @@ const ReadLine: FC<{
   rereading: boolean;
   editable: boolean;
   moveTo: Person[];
-}> = ({ item, read: r, n, pages, rereading, editable, moveTo }) => {
+}> = ({ item, read: r, n: nth, pages, rereading, editable, moveTo }) => {
+  const i18n = useI18n();
+  const { t, n } = i18n;
   const base = `/items/${item.id}`;
   return (
     <li>
-      <span class="mono">{ordinal(n)}</span>
-      <span class="mono">{readSpan(r)}</span>
-      <span>{outcome(r, rereading, pages.at(-1)?.page ?? null)}</span>
-      {pages.length ? <span class="muted">{pages.length === 1 ? '1 page logged' : `${pages.length} pages logged`}</span> : null}
+      <span class="mono">{nthRead(i18n, nth)}</span>
+      <span class="mono">{readSpan(i18n, r)}</span>
+      <span>{outcome(i18n, r, rereading, pages.at(-1)?.page ?? null)}</span>
+      {pages.length ? <span class="muted">{n('reading.pages_logged', pages.length)}</span> : null}
       {editable ? (
         <details class="read-edit">
-          <summary>Edit</summary>
+          <summary>{t('item.edit')}</summary>
           <form method="post" action={`${base}/reads/${r.id}`} class="inline-form" {...htmxTo(`${base}/reads/${r.id}`)}>
-            <select name="status" aria-label="Outcome">
+            <select name="status" aria-label={t('reading.outcome')}>
               <option value="completed" selected={r.status === 'completed'}>
-                Finished
+                {t('reading.opt_finished')}
               </option>
               <option value="abandoned" selected={r.status === 'abandoned'}>
-                Stopped
+                {t('reading.stopped')}
               </option>
               <option value="in_progress" selected={r.status === 'in_progress'}>
-                Reading now
+                {t('reading.opt_now')}
               </option>
             </select>
             {/* labelled where they can be seen, as the Lend form's Due is: two bare date fields side by side on a phone
                 read "dd/mm/yyyy" twice, with nothing to say which is which */}
             <label class="read-date">
-              Began <input type="date" name="beganOn" value={r.beganOn ?? ''} class="mono" />
+              {t('item.began')} <input type="date" name="beganOn" value={r.beganOn ?? ''} class="mono" />
             </label>
             <label class="read-date">
-              Ended <input type="date" name="endedOn" value={r.endedOn ?? ''} class="mono" />
+              {t('reading.ended')} <input type="date" name="endedOn" value={r.endedOn ?? ''} class="mono" />
             </label>
-            <button type="submit">Save</button>
+            <button type="submit">{t('members.save')}</button>
           </form>
           <form
             method="post"
             action={`${base}/reads/${r.id}/delete`}
             class="inline-form"
             {...htmxTo(`${base}/reads/${r.id}/delete`)}
-            hx-confirm="Delete this read and the pages logged in it?"
+            hx-confirm={t('reading.delete_confirm')}
           >
             <button type="submit" class="btn-danger">
-              Delete this read{pages.length ? ' and its pages' : ''}
+              {t(pages.length ? 'reading.delete_pages' : 'reading.delete')}
             </button>
           </form>
           {moveTo.length ? (
             <form method="post" action={`${base}/reads/${r.id}/move`} class="inline-form" {...htmxTo(`${base}/reads/${r.id}/move`)}>
-              <select name="to" aria-label="Move this read to">
+              <select name="to" aria-label={t('reading.move_to')}>
                 {moveTo.map((p) => (
                   <option value={String(p.id)}>{p.username}</option>
                 ))}
               </select>
               <button type="submit" class="btn">
-                Move{pages.length ? ' with its pages' : ''}
+                {t(pages.length ? 'reading.move_pages' : 'reading.move')}
               </button>
             </form>
           ) : null}
@@ -536,7 +540,10 @@ export const ReadingSection: FC<{
   // the error is about the book's missing page count: it links to the edit form, where the count is set (§16 #126)
   errorEdit?: boolean;
 }> = ({ item, reads, entries, today, viewer, people, grouped, error, errorEdit }) => {
-  const me = personalReading(item, reads, entries, viewer.id);
+  const i18n = useI18n();
+  const { t } = i18n;
+  const former = t('plays.former');
+  const me = personalReading(i18n, item, reads, entries, viewer.id);
   const { mine, open } = me;
   const base = `/items/${item.id}`;
   // admins move a read to anyone but its reader
@@ -551,7 +558,7 @@ export const ReadingSection: FC<{
   // second its quieter alternative, so it comes after and isn't primary
   const start = open ? null : (
     <form method="post" action={`${base}/reads/start`} class="inline-form" {...htmxTo(`${base}/reads/start`)}>
-      <button type="submit">{me.state.readCount > 0 ? 'Read again' : mine.length ? 'Start again' : 'Start reading'}</button>
+      <button type="submit">{t(me.state.readCount > 0 ? 'reading.again' : mine.length ? 'reading.restart' : 'readnext.start')}</button>
     </form>
   );
   const own = (
@@ -575,18 +582,18 @@ export const ReadingSection: FC<{
             pattern={PROGRESS_PATTERN}
             class="mono"
             size={9}
-            placeholder="Page or %"
-            aria-label="Page reached, or percentage read"
+            placeholder={t('now.page_or_percent')}
+            aria-label={t('reading.page_label')}
             aria-describedby="reading-page-hint"
             required
           />
-          {item.length ? <span class="muted">of {item.length}</span> : null}
+          {item.length ? <span class="muted">{t('reading.of_length', { count: item.length })}</span> : null}
           <small id="reading-page-hint" class="muted">
-            {item.length ? 'A page, or how far as a percentage: 212 or 47%.' : 'A page. A percentage needs the book’s page count.'}
+            {t(item.length ? 'reading.page_hint' : 'reading.page_hint_no_length')}
           </small>
           {/* each form's own action is primary (a plain submit); Stop is secondary (.btn), Delete a danger action */}
           <button type="submit" class={open ? undefined : 'btn'}>
-            Record
+            {t('now.record')}
           </button>
         </form>
       ) : null}
@@ -597,7 +604,7 @@ export const ReadingSection: FC<{
           {errorEdit ? (
             <>
               {' '}
-              <a href={`${base}/edit`}>Add its page count</a>
+              <a href={`${base}/edit`}>{t('reading.add_length')}</a>
             </>
           ) : null}
         </p>
@@ -615,7 +622,7 @@ export const ReadingSection: FC<{
 
       {mine.length ? (
         <>
-          <p class="eyebrow read-history-head">{grouped ? 'Your reads' : 'Reads'}</p>
+          <p class="eyebrow read-history-head">{t(grouped ? 'reading.your_reads' : 'reading.reads')}</p>
           <ol class="read-history">
             {mine.map((r, i) => (
               <ReadLine
@@ -633,19 +640,19 @@ export const ReadingSection: FC<{
       ) : null}
 
       <details class="read-edit read-add">
-        <summary>Add a past read</summary>
+        <summary>{t('reading.add_past')}</summary>
         <form method="post" action={`${base}/reads`} class="inline-form" {...htmxTo(`${base}/reads`)}>
-          <select name="status" aria-label="Outcome">
-            <option value="completed">Finished</option>
-            <option value="abandoned">Stopped</option>
+          <select name="status" aria-label={t('reading.outcome')}>
+            <option value="completed">{t('reading.opt_finished')}</option>
+            <option value="abandoned">{t('reading.stopped')}</option>
           </select>
           <label class="read-date">
-            Began <input type="date" name="beganOn" class="mono" />
+            {t('item.began')} <input type="date" name="beganOn" class="mono" />
           </label>
           <label class="read-date">
-            Ended <input type="date" name="endedOn" class="mono" />
+            {t('reading.ended')} <input type="date" name="endedOn" class="mono" />
           </label>
-          <button type="submit">Add</button>
+          <button type="submit">{t('reading.add')}</button>
         </form>
       </details>
     </>
@@ -653,11 +660,11 @@ export const ReadingSection: FC<{
 
   return (
     <div class="detail-section" id="reading">
-      <p class="eyebrow">Reading</p>
+      <p class="eyebrow">{t('nav.reading')}</p>
       {grouped ? (
         <div class="reader reader-self">
           <p class="reader-name">
-            You <span class="muted">· {personName(people, viewer.id)}</span>
+            {t('now.you')} <span class="muted">· {personName(people, viewer.id, former)}</span>
           </p>
           {own}
         </div>
@@ -665,11 +672,11 @@ export const ReadingSection: FC<{
         own
       )}
       {others.map((id) => {
-        const them = personalReading(item, reads, entries, id);
+        const them = personalReading(i18n, item, reads, entries, id);
         const editable = viewer.admin;
         return (
           <div class="reader">
-            <p class="reader-name">{personName(people, id)}</p>
+            <p class="reader-name">{personName(people, id, former)}</p>
             <p class="reading-summary">{them.summary}</p>
             {them.open && them.page ? <ProgressLine page={them.page} length={item.length} percent={them.percent} /> : null}
             {/* an admin can take out a mistyped page of anyone's, and finish or stop their read; everyone else just sees */}
@@ -713,29 +720,32 @@ export const ReadsByPerson: FC<{ item: Item; reads: ReadingRead[]; viewer: Viewe
   today,
   error,
 }) => {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const former = t('plays.former');
   const readers = [...new Set(reads.map((r) => r.readerId))].sort((a, b) =>
     a === viewer.id ? -1 : b === viewer.id ? 1 : a === null ? 1 : b === null ? -1 : personName(people, a).localeCompare(personName(people, b)),
   );
   return (
     <div class="detail-section" id="reading">
-      <p class="eyebrow">Reading</p>
+      <p class="eyebrow">{t('nav.reading')}</p>
       {error ? (
         <p class="error" role="alert">
           {error}
         </p>
       ) : null}
       {readers.map((id) => {
-        const them = personalReading(item, reads, [], id);
+        const them = personalReading(i18n, item, reads, [], id);
         return (
           // the viewer's own reads lead, styled as on a book's page
           <div class={id === viewer.id ? 'reader reader-self' : 'reader'}>
             <p class="reader-name">
               {id === viewer.id ? (
                 <>
-                  You <span class="muted">· {personName(people, id)}</span>
+                  {t('now.you')} <span class="muted">· {personName(people, id, former)}</span>
                 </>
               ) : (
-                personName(people, id)
+                personName(people, id, former)
               )}
             </p>
             <p class="reading-summary">{them.summary}</p>
@@ -772,7 +782,7 @@ type Tally = { userId: number | null; name: string | null; plays: number; wins: 
 
 /** A player's name inside the app: a member's username, a guest's name as typed, or how a member removed since reads. */
 const seatName = (people: Person[], seat: { userId: number | null; name: string | null }, former: string): string =>
-  seat.userId !== null ? personName(people, seat.userId) : (seat.name ?? former);
+  seat.userId !== null ? personName(people, seat.userId, former) : (seat.name ?? former);
 
 /**
  * Who played, and who won (§16 #108) — the fields of the log form's "Who played?" and of a play's players page. Every
@@ -887,7 +897,7 @@ const PlayList: FC<{ item: Item; plays: PlayLine[]; viewer: Viewer; people: Pers
             <time class="mono" datetime={p.playedOn}>
               {when}
             </time>
-            {showLogger ? <span class="muted play-by">{p.loggedBy === viewer.id ? 'you' : personName(people, p.loggedBy)}</span> : null}
+            {showLogger ? <span class="muted play-by">{p.loggedBy === viewer.id ? t('plays.by_you') : personName(people, p.loggedBy, t('plays.former'))}</span> : null}
             {p.players?.length ? <PlayerNames people={people} players={p.players} /> : null}
             {/* who played is the household's to fill in, whoever logged the play (§16 #108) — a board game's plays only */}
             {hasPlayers(item.mediaType) ? (
@@ -897,8 +907,8 @@ const PlayList: FC<{ item: Item; plays: PlayLine[]; viewer: Viewer; people: Pers
             ) : null}
             {viewer.admin || (p.loggedBy !== null && p.loggedBy === viewer.id) ? (
               <form method="post" action={action} {...(back ? {} : { 'hx-post': action, 'hx-target': '#plays', 'hx-swap': 'outerHTML' })}>
-                <button type="submit" class="progress-delete" aria-label={`Remove the play of ${when}`}>
-                  Remove
+                <button type="submit" class="progress-delete" aria-label={t('plays.remove', { date: when })}>
+                  {t('shelf.remove')}
                 </button>
               </form>
             ) : null}
@@ -925,39 +935,38 @@ export const PlaysSection: FC<{ item: Item; count: number; plays: PlayLine[]; to
   error,
   tally = [],
 }) => {
-  const { t } = useI18n();
+  const { t, n } = useI18n();
   const base = `/items/${item.id}`;
   const last = plays[0];
   return (
     <div class="detail-section" id="plays">
-      <p class="eyebrow">{item.mediaType === 'vinyl' ? 'Listening log' : 'Play log'}</p>
+      <p class="eyebrow">{t(item.mediaType === 'vinyl' ? 'plays.listening_log' : 'plays.play_log')}</p>
       {count && last ? (
         <p class="reading-summary">
           {/* the figure in mono, as every count; the words in the running text */}
-          Played{' '}
-          {count === 1 ? (
-            'once'
-          ) : (
-            <>
-              <span class="mono">{count}</span> times
-            </>
-          )}{' '}
-          · last on{' '}
-          <time class="mono" datetime={last.playedOn}>
-            {ledgerDate(last.playedOn)}
-          </time>
+          <Fill
+            text={n('plays.summary', count, { count: '{count}' })}
+            with={{
+              count: <span class="mono">{count}</span>,
+              date: (
+                <time class="mono" datetime={last.playedOn}>
+                  {ledgerDate(last.playedOn)}
+                </time>
+              ),
+            }}
+          />
         </p>
       ) : (
-        <p class="reading-summary muted">Not played yet.</p>
+        <p class="reading-summary muted">{t('plays.none')}</p>
       )}
       {error ? <p class="error" role="alert">{error}</p> : null}
       {isPlayable(item.mediaType) ? (
         // pressing Played sends today's date, already in the field; picking another logs that day instead
         <form method="post" action={`${base}/plays`} class="inline-form play-form" hx-post={`${base}/plays`} hx-target="#plays" hx-swap="outerHTML" hx-disabled-elt="find button">
-          <button type="submit">Played</button>
+          <button type="submit">{t('plays.log')}</button>
           <label>
-            <span class="muted">on</span>
-            <input type="date" name="date" value={today} max={latestReadDate()} aria-label="Played on" class="mono" required />
+            <span class="muted">{t('plays.on')}</span>
+            <input type="date" name="date" value={today} max={latestReadDate()} aria-label={t('plays.on_label')} class="mono" required />
           </label>
           {/* optional, and closed: Played stays one tap. Who played can be added here, or on the play afterwards (§16 #108) */}
           {hasPlayers(item.mediaType) ? (
@@ -971,7 +980,7 @@ export const PlaysSection: FC<{ item: Item; count: number; plays: PlayLine[]; to
       {plays.length ? <PlayList item={item} plays={plays} viewer={viewer} people={people} /> : null}
       {count > plays.length ? (
         <p class="play-more">
-          <a href={`${base}/plays`}>All {count} plays</a>
+          <a href={`${base}/plays`}>{t('plays.all', { count })}</a>
         </p>
       ) : null}
       {/* each person's plays and wins of this game, from every play — not only the ones listed (§16 #108) */}
@@ -1041,11 +1050,13 @@ export const ReviewsSection: FC<{
   // page's alert (`review-error`)
   refused?: { id: number; text: string };
 }> = ({ item, reviews, viewer, people, refused }) => {
+  const { t } = useI18n();
+  const former = t('plays.former');
   const base = `/items/${item.id}`;
   const mineWritten = reviews.some((r) => r.userId === viewer.id);
   return (
     <div class="detail-section" id="reviews">
-      <p class="eyebrow">Ratings and reviews</p>
+      <p class="eyebrow">{t('share.ratings_reviews')}</p>
       {reviews.length ? (
         <ol class="member-reviews">
           {reviews.map((r) => {
@@ -1059,10 +1070,10 @@ export const ReviewsSection: FC<{
                   <span class={mine ? 'reviewer reviewer-self' : 'reviewer'}>
                     {mine ? (
                       <>
-                        You <span class="muted">· {personName(people, r.userId)}</span>
+                        {t('now.you')} <span class="muted">· {personName(people, r.userId, former)}</span>
                       </>
                     ) : (
-                      personName(people, r.userId)
+                      personName(people, r.userId, former)
                     )}
                   </span>
                   {r.rating ? <span class="rating">{stars(r.rating)}</span> : null}
@@ -1071,33 +1082,33 @@ export const ReviewsSection: FC<{
                 {r.review ? <p class="prewrap">{r.review}</p> : null}
                 {editable ? (
                   <details class="read-edit" open={refused?.id === r.id}>
-                    <summary>Edit</summary>
+                    <summary>{t('item.edit')}</summary>
                     <form method="post" action={`${base}/reviews/${r.id}`} class="review-form">
-                      <RatingSelect value={r.rating} label="Rating" />
-                      <textarea name="review" rows={3} aria-label="Review" maxlength={MAX_REVIEW} {...invalid(refused?.id === r.id && 'refused', 'review-error')}>
+                      <RatingSelect value={r.rating} label={t('item.rating')} />
+                      <textarea name="review" rows={3} aria-label={t('item.review')} maxlength={MAX_REVIEW} {...invalid(refused?.id === r.id && 'refused', 'review-error')}>
                         {refused?.id === r.id ? refused.text : (r.review ?? '')}
                       </textarea>
-                      <button type="submit">Save</button>
+                      <button type="submit">{t('members.save')}</button>
                     </form>
                     <form
                       method="post"
                       action={`${base}/reviews/${r.id}/delete`}
                       class="inline-form"
-                      data-confirm={r.userId === viewer.id ? 'Delete your rating and review?' : `Delete ${personName(people, r.userId)}’s rating and review?`}
+                      data-confirm={mine ? t('reviews.delete_mine') : t('reviews.delete_theirs', { name: personName(people, r.userId, former) })}
                     >
                       <button type="submit" class="btn-danger">
-                        Delete
+                        {t('item.delete')}
                       </button>
                     </form>
                     {moveTo.length ? (
                       <form method="post" action={`${base}/reviews/${r.id}/move`} class="inline-form">
-                        <select name="to" aria-label="Move this review to">
+                        <select name="to" aria-label={t('reviews.move_to')}>
                           {moveTo.map((p) => (
                             <option value={String(p.id)}>{p.username}</option>
                           ))}
                         </select>
                         <button type="submit" class="btn">
-                          Move
+                          {t('reading.move')}
                         </button>
                       </form>
                     ) : null}
@@ -1110,7 +1121,7 @@ export const ReviewsSection: FC<{
       ) : null}
       {!mineWritten ? (
         <p class="muted form-note">
-          {reviews.length ? 'Add yours' : 'Rate or review it'} from <a href={`${base}/edit`}>Edit</a>.
+          <Fill text={t(reviews.length ? 'reviews.add_yours' : 'reviews.rate_it')} with={{ edit: <a href={`${base}/edit`}>{t('item.edit')}</a> }} />
         </p>
       ) : null}
     </div>
@@ -1199,7 +1210,7 @@ export function loanDays(loanedOn: string, returnedOn: string): number | null {
   return days >= 0 ? days : null;
 }
 
-const loanLength = (days: number | null) => (days === null ? '—' : days === 0 ? 'same day' : days === 1 ? '1 day' : `${days} days`);
+const loanLength = ({ t, n }: Translator, days: number | null) => (days === null ? '—' : days === 0 ? t('lentbefore.same_day') : n('lentbefore.days', days));
 
 /** A past loan's borrower: "household (their member)" for a loan to a connection, else as it was lent. */
 const pastBorrower = (l: PastLoan) => (l.household && l.member ? `${l.household} (${l.member})` : l.borrower);
@@ -1210,11 +1221,13 @@ const pastBorrower = (l: PastLoan) => (l.household && l.member ? `${l.household}
  * In-app only: loans and borrowers are never on share pages or sent to connections (ARCH.md §9).
  */
 export const LendingHistory: FC<{ loans: PastLoan[]; total: number }> = ({ loans, total }) => {
+  const i18n = useI18n();
+  const { t } = i18n;
   if (!loans.length) return null;
   const earlier = total - loans.length;
   return (
     <div class="detail-section lending-history">
-      <p class="eyebrow">Lent before</p>
+      <p class="eyebrow">{t('lentbefore.title')}</p>
       <ol class="loan-history">
         {loans.map((l) => (
           <li>
@@ -1222,11 +1235,11 @@ export const LendingHistory: FC<{ loans: PastLoan[]; total: number }> = ({ loans
             <span class="mono">
               {l.loanedOn} → {l.returnedOn}
             </span>
-            <span class="mono muted">{loanLength(loanDays(l.loanedOn, l.returnedOn))}</span>
+            <span class="mono muted">{loanLength(i18n, loanDays(l.loanedOn, l.returnedOn))}</span>
           </li>
         ))}
       </ol>
-      {earlier > 0 ? <p class="muted loan-history-more">and {earlier} earlier</p> : null}
+      {earlier > 0 ? <p class="muted loan-history-more">{t('lentbefore.earlier', { count: earlier })}</p> : null}
     </div>
   );
 };
@@ -1585,7 +1598,7 @@ export const Stat: FC<{ n: number | string; label: string; warn?: boolean; detai
 const RatingSelect: FC<{ value: number | null | undefined; label?: string }> = ({ value, label }) => (
   <select name="rating" aria-label={label}>
     <option value="" selected={!value}>
-      No rating
+      {useI18n().t('reviews.no_rating')}
     </option>
     {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
       <option value={String(n)} selected={value === n}>
@@ -1632,6 +1645,8 @@ export const ItemForm: FC<{
   custom?: CustomValues;
   customErrorField?: number | null;
 }> = ({ libraries, action, submitLabel, item, tags, selectedLibraryId, error, errorField, coverError, photoError, coverUrl, removeCover, perMember, series, seriesNames, money, editions, language, customFields, custom, customErrorField }) => {
+  const i18n = useI18n();
+  const { t } = i18n;
   // a book being read again: status and dates describe its last finish, and the re-read is managed on its page
   const readingLocked = item?.mediaType === 'book' && !!item?.rereading;
   // a game or record takes plays, not reads: its form shows no status or reading dates (the Add form's type is picked
@@ -1663,7 +1678,7 @@ export const ItemForm: FC<{
     ) : null}
     <div class="grid">
       <label>
-        Shelf
+        {t('item.shelf')}
         <select name="libraryId" required>
           {libraries.map((l) => (
             <option value={String(l.id)} selected={(item?.libraryId ?? selectedLibraryId) === l.id}>
@@ -1673,37 +1688,37 @@ export const ItemForm: FC<{
         </select>
       </label>
       <label>
-        Type
+        {t('item.type')}
         <select name="mediaType">
-          {MEDIA_TYPES.map((t) => (
-            <option value={t} selected={(item?.mediaType ?? 'book') === t}>
-              {MEDIA_LABEL[t]}
+          {MEDIA_TYPES.map((type) => (
+            <option value={type} selected={(item?.mediaType ?? 'book') === type}>
+              {mediaLabel(i18n, type)}
             </option>
           ))}
         </select>
       </label>
     </div>
     <label>
-      Title
+      {t('column.title')}
       <input name="title" required value={item?.title ?? ''} {...text('title', ITEM_TEXT_LIMITS.title)} />
     </label>
     <label>
-      Creators <small>(authors / designers / artists)</small>
+      {t('itemform.creators')} <small>{t('itemform.creators_hint')}</small>
       <input name="creators" value={item?.creators ?? ''} {...text('creators', ITEM_TEXT_LIMITS.creators)} />
     </label>
     <div class="grid series-fields">
       <label>
-        Series <small>(optional)</small>
+        {t('item.series')} <small>{t('itemform.optional')}</small>
         <input name="seriesName" value={series?.name ?? ''} list="series-names" autocomplete="off" placeholder="The Expanse" {...text('seriesName', MAX_SERIES_NAME)} />
       </label>
       <label>
-        Number in series
+        {t('itemform.series_number')}
         <input
           name="seriesNumber"
           value={series?.number ?? ''}
           inputmode="decimal"
           pattern="#?\s*\d{1,4}(\.\d{1,2})?"
-          title="A number: 3, or 2.5 for a book between two others"
+          title={t('itemform.series_number_title')}
           placeholder="3"
         />
       </label>
@@ -1717,17 +1732,17 @@ export const ItemForm: FC<{
     ) : null}
     <div class="grid">
       <label>
-        ISBN-13 / EAN
+        {t('itemform.isbn13')}
         <input name="isbn13" value={item?.isbn13 ?? ''} inputmode="numeric" {...text('isbn13', ITEM_TEXT_LIMITS.isbn13)} />
       </label>
       <label>
-        ISBN-10 / UPC
+        {t('item.isbn10')}
         <input name="isbn10Upc" value={item?.isbn10Upc ?? ''} {...text('isbn10Upc', ITEM_TEXT_LIMITS.isbn10Upc)} />
       </label>
     </div>
     <div class="grid">
       <label>
-        Language
+        {t('item.language')}
         <select name="language">
           {LANGUAGES.map((l) => (
             <option value={l.code} selected={l.code === (item?.language ?? language ?? DEFAULT_LANGUAGE)}>
@@ -1737,25 +1752,25 @@ export const ItemForm: FC<{
         </select>
       </label>
       <label>
-        Original title <small>(as first published, in any script)</small>
+        {t('itemform.original_title')} <small>{t('itemform.original_title_hint')}</small>
         <input name="originalTitle" value={item?.originalTitle ?? ''} {...text('originalTitle', ITEM_TEXT_LIMITS.originalTitle)} />
       </label>
       <label>
-        Publisher / label
+        {t('itemform.publisher')}
         <input name="publisher" value={item?.publisher ?? ''} {...text('publisher', ITEM_TEXT_LIMITS.publisher)} />
       </label>
       <label>
-        Published
-        <input name="published" value={item?.published ?? ''} placeholder="2019 or 2019-05-01" {...text('published', ITEM_TEXT_LIMITS.published)} />
+        {t('item.published')}
+        <input name="published" value={item?.published ?? ''} placeholder={t('itemform.published_placeholder')} {...text('published', ITEM_TEXT_LIMITS.published)} />
       </label>
       <label>
-        Length <small>(pages / minutes / tracks)</small>
+        {t('item.length')} <small>{t('itemform.length_hint')}</small>
         <input name="length" value={item?.length?.toString() ?? ''} inputmode="numeric" />
       </label>
     </div>
     <FormatsFields mediaType={item?.mediaType ?? 'book'} formats={formatsOf(item ?? {})} />
     <label>
-      Description
+      {t('itemform.description')}
       <textarea name="description" rows={4} {...text('description', ITEM_TEXT_LIMITS.description)}>
         {item?.description ?? ''}
       </textarea>
@@ -1771,34 +1786,34 @@ export const ItemForm: FC<{
     <div class="grid">
       {noReading ? null : (
         <label>
-          {perMember ? 'Your status' : 'Status'}
+          {t(perMember ? 'itemform.your_status' : 'item.status')}
           <select name="status" disabled={readingLocked} {...invalid(readError, 'item-form-error')}>
             {/* only what a read can become from here (`offered`, §16 #41) */}
             {ITEM_STATUSES.filter(offered).map((st) => (
               <option value={st} selected={(item?.status ?? 'not_started') === st}>
-                {STATUS_LABEL[st]}
+                {statusLabel(i18n, st)}
               </option>
             ))}
           </select>
         </label>
       )}
       <label>
-        {perMember ? 'Your rating' : 'Rating'}
+        {t(perMember ? 'itemform.your_rating' : 'item.rating')}
         <RatingSelect value={item?.rating} />
       </label>
       <label>
-        Copies <small>(0 = not owned)</small>
+        {t('item.copies')} <small>{t('itemform.copies_hint')}</small>
         <input name="copies" value={item?.copies?.toString() ?? '1'} inputmode="numeric" />
       </label>
     </div>
     {noReading ? null : (
       <div class="grid">
         <label>
-          Began
+          {t('item.began')}
           <input type="date" name="beganOn" value={item?.beganOn ?? ''} disabled={readingLocked} {...invalid(readError, 'item-form-error')} />
         </label>
         <label>
-          Completed
+          {t('item.completed')}
           {/* an open read has no end: the date shown for a book in progress is always blank */}
           <input
             type="date"
@@ -1812,65 +1827,62 @@ export const ItemForm: FC<{
     )}
     {finishedBook && !readingLocked ? (
       <p class="muted form-note">
-        Finished before: these are the dates of its last finished read. To read it again, or to record a read you
-        stopped, use the book's page.
+        {t('itemform.finished_note')}
       </p>
     ) : null}
     {readingLocked ? (
       <p class="muted form-note">
-        Being read again now: these are the dates of its last finished read, kept as they are. Every read — this one
-        too — is started, finished, stopped and corrected on the book's page.
+        {t('itemform.rereading_note')}
       </p>
     ) : null}
     {perMember ? (
       <p class="muted form-note">
-        {noReading ? 'Rating and review here are yours' : 'Status, dates, rating and review here are yours'}; everyone's show on
-        the item's page.
+        {t(noReading ? 'itemform.yours_note_play' : 'itemform.yours_note')}
       </p>
     ) : null}
     {isRecord(item?.mediaType) ? <GradeFields media={item?.mediaCondition ?? null} sleeve={item?.sleeveCondition ?? null} /> : null}
     <label>
-      Tags <small>(comma-separated)</small>
+      {t('column.tags')} <small>{t('itemform.tags_hint')}</small>
       <input name="tags" value={tags?.join(', ') ?? ''} {...invalid(errorField === 'tags' && error, 'item-form-error')} />
     </label>
     <label>
-      Location <small>(where it lives — never shown on share pages)</small>
-      <input name="location" value={item?.location ?? ''} placeholder="Study, 2nd shelf" autocomplete="off" {...text('location', ITEM_TEXT_LIMITS.location)} />
+      {t('item.location')} <small>{t('itemform.location_hint')}</small>
+      <input name="location" value={item?.location ?? ''} placeholder={t('itemform.location_placeholder')} autocomplete="off" {...text('location', ITEM_TEXT_LIMITS.location)} />
     </label>
     <CustomFieldInputs fields={customFields ?? []} values={custom ?? {}} error={error} errorField={customErrorField ?? null} />
     {money ? <PriceField {...money} item={item} /> : null}
     <label>
-      {perMember ? 'Your review' : 'Review'}
+      {t(perMember ? 'itemform.your_review' : 'item.review')}
       <textarea name="review" rows={3} {...text('review', ITEM_TEXT_LIMITS.review)}>
         {item?.review ?? ''}
       </textarea>
     </label>
     <label>
-      Reviewed in <small>(blog post URLs, one per line — linked from share pages too)</small>
+      {t('detail.reviewed_in')} <small>{t('itemform.reviewed_in_hint')}</small>
       <textarea name="reviewedIn" rows={2}>
         {reviewedIn.join('\n')}
       </textarea>
     </label>
     <label>
-      Private notes <small>(never shown on share pages)</small>
+      {t('itemform.private_notes')} <small>{t('itemform.private_notes_hint')}</small>
       <textarea name="notes" rows={3} {...text('notes', ITEM_TEXT_LIMITS.notes)}>
         {item?.notes ?? ''}
       </textarea>
     </label>
     <label>
-      Cover image URL <small>(fetched once into storage on save)</small>
+      {t('itemform.cover_url')} <small>{t('itemform.cover_url_hint')}</small>
       <input name="coverUrl" placeholder="https://…" value={coverUrl ?? ''} {...invalid(coverError && error, 'item-form-error')} />
     </label>
     <CoverPhotoField invalid={invalid(photoError && error, 'item-form-error')} />
     {item?.coverKey ? (
       <label>
-        <input type="checkbox" name="removeCover" value="1" checked={!!removeCover} /> Remove current cover
+        <input type="checkbox" name="removeCover" value="1" checked={!!removeCover} /> {t('itemform.remove_cover')}
       </label>
     ) : null}
     <EditionsFields mediaType={item?.mediaType ?? 'book'} editions={editions ?? []} />
     <details open={errorField === 'details'}>
-      <summary>Advanced: details JSON</summary>
-      <textarea name="details" rows={3} aria-label="Details JSON" {...text('details', MAX_DETAILS_JSON)}>
+      <summary>{t('itemform.details_advanced')}</summary>
+      <textarea name="details" rows={3} aria-label={t('itemform.details_json')} {...text('details', MAX_DETAILS_JSON)}>
         {JSON.stringify(details)}
       </textarea>
     </details>
@@ -1885,17 +1897,18 @@ export const ItemForm: FC<{
  * result's add, one opened before any field existed — leaves an item's values as they are. Nothing when there are none.
  */
 export const CustomFieldInputs: FC<{ fields: CustomField[]; values: CustomValues; error?: string; errorField: number | null }> = ({ fields, values, error, errorField }) => {
+  const { t } = useI18n();
   if (!fields.length) return null;
   return (
     <fieldset class="custom-fields">
       <legend>
-        Fields <small class="muted">(the household's own; private unless a field is switched on for share pages)</small>
+        {t('itemform.fields')} <small class="muted">{t('itemform.fields_hint')}</small>
       </legend>
       <input type="hidden" name={CUSTOM_FORM_MARKER} value="1" />
       {fields.map((f) => {
         const v = values[String(f.id)];
         const mark = invalid(errorField === f.id && error, 'item-form-error');
-        const shared = f.onShares ? <small> (on share pages)</small> : null;
+        const shared = f.onShares ? <small> {t('itemform.field_on_shares')}</small> : null;
         if (f.kind === 'bool') {
           return (
             <label class="inline-check">
@@ -1925,20 +1938,22 @@ export const CustomFieldInputs: FC<{ fields: CustomField[]; values: CustomValues
  * with a value; on a share page only what toPublicItem() let through — the fields switched on for share pages.
  * A ticked yes/no reads "Yes"; a date is data, so monospace. Nothing when there are none.
  */
-export const CustomProps: FC<{ entries: Array<{ name: string; kind: CustomKind; value: CustomValue }> }> = ({ entries }) =>
-  entries.length ? (
+export const CustomProps: FC<{ entries: Array<{ name: string; kind: CustomKind; value: CustomValue }> }> = ({ entries }) => {
+  const { t } = useI18n();
+  return entries.length ? (
     <div class="detail-section custom-props">
-      <p class="eyebrow">Fields</p>
+      <p class="eyebrow">{t('itemform.fields')}</p>
       <dl class="props">
         {entries.map((e) => (
           <>
             <dt>{e.name}</dt>
-            <dd class={e.kind === 'date' ? 'mono' : undefined}>{e.value === true ? 'Yes' : e.value}</dd>
+            <dd class={e.kind === 'date' ? 'mono' : undefined}>{e.value === true ? t('itemform.yes') : e.value}</dd>
           </>
         ))}
       </dl>
     </div>
   ) : null;
+};
 
 /** What a candidate's save form posts to POST /items: its details as the provider gave them. */
 const CandidateFields: FC<{ candidate: Candidate }> = ({ candidate }) => (
@@ -1973,7 +1988,7 @@ const startingShelf = (type: MediaType, shelfFor: ShelfForType | undefined): num
   shelfFor?.[type] ?? (type === 'vinyl' ? shelfFor?.music : type === 'music' ? shelfFor?.vinyl : undefined);
 
 const ShelfSelect: FC<{ libraries: Library[]; selected?: number }> = ({ libraries, selected }) => (
-  <select name="libraryId" aria-label="Shelf">
+  <select name="libraryId" aria-label={useI18n().t('item.shelf')}>
     {libraries.map((l) => (
       <option value={String(l.id)} selected={l.id === selected}>
         {l.name}
@@ -2005,16 +2020,18 @@ const providerName = (id: string): string =>
     .map((p) => PROVIDER_NAMES[p] ?? p)
     .join(' + ');
 
-const CandidateSummary: FC<{ candidate: Candidate }> = ({ candidate }) => (
+const CandidateSummary: FC<{ candidate: Candidate }> = ({ candidate }) => {
+  const i18n = useI18n();
+  return (
   <>
     <strong>{candidate.title}</strong>
     {candidate.creators ? <div>{candidate.creators}</div> : null}
     <small class="muted">
-      {MEDIA_LABEL[candidate.mediaType]}
+      {mediaLabel(i18n, candidate.mediaType)}
       {candidate.published ? ` · ${candidate.published}` : ''}
       {candidate.publisher ? ` · ${candidate.publisher}` : ''}
-      {' · via '}
-      {providerName(candidate.provider)}
+      {' · '}
+      {i18n.t('candidate.via', { provider: providerName(candidate.provider) })}
     </small>
     {/* §16 #63: Discogs' data carries its credit, linked to the release it came from */}
     {candidate.provider === 'discogs' ? (
@@ -2029,14 +2046,15 @@ const CandidateSummary: FC<{ candidate: Candidate }> = ({ candidate }) => (
       </small>
     ) : null}
   </>
-);
+  );
+};
 
 /** A lookup result with a one-click "add to shelf" form. */
 /** A result the catalog already has (catalogMatches): a pill that opens it, so a second copy is a choice, not a slip. */
 const InCatalogPill: FC<{ id: number | null | undefined }> = ({ id }) =>
   id ? (
     <a href={`/items/${id}`} class="pill in-catalog">
-      In your catalog
+      {useI18n().t('candidate.in_catalog')}
     </a>
   ) : null;
 
@@ -2044,17 +2062,14 @@ const InCatalogPill: FC<{ id: number | null | undefined }> = ({ id }) =>
  * §16 #53: a scan's or search result's way onto your want list, as "Not owned" — or, when the catalog already has it,
  * that item. On the search results and on the review list of scans held offline alike.
  */
-const WantButton: FC<{ mediaType: MediaType }> = ({ mediaType }) => (
-  <button
-    type="submit"
-    name="want"
-    value="1"
-    class="btn"
-    title="Put it on your want list — added as Not owned, or the copy already in the catalog if there is one"
-  >
-    {wantLabel(mediaType)}
-  </button>
-);
+const WantButton: FC<{ mediaType: MediaType }> = ({ mediaType }) => {
+  const i18n = useI18n();
+  return (
+    <button type="submit" name="want" value="1" class="btn" title={i18n.t('candidate.want_title')}>
+      {wantLabel(mediaType, i18n)}
+    </button>
+  );
+};
 
 /**
  * "Do your connections have it?" (ARCH.md §16 #129), on something the household doesn't own: nothing is asked, and no
@@ -2070,9 +2085,9 @@ export const AskConnections: FC<{ title: string; mediaType: MediaType }> = ({ ti
       hx-swap="innerHTML"
       hx-disabled-elt="this"
     >
-      Do your connections have it?
+      {useI18n().t('candidate.ask')}
     </button>
-    <small class="muted asking">Asking…</small>
+    <small class="muted asking">{useI18n().t('candidate.asking')}</small>
     <div class="ask-answer" aria-live="polite"></div>
   </div>
 );
@@ -2083,7 +2098,9 @@ export const CandidateCard: FC<{ candidate: Candidate; libraries: Library[]; inC
   inCatalog,
   shelfFor,
   connected,
-}) => (
+}) => {
+  const { t } = useI18n();
+  return (
   <article class="candidate">
     <CandidateCover candidate={candidate} />
     <div class="candidate-body">
@@ -2092,16 +2109,17 @@ export const CandidateCard: FC<{ candidate: Candidate; libraries: Library[]; inC
       <form method="post" action="/items" class="candidate-save">
         <CandidateFields candidate={candidate} />
         <ShelfSelect libraries={libraries} selected={startingShelf(candidate.mediaType, shelfFor)} />
-        <button type="submit">Add to shelf</button>
-        <button type="submit" name="logOnly" value="1" class="btn" title="Catalog as read/reviewed without owning a copy — opens the edit form for your rating and review">
-          Log — not owned
+        <button type="submit">{t('candidate.add')}</button>
+        <button type="submit" name="logOnly" value="1" class="btn" title={t('candidate.log_title')}>
+          {t('candidate.log')}
         </button>
         <WantButton mediaType={candidate.mediaType} />
       </form>
       {connected && !inCatalog ? <AskConnections title={candidate.title} mediaType={candidate.mediaType} /> : null}
     </div>
   </article>
-);
+  );
+};
 
 /** When the device says a held scan was made: an ISO timestamp in UTC, or it isn't shown. */
 export const SCANNED_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?Z$/;
@@ -2122,9 +2140,10 @@ export const ReviewEntry: FC<{
   inCatalog?: number | null;
   shelfFor?: ShelfForType;
 }> = ({ barcode, scannedAt, candidate, notices, libraries, scanOwner, inCatalog, shelfFor }) => {
+  const { t } = useI18n();
   const drop = (
     <button type="button" class="btn" data-review-drop>
-      Drop
+      {t('candidate.drop')}
     </button>
   );
   return (
@@ -2143,8 +2162,8 @@ export const ReviewEntry: FC<{
           {barcode}
           {scannedAt ? (
             <>
-              {' · scanned '}
-              <time datetime={scannedAt}>{`${ledgerDateTime(scannedAt)} UTC`}</time>
+              {' · '}
+              <Fill text={t('candidate.scanned')} with={{ time: <time datetime={scannedAt}>{`${ledgerDateTime(scannedAt)} UTC`}</time> }} />
             </>
           ) : null}
         </small>
@@ -2157,14 +2176,14 @@ export const ReviewEntry: FC<{
                 <CandidateFields candidate={candidate} />
                 <input type="hidden" name="scanOwner" value={scanOwner} />
                 <ShelfSelect libraries={libraries} selected={startingShelf(candidate.mediaType, shelfFor)} />
-                <button type="submit">Add to shelf</button>
+                <button type="submit">{t('candidate.add')}</button>
                 <WantButton mediaType={candidate.mediaType} />
                 {drop}
               </form>
             ) : (
               <>
                 <p class="notice">
-                  There's no shelf to add it to yet — make one on the <a href="/">Overview</a> first.
+                  <Fill text={t('candidate.no_shelf')} with={{ overview: <a href="/">{t('nav.overview')}</a> }} />
                 </p>
                 <div class="candidate-save">{drop}</div>
               </>
@@ -2172,13 +2191,13 @@ export const ReviewEntry: FC<{
           </>
         ) : (
           <>
-            <strong>No match</strong>
+            <strong>{t('candidate.no_match')}</strong>
             {notices.map((n) => (
               <div class="muted">{n}</div>
             ))}
             <div class="candidate-save">
               <button type="button" class="btn" data-review-retry>
-                Look up again
+                {t('candidate.retry')}
               </button>
               {drop}
             </div>
@@ -2195,16 +2214,10 @@ export const ReviewEntry: FC<{
  */
 export const ReviewAdded: FC<{ id: number; title: string; shelf: string; want?: 'new' | 'existing' }> = ({ id, title, shelf, want }) => (
   <article class="notice review-entry" data-added>
-    {want ? (
-      <>
-        Put <a href={`/items/${id}`}>{title}</a> on your want list
-        {want === 'new' ? `, added to ${shelf} as Not owned.` : ' — the copy already in the catalog.'}
-      </>
-    ) : (
-      <>
-        Added <a href={`/items/${id}`}>{title}</a> to {shelf}.
-      </>
-    )}
+    <Fill
+      text={useI18n().t(want === 'new' ? 'candidate.wanted_new' : want ? 'candidate.wanted_existing' : 'candidate.added')}
+      with={{ title: <a href={`/items/${id}`}>{title}</a>, shelf }}
+    />
   </article>
 );
 
@@ -2223,24 +2236,24 @@ export const Pagination: FC<{ page: number; pages: number; makeHref: (page: numb
     </nav>
   ) : null;
 
-/** Human labels for well-known details keys (per-media conventions, ARCH.md §5). */
-export const DETAIL_LABELS: Record<string, string> = {
-  reviewed_in: 'Reviewed in',
-  bgg_id: 'BGG ID',
-  players_min: 'Min players',
-  players_max: 'Max players',
-  playtime_min: 'Min playtime (minutes)',
-  playtime_max: 'Max playtime (minutes)',
-  weight: 'Weight (1–5)', // BGG's complexity rating (§16 #60)
-  discogs_id: 'Discogs ID',
-  format: 'Format',
-  label: 'Label',
-  catno: 'Catalog #',
-  country: 'Country',
-  year: 'Year',
-  genres: 'Genres',
-  subtitle: 'Subtitle',
-  series: 'Series',
+/** Human labels for well-known details keys (per-media conventions, ARCH.md §5); any other key is shown by its name. */
+const DETAIL_LABELS: Record<string, StringKey> = {
+  reviewed_in: 'detail.reviewed_in',
+  bgg_id: 'detail.bgg_id',
+  players_min: 'detail.players_min',
+  players_max: 'detail.players_max',
+  playtime_min: 'detail.playtime_min',
+  playtime_max: 'detail.playtime_max',
+  weight: 'detail.weight', // BGG's complexity rating (§16 #60)
+  discogs_id: 'detail.discogs_id',
+  format: 'filter.format',
+  label: 'detail.label',
+  catno: 'detail.catno',
+  country: 'detail.country',
+  year: 'column.year',
+  genres: 'detail.genres',
+  subtitle: 'detail.subtitle',
+  series: 'item.series',
 };
 
 const isUrl = (v: unknown): v is string => typeof v === 'string' && /^https?:\/\//.test(v);
@@ -2268,13 +2281,14 @@ const DetailValue: FC<{ value: unknown; links: boolean }> = ({ value, links }) =
 );
 
 export const DetailsList: FC<{ details: Record<string, unknown>; fromConnection?: boolean }> = ({ details, fromConnection }) => {
+  const { t } = useI18n();
   const entries = Object.entries(details).filter(([, v]) => v !== null && v !== undefined && v !== '');
   if (!entries.length) return null;
   return (
     <dl class="details-list">
       {entries.map(([k, v]) => (
         <>
-          <dt>{DETAIL_LABELS[k] ?? k.replaceAll('_', ' ')}</dt>
+          <dt>{Object.hasOwn(DETAIL_LABELS, k) ? t(DETAIL_LABELS[k]!) : k.replaceAll('_', ' ')}</dt>
           <dd>
             <DetailValue value={v} links={!fromConnection} />
           </dd>
@@ -2290,14 +2304,16 @@ export const DetailsList: FC<{ details: Record<string, unknown>; fromConnection?
  * The edit form's grades: media and sleeve, each on Discogs' scale, blank for not graded. Only a record's form has
  * them; the route validates what comes back against the same fixed lists.
  */
-export const GradeFields: FC<{ media: string | null; sleeve: string | null }> = ({ media, sleeve }) => (
+export const GradeFields: FC<{ media: string | null; sleeve: string | null }> = ({ media, sleeve }) => {
+  const { t } = useI18n();
+  return (
   <>
     <div class="grid">
       <label>
-        Media grade
+        {t('item.media_grade')}
         <select name="mediaCondition">
           <option value="" selected={!media}>
-            Not graded
+            {t('itemform.not_graded')}
           </option>
           {MEDIA_GRADES.map((g) => (
             <option value={g} selected={media === g}>
@@ -2307,10 +2323,10 @@ export const GradeFields: FC<{ media: string | null; sleeve: string | null }> = 
         </select>
       </label>
       <label>
-        Sleeve grade
+        {t('item.sleeve_grade')}
         <select name="sleeveCondition">
           <option value="" selected={!sleeve}>
-            Not graded
+            {t('itemform.not_graded')}
           </option>
           {SLEEVE_GRADES.map((g) => (
             <option value={g} selected={sleeve === g}>
@@ -2320,9 +2336,10 @@ export const GradeFields: FC<{ media: string | null; sleeve: string | null }> = 
         </select>
       </label>
     </div>
-    <p class="muted form-note">Your copy's condition, on the Goldmine scale Discogs uses — never on share pages or to connections.</p>
+    <p class="muted form-note">{t('itemform.grades_note')}</p>
   </>
-);
+  );
+};
 
 export type PriceFieldProps = {
   household: string | null;
@@ -2340,19 +2357,13 @@ export type PriceFieldProps = {
  * form never guesses a currency.
  */
 export const PriceField: FC<PriceFieldProps> = ({ household, admin, item, sent, error }) => {
+  const { t } = useI18n();
   const own = isStoredPrice(item?.purchasePrice, item?.purchaseCurrency) ? item!.purchaseCurrency : null;
   const choices = [...new Set([own, household].filter((c): c is string => !!c))];
   if (!choices.length) {
     return (
       <p class="muted form-note">
-        Purchase price:{' '}
-        {admin ? (
-          <>
-            <a href="/settings/users#currency">set the household currency</a> first — prices are entered in it.
-          </>
-        ) : (
-          'an admin sets the household currency first, under Members — prices are entered in it.'
-        )}
+        {admin ? <Fill text={t('price.unset_admin')} with={{ link: <a href="/settings/users#currency">{t('price.unset_link')}</a> }} /> : t('price.unset_member')}
       </p>
     );
   }
@@ -2362,14 +2373,12 @@ export const PriceField: FC<PriceFieldProps> = ({ household, admin, item, sent, 
   return (
     <div class="money-field">
       <label for="purchase-price">
-        Purchase price{' '}
-        <small>
-          ({choices.length > 1 ? 'what you paid' : `what you paid, in ${currency}`} — never on share pages)
-        </small>
+        {t('price.label')}{' '}
+        <small>{choices.length > 1 ? t('price.hint') : t('price.hint_in', { currency })}</small>
       </label>
       <div class="money-input">
         {choices.length > 1 ? (
-          <select name="purchaseCurrency" aria-label="Currency it was paid in">
+          <select name="purchaseCurrency" aria-label={t('price.currency_label')}>
             {choices.map((c) => (
               <option value={c} selected={c === currency}>
                 {c}
@@ -2397,7 +2406,7 @@ export const PriceField: FC<PriceFieldProps> = ({ household, admin, item, sent, 
       </div>
       {choices.length > 1 ? (
         <p class="muted form-note" id="purchase-price-note">
-          Entered in {own} before the household's currency became {household}. It stays in {own} unless you choose {household}.
+          {t('price.kept_note', { own: own!, household: household! })}
         </p>
       ) : null}
       {error ? (
@@ -2414,18 +2423,11 @@ export const Money: FC<{ minor: number | string; currency: string }> = ({ minor,
   <span class="money">{formatMoney(minor, currency)}</span>
 );
 
-/** "records", "board game", "items": the word for what a shelf holds, by its one type when it holds only one. */
-export function shelfWord(byType: Array<{ mediaType: MediaType; count: number }>, n: number): string {
+/** The words for how many a shelf holds, by its one type when it holds only one: "of 12 records", "of 3 items". */
+function shelfHolds(byType: Array<{ mediaType: MediaType; count: number }>): PluralKey {
   const types = [...new Set(byType.filter((t) => t.count > 0).map((t) => (t.mediaType === 'music' ? 'vinyl' : t.mediaType)))];
-  const only = types.length === 1 ? types[0]! : null;
-  const plural = only === 'vinyl' ? 'records' : only && only !== 'other' ? MEDIA_PLURAL[only] : 'items';
-  const single = only === 'vinyl' ? 'record' : only && only !== 'other' ? MEDIA_LABEL[only].toLowerCase() : 'item';
-  return n === 1 ? single : plural;
-}
-
-/** "12 records", "3 board games", "1,040 items": what a shelf holds, its count grouped. */
-export function shelfNoun(byType: Array<{ mediaType: MediaType; count: number }>, n: number): string {
-  return `${formatCount(n)} ${shelfWord(byType, n)}`;
+  const only = types.length === 1 ? types[0]! : 'other';
+  return only === 'vinyl' ? 'paidtotals.of_record' : only === 'other' ? 'paidtotals.of_item' : `paidtotals.of_${only}`;
 }
 
 /**
@@ -2436,26 +2438,32 @@ export const PaidTotals: FC<{ totals: { items: number; byType: Array<{ mediaType
   totals,
   household,
 }) => {
+  const { t, n } = useI18n();
   if (!totals.paid.length) return null;
   const ordered = [...totals.paid].sort((a, b) =>
     a.currency === household ? -1 : b.currency === household ? 1 : a.currency.localeCompare(b.currency),
   );
   return (
     <p class="paid-totals">
-      <span class="eyebrow">Paid</span>{' '}
-      {ordered.map((t, i) => (
+      <span class="eyebrow">{t('item.paid')}</span>{' '}
+      {ordered.map((sum, i) => (
         <>
           {i ? <span class="muted"> · </span> : null}
-          <span class="money">{formatMoney(t.total, t.currency)}</span>{' '}
+          <span class="money">{formatMoney(sum.total, sum.currency)}</span>{' '}
           <span class="muted">
             {/* counts are data: monospace, grouped as the amounts are */}
-            for <span class="mono">{formatCount(t.count)}</span>
-            {household && t.currency !== household ? `, in ${t.currency}` : ''}
+            <Fill
+              text={t(household && sum.currency !== household ? 'paidtotals.for_in' : 'paidtotals.for')}
+              with={{ count: <span class="mono">{formatCount(sum.count)}</span>, currency: sum.currency }}
+            />
           </span>
         </>
       ))}{' '}
       <span class="muted">
-        — of <span class="mono">{formatCount(totals.items)}</span> {shelfWord(totals.byType, totals.items)} on this shelf
+        <Fill
+          text={n(shelfHolds(totals.byType), totals.items, { count: '{count}' })}
+          with={{ count: <span class="mono">{formatCount(totals.items)}</span> }}
+        />
       </span>
     </p>
   );
@@ -2476,25 +2484,25 @@ export const Grade: FC<{ grade: string }> = ({ grade }) => {
 
 /** A record's tracklist, folded: a long one shouldn't push the rest of the page off a phone. */
 export const Tracklist: FC<{ tracks: Track[] }> = ({ tracks }) => {
+  const { t, n } = useI18n();
   if (!tracks.length) return null;
-  const n = trackCount(tracks);
   return (
     <details class="tracklist">
       <summary>
-        Tracklist <span class="mono muted">· {n === 1 ? '1 track' : `${n} tracks`}</span>
+        {t('pressing.tracklist')} <span class="mono muted">· {n('pressing.tracks', trackCount(tracks))}</span>
       </summary>
       <ol class="tracks">
-        {tracks.map((t) =>
-          'heading' in t ? (
-            <li class="track-heading">{t.heading}</li>
+        {tracks.map((track) =>
+          'heading' in track ? (
+            <li class="track-heading">{track.heading}</li>
           ) : (
             <li>
-              <span class="track-pos mono">{t.position ?? ''}</span>
+              <span class="track-pos mono">{track.position ?? ''}</span>
               <span class="track-title">
-                {t.title}
-                {t.artist ? <span class="track-artist muted"> — {t.artist}</span> : null}
+                {track.title}
+                {track.artist ? <span class="track-artist muted"> — {track.artist}</span> : null}
               </span>
-              <span class="track-time mono">{t.duration ?? ''}</span>
+              <span class="track-time mono">{track.duration ?? ''}</span>
             </li>
           ),
         )}
@@ -2517,7 +2525,7 @@ const PressingBody: FC<{ details: Record<string, unknown> }> = ({ details }) => 
   return (
     <>
       {pressing.length ? <DetailsList details={Object.fromEntries(pressing)} /> : null}
-      {empty ? <p class="muted">No pressing details yet.</p> : null}
+      {empty ? <p class="muted">{useI18n().t('pressing.none')}</p> : null}
       <Tracklist tracks={tracklist} />
       {discogs && !empty ? <DiscogsAttribution href={discogs} /> : null}
     </>
@@ -2531,7 +2539,7 @@ const PressingMore: FC<{ details: Record<string, unknown> }> = ({ details }) => 
     <>
       {Object.keys(rest).length ? (
         <div class="detail-section">
-          <p class="eyebrow">Details</p>
+          <p class="eyebrow">{useI18n().t('item.details')}</p>
           <DetailsList details={rest} />
         </div>
       ) : null}
@@ -2559,7 +2567,7 @@ export const RecordDetails: FC<{ details: Record<string, unknown>; after?: unkno
     <>
       {empty && publicPage ? null : (
         <div class="detail-section" id="pressing">
-          <p class="eyebrow">Pressing</p>
+          <p class="eyebrow">{useI18n().t('pressing.title')}</p>
           {inPlace ? (
             <div id="pressing-body">
               <PressingBody details={details} />
@@ -2598,7 +2606,7 @@ export const PressingSwap: FC<{ details: Record<string, unknown> }> = ({ details
 // ---------- want lists and purchase links (ARCH.md §16 #53) ----------
 
 /** What the toggle says: a book is read; a record or a game is only wanted. */
-export const wantLabel = (mediaType: MediaType) => (mediaType === 'book' ? 'Want to read' : 'Want');
+export const wantLabel = (mediaType: MediaType, { t }: Translator = ENGLISH) => t(mediaType === 'book' ? 'wantbar.read' : 'wantbar.want');
 
 /**
  * Purchase links as a list of outbound links. Every URL here was checked as http(s) on the way in and again on the
@@ -2635,6 +2643,8 @@ export const WantBar: FC<{
   wanters: Array<{ id: number; username: string }>;
   viewer: { id: number };
 }> = ({ item, wanters, viewer }) => {
+  const i18n = useI18n();
+  const { t } = i18n;
   const mine = wanters.some((w) => w.id === viewer.id);
   const others = wanters.filter((w) => w.id !== viewer.id);
   // an owned book someone's read or reading: no button to want it — unless it's already on a list, which stays
@@ -2645,18 +2655,17 @@ export const WantBar: FC<{
       <form method="post" action={`/items/${item.id}/want`} hx-post={`/items/${item.id}/want`} hx-target="#want-bar" hx-swap="outerHTML" class="inline">
         <input type="hidden" name="want" value={mine ? '0' : '1'} />
         <button type="submit" class={mine ? 'btn want-toggle on' : 'btn want-toggle'} aria-pressed={mine ? 'true' : 'false'}>
-          <span aria-hidden="true">{mine ? '✓' : '+'}</span> {wantLabel(item.mediaType)}
+          <span aria-hidden="true">{mine ? '✓' : '+'}</span> {wantLabel(item.mediaType, i18n)}
         </button>
       </form>
       {mine ? (
         <a href="/wants" class="muted want-note">
-          on your want list
+          {t('wantbar.mine')}
         </a>
       ) : null}
       {others.length ? (
         <small class="muted want-note">
-          {mine ? 'also wanted by ' : 'wanted by '}
-          {others.map((w) => w.username).join(', ')}
+          {t(mine ? 'wantbar.also' : 'wantbar.others', { names: others.map((w) => w.username).join(', ') })}
         </small>
       ) : null}
     </div>
@@ -2676,9 +2685,11 @@ export const BuySection: FC<{
   error?: string;
   label?: string;
   url?: string;
-}> = ({ itemId, links, error, label, url }) => (
+}> = ({ itemId, links, error, label, url }) => {
+  const { t } = useI18n();
+  return (
   <div class="detail-section buy-section" id="buy">
-    <p class="eyebrow">Where to buy</p>
+    <p class="eyebrow">{t('share.where_to_buy')}</p>
     {error ? <p class="error" role="alert">{error}</p> : null}
     {links.length ? (
       <ul class="buy-links editable">
@@ -2696,35 +2707,42 @@ export const BuySection: FC<{
               hx-swap="outerHTML"
               class="inline"
             >
-              <button type="submit" class="progress-delete" aria-label={`Remove the link ${l.label}`}>
-                Remove
+              <button type="submit" class="progress-delete" aria-label={t('buylinks.remove', { label: l.label })}>
+                {t('shelf.remove')}
               </button>
             </form>
           </li>
         ))}
       </ul>
     ) : (
-      <p class="muted form-note">No links yet. Paste one from a shop — it shows on a gift list of anyone who wants this.</p>
+      <p class="muted form-note">{t('buylinks.none')}</p>
     )}
     <details class="read-add" open={!!error}>
-      <summary>Add a link</summary>
+      <summary>{t('buylinks.add_one')}</summary>
       <form method="post" action={`/items/${itemId}/links`} hx-post={`/items/${itemId}/links`} hx-target="#buy" hx-swap="outerHTML" class="inline-form buy-form">
-        <input name="label" placeholder="Label, e.g. Bookshop" maxlength={60} value={label ?? ''} aria-label="Label" />
-        <input name="url" type="url" placeholder="https://…" required inputmode="url" value={url ?? ''} aria-label="Address" />
-        <button type="submit">Add link</button>
+        <input name="label" placeholder={t('buylinks.label_placeholder')} maxlength={60} value={label ?? ''} aria-label={t('buylinks.label')} />
+        <input name="url" type="url" placeholder="https://…" required inputmode="url" value={url ?? ''} aria-label={t('buylinks.address')} />
+        <button type="submit">{t('buylinks.add')}</button>
       </form>
     </details>
   </div>
-);
+  );
+};
 
 // ---------- formats and editions (ARCH.md §16 #75) ----------
+
+/** A format in the page's language, by its code; a code this version doesn't know is shown as stored. */
+export function formatName({ t }: Translator, code: string): string {
+  const key = `format.${code}`;
+  return isStringKey(key) ? t(key) : formatLabel(code);
+}
 
 /** An item's formats as pills: "Hardcover · Ebook". Nothing for an item held in none. */
 export const FormatPills: FC<{ formats: string[] }> = ({ formats }) =>
   formats.length ? (
     <span class="format-pills">
       {formats.map((code) => (
-        <span class="pill format">{formatLabel(code)}</span>
+        <span class="pill format">{formatName(useI18n(), code)}</span>
       ))}
     </span>
   ) : null;
@@ -2734,24 +2752,27 @@ export const FormatPills: FC<{ formats: string[] }> = ({ formats }) =>
  * post carries the set without repeated names. Every kind's group is rendered; app.js shows the one the Type select
  * says, and without script all show, each saying which kind it is for.
  */
-export const FormatsFields: FC<{ mediaType: MediaType; formats: string[] }> = ({ mediaType, formats }) => (
+export const FormatsFields: FC<{ mediaType: MediaType; formats: string[] }> = ({ mediaType, formats }) => {
+  const i18n = useI18n();
+  return (
   <div class="formats-fields" data-formats-for={mediaType}>
     {(Object.keys(FORMATS) as MediaType[])
       .filter((t) => FORMATS[t].length)
       .map((t) => (
         <fieldset class="formats-group" data-formats-kind={t} hidden={t !== mediaType}>
           <legend>
-            Held as <small class="muted">({MEDIA_LABEL[t].toLowerCase()})</small>
+            {i18n.t('itemform.held_as')} <small class="muted">({mediaLabel(i18n, t).toLowerCase()})</small>
           </legend>
           {FORMATS[t].map((f) => (
             <label class="inline-check">
-              <input type="checkbox" name={`format-${f.code}`} value="1" checked={t === mediaType && formats.includes(f.code)} /> {f.label}
+              <input type="checkbox" name={`format-${f.code}`} value="1" checked={t === mediaType && formats.includes(f.code)} /> {formatName(i18n, f.code)}
             </label>
           ))}
         </fieldset>
       ))}
   </div>
-);
+  );
+};
 
 /**
  * "Also held as": the other editions' identifiers, one line each — format, ISBN or barcode, publisher, year — the
@@ -2759,6 +2780,8 @@ export const FormatsFields: FC<{ mediaType: MediaType; formats: string[] }> = ({
  * barcode of another edition finds this item. Private like the main ISBN.
  */
 export const EditionsFields: FC<{ mediaType: MediaType; editions: EditionDraft[] }> = ({ mediaType, editions }) => {
+  const i18n = useI18n();
+  const { t, n } = i18n;
   const lines = [...editions, { format: null, isbn: null, publisher: null, year: null }, { format: null, isbn: null, publisher: null, year: null }].slice(
     0,
     MAX_EDITIONS_PER_ITEM,
@@ -2767,39 +2790,38 @@ export const EditionsFields: FC<{ mediaType: MediaType; editions: EditionDraft[]
   return (
     <details class="editions-fields" open={editions.length > 0}>
       <summary>
-        Also held as <small class="muted">({editions.length ? `${editions.length} other ${editions.length === 1 ? 'edition' : 'editions'}` : 'other editions'})</small>
+        {t('item.also_held_as')} <small class="muted">{editions.length ? n('itemform.editions_count', editions.length) : t('itemform.editions_none')}</small>
       </summary>
       <p class="muted form-note">
-        Other editions of the same work you hold or have scanned — the audiobook, the old paperback. Their ISBN or barcode
-        finds this item on a scan instead of adding it again. Never shown on share pages.
+        {t('itemform.editions_note')}
       </p>
       <div class="editions-rows">
         {lines.map((e, i) => (
           <div class="edition-row">
             <label>
-              <span class="muted">Format</span>
-              <select name={`edition-${i}-format`} aria-label={`Edition ${i + 1} format`}>
+              <span class="muted">{t('filter.format')}</span>
+              <select name={`edition-${i}-format`} aria-label={t('itemform.edition_format_label', { n: i + 1 })}>
                 <option value="" selected={!e.format}>
                   —
                 </option>
                 {options.map((f) => (
                   <option value={f.code} selected={e.format === f.code}>
-                    {f.label}
+                    {formatName(i18n, f.code)}
                   </option>
                 ))}
               </select>
             </label>
             <label>
-              <span class="muted">ISBN / EAN</span>
-              <input name={`edition-${i}-isbn`} value={e.isbn ?? ''} inputmode="numeric" class="mono" aria-label={`Edition ${i + 1} ISBN or EAN`} />
+              <span class="muted">{t('itemform.edition_isbn')}</span>
+              <input name={`edition-${i}-isbn`} value={e.isbn ?? ''} inputmode="numeric" class="mono" aria-label={t('itemform.edition_isbn_label', { n: i + 1 })} />
             </label>
             <label>
-              <span class="muted">Publisher</span>
-              <input name={`edition-${i}-publisher`} value={e.publisher ?? ''} aria-label={`Edition ${i + 1} publisher`} />
+              <span class="muted">{t('item.publisher')}</span>
+              <input name={`edition-${i}-publisher`} value={e.publisher ?? ''} aria-label={t('itemform.edition_publisher_label', { n: i + 1 })} />
             </label>
             <label>
-              <span class="muted">Year</span>
-              <input name={`edition-${i}-year`} value={e.year ?? ''} class="mono" size={6} aria-label={`Edition ${i + 1} year`} />
+              <span class="muted">{t('column.year')}</span>
+              <input name={`edition-${i}-year`} value={e.year ?? ''} class="mono" size={6} aria-label={t('itemform.edition_year_label', { n: i + 1 })} />
             </label>
           </div>
         ))}

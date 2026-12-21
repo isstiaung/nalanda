@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono';
-import type { Item, ItemStatus, MediaType, NewItem } from '../db/schema';
+import type { CustomField, Item, ItemStatus, MediaType, NewItem } from '../db/schema';
 import { ITEM_STATUSES, MEDIA_TYPES } from '../db/schema';
 import {
   activeLoansForItem,
@@ -72,15 +72,17 @@ import { deleteCover, isDiscogsUrl, isLocalInstance, isUploadableCover, storeCov
 import { bggIdOf, fillGame, type GameFill } from '../lib/games';
 import { hasPlayers, isPlayable, MAX_PLAYS_PER_ITEM, playDateProblem, playersFromForm, RECENT_PLAYS } from '../lib/plays';
 import { fillPressing, recordBarcode, releaseIdOf, type Filled } from '../lib/pressing';
+import { en, type StringKey } from '../i18n/strings';
+import type { Translator } from '../i18n';
 import { checkPurchaseLink, MAX_LINKS_PER_ITEM } from '../lib/links';
 import { isCurrencyCode, isStoredPrice, parseMoney } from '../lib/money';
 import { MAX_PROGRESS_PER_READ, parseProgressInput } from '../lib/progress';
 import { isReadStatus, readDateProblem, summarizeReads, type ReadDraft } from '../lib/reads';
 import { reviewText } from '../lib/reviews';
 import { cleanSeriesName, formatSeriesNumber, parseSeriesNumber, seriesNameProblem, type SeriesDraft } from '../lib/series';
-import { itemTextProblem, MAX_DETAILS_JSON, MAX_LOAN_CONTACT, MAX_LOAN_NAME, MAX_REVIEW, MAX_TAGS_PER_ITEM, tagsProblem, textProblem, tooLongSentence, type TooLong } from '../lib/limits';
+import { itemTextProblem, MAX_DETAILS_JSON, MAX_LOAN_CONTACT, MAX_LOAN_NAME, MAX_REVIEW, MAX_TAGS_PER_ITEM, tagsProblem, textProblem, type TooLong } from '../lib/limits';
 import { parseDetails } from '../lib/share';
-import { customEntries, customFromForm, parseCustom } from '../lib/custom';
+import { customEntries, customFromForm, parseCustom, type FormCustom } from '../lib/custom';
 import { bggRefresh, discogsPressing, recordCover } from '../metadata';
 import {
   accNo,
@@ -115,6 +117,7 @@ import {
   WantedPill,
   BorrowedFrom,
   BorrowedPill,
+  formatName,
   FormatPills,
   LanguagePill,
   ItemHistory,
@@ -124,7 +127,7 @@ import { Fill, lengthUnit, mediaLabel, useI18n } from '../views/i18n';
 import { page, partial, todayOf } from '../views/layout';
 import { CreatorLinks } from '../views/creators';
 import { CoverPhotoForm, PHOTO_REFUSED } from '../views/cover-photo';
-import { cleanEdition, FORMATS, formatLabel, formatsFromPressing, formatsOf, MAX_EDITIONS_PER_ITEM, normalizeFormats, type EditionDraft } from '../lib/formats';
+import { cleanEdition, FORMATS, formatsFromPressing, formatsOf, MAX_EDITIONS_PER_ITEM, normalizeFormats, type EditionDraft } from '../lib/formats';
 import { isLanguageCode } from '../lib/language';
 import { QuotesSection } from '../views/quotes';
 import { cleanQuote, MAX_QUOTES_PER_ITEM, type QuoteDraft } from '../lib/quotes';
@@ -168,35 +171,108 @@ function personalItem(item: Item, log: { reads: ReadEntry[]; reviews: ReviewEntr
 }
 
 /**
+ * The sentences src/lib's checks refuse a value with. They are written there in English, for the import and the
+ * API as much as for these pages, so a page says one in its own language by the key whose English it is (§16 #93).
+ */
+const REFUSALS: readonly StringKey[] = [
+  'problem.dates',
+  'problem.read_future',
+  'problem.read_open_end',
+  'problem.read_order',
+  'problem.play_date',
+  'problem.play_future',
+  'problem.link_empty',
+  'problem.link_spaces',
+  'problem.link_whole',
+  'problem.link_web',
+  'problem.link_site',
+  'problem.link_login',
+  'problem.link_long',
+  'problem.price_negative',
+  'problem.price_number',
+  'problem.price_whole',
+  'problem.price_decimals',
+  'problem.price_big',
+  'problem.custom_bool',
+  'problem.custom_date',
+  'problem.custom_long',
+  'problem.photo',
+];
+
+/** A check's English sentence in the page's language, what it names (a currency, a limit, a field) carried over; one no key has stays as it is. */
+export function refusalText({ t }: Translator, sentence: string): string {
+  for (const key of REFUSALS) {
+    const [parts, names] = [en[key].split(/\{\w+\}/), [...en[key].matchAll(/\{(\w+)\}/g)].map((m) => m[1]!)];
+    const found = new RegExp(`^${parts.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(.+)')}$`, 's').exec(sentence);
+    if (found) return t(key, Object.fromEntries(names.map((name, i) => [name, found[i + 1]!])));
+  }
+  return sentence;
+}
+
+/** refusalText() over a check's answer, which is null when nothing is wrong. */
+const refusalOf = (i18n: Translator, sentence: string | null): string | null => (sentence === null ? null : refusalText(i18n, sentence));
+
+/** Each text field as its refusal names it (§16 #123): the words its label on the form has, as far as they go. */
+const TEXT_FIELD: Record<string, StringKey> = {
+  title: 'column.title',
+  originalTitle: 'itemform.original_title',
+  creators: 'itemform.creators',
+  publisher: 'item.publisher',
+  location: 'item.location',
+  published: 'problem.field_published',
+  isbn13: 'item.isbn13',
+  isbn10Upc: 'item.isbn10',
+  description: 'itemform.description',
+  notes: 'problem.field_notes',
+  review: 'item.review',
+  tags: 'bulk.tag',
+  seriesName: 'problem.field_series',
+  details: 'itemform.details_json',
+};
+
+/** tooLongSentence() (src/lib/limits.ts) in the page's language: the field by name, its length, and the most it takes. */
+function tooLongText({ t }: Translator, p: TooLong): string {
+  const count = (n: number) => n.toLocaleString('en-US');
+  return t('problem.too_long', { field: Object.hasOwn(TEXT_FIELD, p.field) ? t(TEXT_FIELD[p.field]!) : p.label, count: count(p.length), max: count(p.max) });
+}
+
+/** The form's custom fields as customFromForm() reads them, what's wrong with one said in the page's language. */
+function formCustom(i18n: Translator, body: Record<string, string | File>, fields: CustomField[]): FormCustom {
+  const custom = customFromForm(body, fields);
+  return { ...custom, problem: refusalOf(i18n, custom.problem) };
+}
+
+/**
  * What's wrong with the form's status and dates, or null (§16 #41). They describe the editor's read that decides
  * their status (§16 #43) — `existing` is the item as personalItem() shows it to them — so: a book not started has no
  * dates, one in progress no completion date, and a book they've read can't be made not started from here — their
  * reads are deleted on its page. A book they're reading again has its reading fields locked (see `rereadLocked`):
  * they describe their last finish, and changing them here would rewrite that.
  */
-function formReadProblem(existing: Item | null, v: { status: ItemStatus; beganOn: string | null; completedOn: string | null }): string | null {
+function formReadProblem(i18n: Translator, existing: Item | null, v: { status: ItemStatus; beganOn: string | null; completedOn: string | null }): string | null {
+  const { t } = i18n;
   if (v.status === 'not_started') {
     // a book's reads are deleted on its page, one by one; anything else has no such page, so the form clears them
     if (existing && existing.status !== 'not_started' && existing.mediaType === 'book') {
-      return 'This book has reads. To make it not started, delete them on its page.';
+      return t('problem.has_reads');
     }
-    return v.beganOn || v.completedOn ? 'A book not started has no reading dates: choose a status, or clear the dates.' : null;
+    return v.beganOn || v.completedOn ? t('problem.unread_dates') : null;
   }
-  if (v.status === 'in_progress' && v.completedOn) return 'A book in progress has no completion date: clear it, or choose Completed.';
+  if (v.status === 'in_progress' && v.completedOn) return t('problem.open_completed');
   // A finished book's status here edits its last finish. "In progress" would reopen that finish and "Abandoned" relabel
   // it a stop — the old way of saying "reading it again", which now loses a read. Its page has the controls for both.
   if (existing?.mediaType === 'book' && existing.readCount > 0) {
-    if (v.status === 'in_progress') return 'This book has been finished. To read it again, use Read again on its page.';
+    if (v.status === 'in_progress') return t('problem.finished_reopen');
     if (v.status === 'abandoned') {
-      return 'This book has been finished. To record a read you stopped, use its page: Read again, then Stop — or correct a read there.';
+      return t('problem.finished_stop');
     }
   }
   // Not dead code: the guard above is for books. A record or game has no Reading section, but it can hold a finish
   // and an open read: from a Nalanda re-import, or a re-read book whose type was changed to a record. The database
   // already refuses a second open read (formReadStatements), so without this the form would answer "saved" and drop
   // the status change silently. This says why instead.
-  if (v.status === 'in_progress' && existing?.rereading) return 'It already has a read in progress: choose Not started to clear its reads.';
-  return readDateProblem({ status: v.status, beganOn: v.beganOn, endedOn: v.status === 'in_progress' ? null : v.completedOn });
+  if (v.status === 'in_progress' && existing?.rereading) return t('problem.has_open_read');
+  return refusalOf(i18n, readDateProblem({ status: v.status, beganOn: v.beganOn, endedOn: v.status === 'in_progress' ? null : v.completedOn }));
 }
 
 type ParsedForm = {
@@ -225,21 +301,12 @@ type ParsedForm = {
   textProblem: { message: string; field: string } | null;
 };
 
-/** The most tags one item takes from the form (src/lib/limits.ts; a tag's own length is refused by name, as any text). */
-const TAGS_REFUSED = `An item takes up to ${MAX_TAGS_PER_ITEM} tags.`;
-
-/** A text over its limit, as the form says it and points at it. */
-const asTextProblem = (p: TooLong | null): ParsedForm['textProblem'] => (p ? { message: tooLongSentence(p), field: p.field } : null);
-
-const DISCOGS_COVER =
-  'Discogs’ images can’t be kept as a cover: its API terms restrict them. Use another image’s URL, or leave the cover blank.';
-
 /** The series fields: a name, and a number that needs one. Blank both, and the item is in no series. */
-function parseSeriesFields(nameRaw: string, numberRaw: string): Pick<ParsedForm, 'series' | 'seriesProblem'> {
+function parseSeriesFields({ t }: Translator, nameRaw: string, numberRaw: string): Pick<ParsedForm, 'series' | 'seriesProblem'> {
   const name = cleanSeriesName(nameRaw);
   const number = parseSeriesNumber(numberRaw);
-  if (number === undefined) return { series: null, seriesProblem: 'A number in a series is like 3, or 2.5 for a book between two others.' };
-  if (!name) return { series: null, seriesProblem: number === null ? null : 'A number in a series needs the series’ name too.' };
+  if (number === undefined) return { series: null, seriesProblem: t('problem.series_number') };
+  if (!name) return { series: null, seriesProblem: number === null ? null : t('problem.series_name') };
   return { series: { name, number }, seriesProblem: null };
 }
 
@@ -251,18 +318,18 @@ type Grades = Partial<Pick<NewItem, 'mediaCondition' | 'sleeveCondition'>>;
  * a record whose type is changed to something else loses its grades with the change — even from a form opened
  * before grades existed, which sends no grade fields at all.
  */
-function formGrades(body: Record<string, string | File>, mediaType: MediaType): { grades: Grades; problem: string | null } {
+function formGrades({ t }: Translator, body: Record<string, string | File>, mediaType: MediaType): { grades: Grades; problem: string | null } {
   if (!isRecord(mediaType)) return { grades: { mediaCondition: null, sleeveCondition: null }, problem: null };
   const grades: Grades = {};
   let problem: string | null = null;
   if ('mediaCondition' in body) {
     const g = parseGrade(body['mediaCondition'], 'media');
-    if (g === undefined) problem = 'Choose the media grade from the list — Mint to Poor, or Not graded.';
+    if (g === undefined) problem = t('problem.media_grade');
     else grades.mediaCondition = g;
   }
   if ('sleeveCondition' in body) {
     const g = parseGrade(body['sleeveCondition'], 'sleeve');
-    if (g === undefined) problem ??= 'Choose the sleeve grade from the list — Mint to Poor, Generic, No Cover, or Not graded.';
+    if (g === undefined) problem ??= t('problem.sleeve_grade');
     else grades.sleeveCondition = g;
   }
   return { grades, problem };
@@ -275,10 +342,12 @@ function formGrades(body: Record<string, string | File>, mediaType: MediaType): 
  * currency): the form offers nothing else, and a request that sends another is refused rather than stored.
  */
 function formPrice(
+  i18n: Translator,
   body: Record<string, string | File>,
   household: string | null,
   existing: Item | null,
 ): { values: Pick<NewItem, 'purchasePrice' | 'purchaseCurrency'> | null; sent?: { amount: string; currency: string }; problem: string | null } {
+  const { t } = i18n;
   if (!('purchasePrice' in body)) return { values: null, problem: null };
   const amount = typeof body['purchasePrice'] === 'string' ? body['purchasePrice'].trim() : '';
   const sentCurrency = typeof body['purchaseCurrency'] === 'string' ? body['purchaseCurrency'].trim() : '';
@@ -288,10 +357,10 @@ function formPrice(
   const sent = { amount, currency: currency ?? sentCurrency };
   if (!amount) return { values: { purchasePrice: null, purchaseCurrency: null }, sent, problem: null };
   if (!currency || !isCurrencyCode(currency)) {
-    return { values: null, sent, problem: household ? `Enter the price in ${household}.` : 'Set the household currency first: prices are entered in it.' };
+    return { values: null, sent, problem: household ? t('problem.price_in', { currency: household }) : t('problem.price_no_currency') };
   }
   const parsed = parseMoney(amount, currency);
-  if (!parsed.ok) return { values: null, sent, problem: parsed.problem };
+  if (!parsed.ok) return { values: null, sent, problem: refusalText(i18n, parsed.problem) };
   return { values: { purchasePrice: parsed.minor, purchaseCurrency: parsed.minor === null ? null : currency }, sent, problem: null };
 }
 
@@ -324,7 +393,7 @@ const formRating = (raw: unknown): number | null => {
   return Number.isFinite(n) && n >= 1 && n <= 10 ? n : null;
 };
 
-function parseItemForm(body: Record<string, string | File>): ParsedForm | null {
+function parseItemForm(i18n: Translator, body: Record<string, string | File>): ParsedForm | null {
   const str = (k: string) => {
     const v = body[k];
     return typeof v === 'string' ? v.trim() : '';
@@ -358,7 +427,7 @@ function parseItemForm(body: Record<string, string | File>): ParsedForm | null {
     .filter((u) => /^https?:\/\//.test(u));
   if (reviewedIn.length) detailsObj['reviewed_in'] = reviewedIn;
   const details = JSON.stringify(detailsObj);
-  const { grades, problem: gradeProblem } = formGrades(body, mediaType);
+  const { grades, problem: gradeProblem } = formGrades(i18n, body, mediaType);
   const tags = str('tags').split(',').map((t) => t.trim()).filter(Boolean);
 
   const values: ParsedForm['values'] = {
@@ -392,31 +461,29 @@ function parseItemForm(body: Record<string, string | File>): ParsedForm | null {
       ]),
       ...grades,
   };
+  // every free-text field against its limit (§16 #123), the first over it named: the item's own columns, a tag, the
+  // series' name, the details box
+  const long =
+    itemTextProblem(values) ?? tagsProblem(tags) ?? seriesNameProblem(str('seriesName')) ?? textProblem('details', 'details JSON', detailsSent, MAX_DETAILS_JSON);
   return {
     values,
     editions: editionsFromForm(body, mediaType),
     tags,
-    tagProblem: tags.length > MAX_TAGS_PER_ITEM ? TAGS_REFUSED : null,
-    // every free-text field against its limit (§16 #123), the first over it named: the item's own columns, a tag, the
-    // series' name, the details box
-    textProblem: asTextProblem(
-      itemTextProblem(values) ??
-        tagsProblem(tags) ??
-        seriesNameProblem(str('seriesName')) ??
-        textProblem('details', 'details JSON', detailsSent, MAX_DETAILS_JSON),
-    ),
+    // the most tags one item takes from the form (src/lib/limits.ts; a tag's own length is refused by name, as any text)
+    tagProblem: tags.length > MAX_TAGS_PER_ITEM ? i18n.t('problem.tags_many', { max: MAX_TAGS_PER_ITEM }) : null,
+    textProblem: long && { message: tooLongText(i18n, long), field: long.field },
     coverUrl: str('coverUrl'),
     // a photo taken or a file picked (§16 #73): a File from a multipart form, else nothing
     photo: body['photo'] instanceof File && body['photo'].size > 0 ? body['photo'] : null,
     removeCover: str('removeCover') === '1',
-    ...parseSeriesFields(str('seriesName'), str('seriesNumber')),
+    ...parseSeriesFields(i18n, str('seriesName'), str('seriesNumber')),
     seriesSent: { name: str('seriesName'), number: str('seriesNumber') },
     gradeProblem,
     // A Discogs result's own form never sends its image now, and one from a page rendered before that is ignored on
     // save (POST /items): only a URL someone typed is refused with the reason, and only Discogs' image. A URL on a
     // host no cover is fetched from (an address by number, this machine — fetchCover) saves the item without a cover.
     coverProblem:
-      body['source'] !== 'discogs' && isDiscogsUrl(str('coverUrl')) ? DISCOGS_COVER : null,
+      body['source'] !== 'discogs' && isDiscogsUrl(str('coverUrl')) ? i18n.t('problem.discogs_cover') : null,
   };
 }
 
@@ -432,8 +499,8 @@ const textErrorField = (problem: string, parsed: ParsedForm): string | null =>
   parsed.textProblem && problem === parsed.textProblem.message ? parsed.textProblem.field : null;
 
 /** A photo on the form that can't be a cover: said back on the form, tied to its field, rather than silently kept out. */
-const photoProblemOf = async (parsed: ParsedForm): Promise<string | null> =>
-  parsed.photo && !(await isUploadableCover(parsed.photo)) ? PHOTO_REFUSED : null;
+const photoProblemOf = async (i18n: Translator, parsed: ParsedForm): Promise<string | null> =>
+  parsed.photo && !(await isUploadableCover(parsed.photo)) ? refusalText(i18n, PHOTO_REFUSED) : null;
 
 /** The form's status and dates, as the read they describe. */
 const readFields = (v: ParsedForm['values']) => ({ status: v.status ?? 'not_started', beganOn: v.beganOn ?? null, completedOn: v.completedOn ?? null });
@@ -450,6 +517,8 @@ const formItem = (existing: Item | null, v: ParsedForm['values']): Item =>
 const rereadLocked = (item: Item) => item.mediaType === 'book' && item.rereading;
 
 items.post('/items', async (c) => {
+  const i18n = c.get('i18n');
+  const { t } = i18n;
   const body = await c.req.parseBody();
   // The Add page's review list posts here with htmx and gets the entry back, added; everything else is redirected.
   const htmx = !!c.req.header('HX-Request');
@@ -457,17 +526,17 @@ items.post('/items', async (c) => {
   // signed in since, in this tab or another, can't add it as theirs.
   const heldFor = body['scanOwner'];
   if (heldFor !== undefined && heldFor !== (await scanQueueOwner(c.env.SESSION_SECRET ?? '', c.get('user')))) {
-    return c.text('That scan was held for whoever was signed in before. Nothing was added — reload Add items.', 409);
+    return c.text(t('problem.scan_owner'), 409);
   }
-  const parsed = parseItemForm(body);
-  if (!parsed) return c.text('Title and shelf are required.', 400);
+  const parsed = parseItemForm(i18n, body);
+  if (!parsed) return c.text(t('problem.title_shelf'), 400);
   // the shelf and the household's settings in one call: every added item takes the household's language unless the
   // form or its source said (§16 #76), and a price is read in the household's currency
   const { library: lib, settings: site, customFields } = await getLibraryAndSettings(c.env.DB, parsed.values.libraryId);
-  if (!lib) return c.text('No such shelf.', 400);
+  if (!lib) return c.text(t('problem.no_shelf'), 400);
   parsed.values.language ??= site.language;
   // the household's custom fields (§16 #95), each value read by its kind; a form that carried none writes nothing
-  const custom = customFromForm(body, customFields);
+  const custom = formCustom(i18n, body, customFields);
   if (custom.values) parsed.values.custom = JSON.stringify(custom.values);
 
   // "Log — not owned" on scan/search results: a copies=0 reading-log entry,
@@ -488,7 +557,7 @@ items.post('/items', async (c) => {
     if (existing) {
       await setWant(c.env.DB, existing, c.get('user').id, true);
       // the review list's Want gets its entry back, as its Add does: a redirect reads there as a lapsed session
-      if (htmx) return c.html(<ReviewAdded id={existing} title={parsed.values.title} shelf={lib.name} want="existing" />);
+      if (htmx) return partial(c, <ReviewAdded id={existing} title={parsed.values.title} shelf={lib.name} want="existing" />);
       return c.redirect(`/items/${existing}`);
     }
     parsed.values.copies = 0;
@@ -496,10 +565,10 @@ items.post('/items', async (c) => {
 
   // a price is read only from a form that has the field: a scan's or a search result's add costs no extra call
   const household = 'purchasePrice' in body ? site.currency : null;
-  const price = formPrice(body, household, null);
+  const price = formPrice(i18n, body, household, null);
   if (price.values) Object.assign(parsed.values, price.values);
-  const photoProblem = await photoProblemOf(parsed);
-  const problem = formProblem(formReadProblem(null, readFields(parsed.values)), parsed, photoProblem) ?? price.problem ?? custom.problem;
+  const photoProblem = await photoProblemOf(i18n, parsed);
+  const problem = formProblem(formReadProblem(i18n, null, readFields(parsed.values)), parsed, photoProblem) ?? price.problem ?? custom.problem;
   if (problem && htmx) return c.text(problem, 400);
   if (problem) {
     const [libs, people, names, currency] = await Promise.all([
@@ -512,15 +581,15 @@ items.post('/items', async (c) => {
     c.status(400);
     return page(
       c,
-      'Add item',
+      t('add.submit'),
       <>
         <div class="page-head">
-          <h1>Add item</h1>
+          <h1>{t('add.submit')}</h1>
         </div>
         <ItemForm
           libraries={libs}
           action="/items"
-          submitLabel="Add item"
+          submitLabel={t('add.submit')}
           item={formItem(null, parsed.values)}
           tags={parsed.tags}
           coverUrl={parsed.coverUrl}
@@ -596,50 +665,51 @@ items.post('/items', async (c) => {
     c.executionCtx.waitUntil(deleteCover(c.env.COVERS, coverKey)); // nothing points at it
     throw err;
   }
-  if (htmx && !logOnly) return c.html(<ReviewAdded id={id} title={parsed.values.title} shelf={lib.name} want={want ? 'new' : undefined} />);
+  if (htmx && !logOnly) return partial(c, <ReviewAdded id={id} title={parsed.values.title} shelf={lib.name} want={want ? 'new' : undefined} />);
   return c.redirect(logOnly ? `/items/${id}/edit` : `/items/${id}`);
 });
 
 /** What "Refresh from Discogs" came back with (§16 #55), by the code its redirect carries. Never text from the URL. */
-const DISCOGS_NOTICE: Record<string, string> = {
-  nothing: 'Discogs had nothing to add: every field it knows is already filled in here.',
-  not_found: 'Discogs has no release for this record’s release id or barcode.',
-  busy: 'Discogs is busy — it allows 60 requests a minute. Try again in a minute.',
-  refused: 'Discogs refused the DISCOGS_TOKEN — it may have been revoked or mistyped.',
-  unavailable: 'Discogs didn’t answer. Try again in a moment.',
-  changed: 'This record was saved by someone else while Discogs was asked, so nothing was written. Refresh again.',
-  nosource: 'Nothing to look it up by: add its barcode, or its Discogs release id as discogs_id in details.',
-  notoken: 'Set the DISCOGS_TOKEN secret to fill pressing details from Discogs.',
+const DISCOGS_NOTICE: Record<string, StringKey> = {
+  nothing: 'refresh.discogs_nothing',
+  not_found: 'refresh.discogs_not_found',
+  busy: 'refresh.discogs_too_busy',
+  refused: 'refresh.discogs_refused',
+  unavailable: 'refresh.discogs_unavailable',
+  changed: 'refresh.discogs_changed',
+  nosource: 'refresh.discogs_no_source',
+  notoken: 'refresh.discogs_no_token',
 };
 
-const FILLED_LABEL: Record<string, string> = {
-  discogs_id: 'release id',
-  label: 'label',
-  catno: 'catalogue number',
-  country: 'country',
-  year: 'year',
-  format: 'format',
-  genres: 'genres',
-  tracklist: 'tracklist',
-  publisher: 'publisher',
-  published: 'published',
-  length: 'length',
+const FILLED_LABEL: Record<string, StringKey> = {
+  discogs_id: 'filled.release_id',
+  label: 'filled.label',
+  catno: 'filled.catno',
+  country: 'filled.country',
+  year: 'filled.year',
+  format: 'filled.format',
+  genres: 'filled.genres',
+  tracklist: 'filled.tracklist',
+  publisher: 'filled.publisher',
+  published: 'filled.published',
+  length: 'filled.length',
 };
+
+/** The fields a refresh filled, by the names its table has for them — "label, country" — or "nothing new". */
+const filledFields = ({ t }: Translator, labels: Record<string, StringKey>, filled: string[]): string =>
+  filled.filter((f) => Object.hasOwn(labels, f)).map((f) => t(labels[f]!)).join(', ') || t('refresh.nothing_new');
 
 /**
  * The sentence for a refresh's code: only the fixed ones above, and only the field names it knows. `filled` is what
  * was written, `byBarcode` whether the release was found by a barcode search, `details` the record's as they stand.
  */
-function discogsSentence(code: string, filled: string[], byBarcode: boolean, details: Record<string, unknown>): string | null {
+function discogsSentence(i18n: Translator, code: string, filled: string[], byBarcode: boolean, details: Record<string, unknown>): string | null {
+  const { t } = i18n;
   // found by barcode: a search result has no tracklist, but the release id it stored fetches one next time — a
   // promise only while there is a usable id to fetch it by (a hand-typed discogs_id that isn't one keeps the barcode)
-  const more =
-    byBarcode && !Array.isArray(details['tracklist']) && releaseIdOf(details) ? ' Found by barcode — refresh again for the tracklist.' : '';
-  if (code === 'filled') {
-    const fields = filled.filter((f) => Object.hasOwn(FILLED_LABEL, f)).map((f) => FILLED_LABEL[f]);
-    return `Filled from Discogs: ${fields.length ? fields.join(', ') : 'nothing new'}.${more}`;
-  }
-  const notice = Object.hasOwn(DISCOGS_NOTICE, code) ? DISCOGS_NOTICE[code]! : null;
+  const more = byBarcode && !Array.isArray(details['tracklist']) && releaseIdOf(details) ? ` ${t('refresh.discogs_again')}` : '';
+  if (code === 'filled') return t('refresh.discogs_filled', { fields: filledFields(i18n, FILLED_LABEL, filled) }) + more;
+  const notice = Object.hasOwn(DISCOGS_NOTICE, code) ? t(DISCOGS_NOTICE[code]!) : null;
   return notice ? notice + (code === 'nothing' ? more : '') : null;
 }
 
@@ -647,7 +717,7 @@ function discogsSentence(code: string, filled: string[], byBarcode: boolean, det
 function discogsNotice(c: Context<AppEnv>, details: Record<string, unknown>): string | null {
   const code = c.req.query('discogs');
   if (!code) return null;
-  return discogsSentence(code, (c.req.query('f') ?? '').split(','), c.req.query('via') === 'barcode', details);
+  return discogsSentence(c.get('i18n'), code, (c.req.query('f') ?? '').split(','), c.req.query('via') === 'barcode', details);
 }
 
 /**
@@ -690,23 +760,24 @@ function RefreshForm({ action, target, status, busy, cls, label, hint }: { actio
 
 /** The Refresh button, or why there isn't one — and where its result is said. */
 function DiscogsRefresh({ item, token, notice }: { item: Item; token: boolean; notice: string | null }) {
+  const { t } = useI18n();
   const lookup = !!releaseIdOf(parseDetails(item.details)) || !!recordBarcode(item);
   return (
     <>
       <RefreshStatus id="discogs-status" notice={notice} />
       {!token ? (
-        notice ? null : <p class="muted discogs-note">Set the DISCOGS_TOKEN secret to fill pressing details from Discogs.</p>
+        notice ? null : <p class="muted discogs-note">{t('refresh.discogs_no_token')}</p>
       ) : !lookup ? (
-        notice ? null : <p class="muted discogs-note">Add its barcode, or its Discogs release id, to fill these from Discogs.</p>
+        notice ? null : <p class="muted discogs-note">{t('refresh.discogs_need')}</p>
       ) : (
         <RefreshForm
           action={`/items/${item.id}/discogs`}
           target="pressing-body"
           status="discogs-status"
-          busy="Asking Discogs…"
+          busy={t('refresh.discogs_busy')}
           cls="discogs-refresh"
-          label="Refresh from Discogs"
-          hint="Fills what’s blank — never changes what’s here."
+          label={t('refresh.discogs')}
+          hint={t('refresh.discogs_hint')}
         />
       )}
     </>
@@ -714,68 +785,66 @@ function DiscogsRefresh({ item, token, notice }: { item: Item; token: boolean; n
 }
 
 /** What "Refresh from BGG" came back with (§16 #60), by the code its redirect carries. Never text from the URL or BGG. */
-const BGG_NOTICE: Record<string, string> = {
-  nothing: 'BoardGameGeek had nothing to add: players, playing time and weight are already filled in here.',
-  not_found: 'BoardGameGeek has no game with this bgg_id.',
-  busy: 'BoardGameGeek is busy — it asks apps to wait a few seconds between requests. Try again shortly.',
-  refused: 'BoardGameGeek refused the BGG_TOKEN — it may have been revoked or mistyped.',
-  unavailable: 'BoardGameGeek didn’t answer. Try again in a moment.',
-  changed: 'This game was saved by someone else while BoardGameGeek was asked, so nothing was written. Refresh again.',
-  noid: 'Nothing to look it up by: add its BoardGameGeek id as bgg_id in details.',
-  notoken: 'Set the BGG_TOKEN secret to fill game details from BoardGameGeek.',
+const BGG_NOTICE: Record<string, StringKey> = {
+  nothing: 'refresh.bgg_nothing',
+  not_found: 'refresh.bgg_not_found',
+  busy: 'refresh.bgg_too_busy',
+  refused: 'refresh.bgg_refused',
+  unavailable: 'refresh.bgg_unavailable',
+  changed: 'refresh.bgg_changed',
+  noid: 'refresh.bgg_no_id',
+  notoken: 'refresh.bgg_no_token',
 };
 
-const BGG_FILLED_LABEL: Record<string, string> = {
-  players_min: 'min players',
-  players_max: 'max players',
-  playtime_min: 'min playtime',
-  playtime_max: 'max playtime',
-  weight: 'weight',
-  length: 'length',
+const BGG_FILLED_LABEL: Record<string, StringKey> = {
+  players_min: 'filled.players_min',
+  players_max: 'filled.players_max',
+  playtime_min: 'filled.playtime_min',
+  playtime_max: 'filled.playtime_max',
+  weight: 'filled.weight',
+  length: 'filled.length',
 };
 
 /** The sentence for a refresh's code: only the fixed ones above, and only the field names it knows. */
-function bggSentence(code: string, filled: string[]): string | null {
-  if (code === 'filled') {
-    const fields = filled.filter((f) => Object.hasOwn(BGG_FILLED_LABEL, f)).map((f) => BGG_FILLED_LABEL[f]);
-    return `Filled from BoardGameGeek: ${fields.length ? fields.join(', ') : 'nothing new'}.`;
-  }
-  return Object.hasOwn(BGG_NOTICE, code) ? BGG_NOTICE[code]! : null;
+function bggSentence(i18n: Translator, code: string, filled: string[]): string | null {
+  if (code === 'filled') return i18n.t('refresh.bgg_filled', { fields: filledFields(i18n, BGG_FILLED_LABEL, filled) });
+  return Object.hasOwn(BGG_NOTICE, code) ? i18n.t(BGG_NOTICE[code]!) : null;
 }
 
 /** The sentence for the code the no-script redirect carries, on the page it lands on. Never text from the URL. */
 function bggNotice(c: Context<AppEnv>): string | null {
   const code = c.req.query('bgg');
   if (!code) return null;
-  return bggSentence(code, (c.req.query('f') ?? '').split(','));
+  return bggSentence(c.get('i18n'), code, (c.req.query('f') ?? '').split(','));
 }
 
 /** A board game's details list: what "Refresh from BGG" swaps in place. */
 const GameDetailsList = ({ details }: { details: Record<string, unknown> }) => (
-  <div id="game-details">{Object.keys(details).length ? <DetailsList details={details} /> : <p class="muted">No details yet.</p>}</div>
+  <div id="game-details">{Object.keys(details).length ? <DetailsList details={details} /> : <p class="muted">{useI18n().t('detail.none')}</p>}</div>
 );
 
 /** A board game's details, with the Refresh button — or why there isn't one — below them, and where its result is said. */
 function GameDetails({ item, details, token, notice }: { item: Item; details: Record<string, unknown>; token: boolean; notice: string | null }) {
+  const { t } = useI18n();
   const lookup = !!bggIdOf(details);
   return (
     <div class="detail-section" id="details">
-      <p class="eyebrow">Details</p>
+      <p class="eyebrow">{t('item.details')}</p>
       <GameDetailsList details={details} />
       <RefreshStatus id="bgg-status" notice={notice} />
       {!token ? (
-        notice ? null : <p class="muted bgg-note">Set the BGG_TOKEN secret to fill game details from BoardGameGeek.</p>
+        notice ? null : <p class="muted bgg-note">{t('refresh.bgg_no_token')}</p>
       ) : !lookup ? (
-        notice ? null : <p class="muted bgg-note">Add its BoardGameGeek id as bgg_id in details to fill these from BoardGameGeek.</p>
+        notice ? null : <p class="muted bgg-note">{t('refresh.bgg_need')}</p>
       ) : (
         <RefreshForm
           action={`/items/${item.id}/bgg`}
           target="game-details"
           status="bgg-status"
-          busy="Asking BGG…"
+          busy={t('refresh.bgg_busy')}
           cls="bgg-refresh"
-          label="Refresh from BGG"
-          hint="Fills players, playing time and weight where blank — never changes what’s here."
+          label={t('refresh.bgg')}
+          hint={t('refresh.bgg_hint')}
         />
       )}
     </div>
@@ -864,7 +933,7 @@ async function itemPage(
   const recommending = recommend.render(log.extra); // null unless connections are enabled and one is active (§16 #58)
   const changes = viewer.admin ? historyOf(log.extra[recommend.statements.length]) : null;
   const i18n = c.get('i18n');
-  const { t } = i18n; // the page's own labels, pills and buttons (§16 #93); its sections keep their English for now
+  const { t } = i18n;
 
   return page(
     c,
@@ -919,7 +988,7 @@ async function itemPage(
                 <ul class="editions-list">
                   {editions.map((e) => (
                     <li>
-                      {[e.format ? formatLabel(e.format) : null, e.publisher, e.year].filter(Boolean).join(', ') || t('item.another_edition')}
+                      {[e.format ? formatName(i18n, e.format) : null, e.publisher, e.year].filter(Boolean).join(', ') || t('item.another_edition')}
                       {e.isbn ? <span class="mono muted"> · {e.isbn}</span> : null}
                     </li>
                   ))}
@@ -1077,9 +1146,9 @@ async function itemPage(
             people={people}
             error={
               c.req.query('quote') === 'refused'
-                ? 'A quote needs some text.'
+                ? t('itemquotes.err_empty')
                 : c.req.query('quote') === 'full'
-                  ? `This book has as many quotes as it can hold (${MAX_QUOTES_PER_ITEM}).`
+                  ? t('itemquotes.err_full', { max: MAX_QUOTES_PER_ITEM })
                   : undefined
             }
           />
@@ -1125,7 +1194,7 @@ async function itemPage(
                   text={t('item.lent_line')}
                   with={{
                     borrower: <strong>{l.borrower}</strong>,
-                    edition: l.edition ? <> ({formatLabel(l.edition).toLowerCase()})</> : '',
+                    edition: l.edition ? <> ({formatName(i18n, l.edition).toLowerCase()})</> : '',
                     date: <span class="mono">{l.loanedOn}</span>,
                   }}
                 />
@@ -1147,7 +1216,7 @@ async function itemPage(
                 <select name="edition" aria-label={t('item.which_copy')}>
                   <option value="">{t('item.which_copy_q')}</option>
                   {formatsOf(item).map((code) => (
-                    <option value={code}>{formatLabel(code)}</option>
+                    <option value={code}>{formatName(i18n, code)}</option>
                   ))}
                 </select>
               ) : null}
@@ -1182,6 +1251,7 @@ async function itemPage(
 items.get('/items/:id', (c) => itemPage(c, Number(c.req.param('id'))));
 
 items.get('/items/:id/edit', async (c) => {
+  const { t } = c.get('i18n');
   const id = Number(c.req.param('id'));
   const item = await getItem(c.env.DB, id);
   if (!item) return c.notFound();
@@ -1198,18 +1268,18 @@ items.get('/items/:id/edit', async (c) => {
   ]);
   return page(
     c,
-    `Edit · ${item.title}`,
+    `${t('item.edit')} · ${item.title}`,
     <>
       <div class="page-head">
         <div>
-          <h1>Edit item</h1>
+          <h1>{t('itemform.edit_title')}</h1>
           <span class="sub mono">{accNo(item.id)}</span>
         </div>
       </div>
       <ItemForm
         libraries={libs}
         action={`/items/${id}`}
-        submitLabel="Save changes"
+        submitLabel={t('itemform.save')}
         item={personalItem(item, log, c.get('user').id)}
         tags={tags}
         perMember={people.length > 1}
@@ -1255,7 +1325,9 @@ async function readingResponse(c: Context<AppEnv>, id: number, error?: string, b
   }
   if (!item) return c.notFound();
   const viewer = viewerOf(c);
-  return c.html(
+  // in the member's language, as the page it lands in was (§16 #93)
+  return partial(
+    c,
     <>
       {item.mediaType === 'book' ? (
         <ReadingSection
@@ -1278,7 +1350,7 @@ async function readingResponse(c: Context<AppEnv>, id: number, error?: string, b
 }
 
 /** A change to someone else's reading or review, refused (§16 #43). The page never offers one; a hand-made request gets this. */
-const notYours = (c: Context<AppEnv>, what: string) => c.text(`That ${what} is someone else’s: only they or an admin can change it.`, 403);
+const notYours = (c: Context<AppEnv>, what: 'page' | 'read' | 'review' | 'quote') => c.text(c.get('i18n').t(`reading.not_yours_${what}`), 403);
 
 /**
  * The book a reading route is for, or null: starting a read, adding a past one and pages are for books (the edit
@@ -1303,7 +1375,8 @@ items.post('/items/:id/progress', async (c) => {
   const id = Number(c.req.param('id'));
   const item = await getItem(c.env.DB, id);
   if (!item) return c.notFound();
-  if (item.mediaType !== 'book') return c.text('Reading progress is for books', 400);
+  const { t } = c.get('i18n');
+  if (item.mediaType !== 'book') return c.text(t('reading.err_books_only'), 400);
 
   const body = await c.req.parseBody();
   const parsed = parseProgressInput((body['page'] ?? '').toString(), item.length);
@@ -1317,13 +1390,13 @@ items.post('/items/:id/progress', async (c) => {
     c,
     id,
     noLength
-      ? 'This book has no page count, so a percentage can’t become a page: give the page, or add the count.'
+      ? t('reading.err_no_length')
       : invalid
-        ? 'Give a page from 1 to 100,000, or how far as a percentage, such as 47%.'
+        ? t('reading.err_page')
         : full
-        ? `This read has as many pages recorded as it can hold (${MAX_PROGRESS_PER_READ.toLocaleString('en')}). Finish it, or remove an entry.`
+        ? t('reading.err_full', { max: MAX_PROGRESS_PER_READ.toLocaleString('en') })
         : !recorded
-          ? 'This book isn’t being read now. Start a new read first, then record its pages.'
+          ? t('reading.err_closed')
           : undefined,
     body['back'],
     noLength ? 'nolength' : invalid ? 'page' : full ? 'full' : !recorded ? 'closed' : undefined,
@@ -1353,12 +1426,12 @@ items.post('/items/:id/reads/start', async (c) => {
   if (!item) return c.notFound();
   const beganOn = formDate((await c.req.parseBody())['date']) ?? todayOf(c);
   const problem = readDateProblem({ status: 'in_progress', beganOn, endedOn: null });
-  if (problem) return readingResponse(c, item.id, problem);
+  if (problem) return readingResponse(c, item.id, refusalText(c.get('i18n'), problem));
   const started = await startRead(c.env.DB, item.id, beganOn, c.get('user').id);
   return readingResponse(
     c,
     item.id,
-    started ? undefined : 'A read is already open — finish or stop it first — or this book has as many reads as it can hold.',
+    started ? undefined : c.get('i18n').t('reading.err_start'),
   );
 });
 
@@ -1385,9 +1458,9 @@ for (const [action, status] of [
     if (read === 'refused') return notYours(c, 'read');
     const endedOn = formDate((await c.req.parseBody())['date']) ?? todayOf(c);
     const problem = readDateProblem({ status, beganOn: null, endedOn });
-    if (problem) return readingResponse(c, item.id, problem);
+    if (problem) return readingResponse(c, item.id, refusalText(c.get('i18n'), problem));
     const closed = read !== 'missing' && (await closeRead(c.env.DB, item.id, read.id, status, endedOn, viewerOf(c)));
-    return readingResponse(c, item.id, closed ? undefined : 'That read isn’t open any more, or began after that date.');
+    return readingResponse(c, item.id, closed ? undefined : c.get('i18n').t('reading.err_not_open'));
   });
 }
 
@@ -1399,9 +1472,9 @@ items.post('/items/:id/reads', async (c) => {
   const status = body['status'] === 'abandoned' ? 'abandoned' : 'completed';
   const read: ReadDraft = { status, beganOn: formDate(body['beganOn']), endedOn: formDate(body['endedOn']) };
   const problem = readDateProblem(read);
-  if (problem) return readingResponse(c, item.id, problem);
+  if (problem) return readingResponse(c, item.id, refusalText(c.get('i18n'), problem));
   const added = await addPastRead(c.env.DB, item.id, read, c.get('user').id);
-  return readingResponse(c, item.id, added ? undefined : 'This book has as many reads as it can hold.');
+  return readingResponse(c, item.id, added ? undefined : c.get('i18n').t('reading.err_reads_full'));
 });
 
 /** Corrects one read's outcome and dates — the reader's own, or anyone's for an admin. */
@@ -1411,16 +1484,16 @@ items.post('/items/:id/reads/:readId', async (c) => {
   const found = await readFor(c, item);
   if (found === 'refused') return notYours(c, 'read');
   const body = await c.req.parseBody();
-  if (!isReadStatus(body['status'])) return readingResponse(c, item.id, 'Choose how that read went.');
+  if (!isReadStatus(body['status'])) return readingResponse(c, item.id, c.get('i18n').t('reading.err_outcome'));
   const read: ReadDraft = {
     status: body['status'],
     beganOn: formDate(body['beganOn']),
     endedOn: body['status'] === 'in_progress' ? null : formDate(body['endedOn']),
   };
   const problem = readDateProblem(read);
-  if (problem) return readingResponse(c, item.id, problem);
+  if (problem) return readingResponse(c, item.id, refusalText(c.get('i18n'), problem));
   const updated = found !== 'missing' && (await updateRead(c.env.DB, item.id, found.id, read, viewerOf(c)));
-  return readingResponse(c, item.id, updated ? undefined : 'Another read is open. Finish or stop it before reopening this one.');
+  return readingResponse(c, item.id, updated ? undefined : c.get('i18n').t('reading.err_other_open'));
 });
 
 /** Deletes a read and the pages logged in it — the reader's own, or anyone's for an admin. */
@@ -1448,11 +1521,12 @@ items.post('/items/:id/reads/:readId/move', async (c) => {
   const item = await bookFor(c, true);
   if (!item) return c.notFound();
   const viewer = viewerOf(c);
-  if (!viewer.admin) return c.text('Only an admin can move a read to someone else.', 403);
+  const { t } = c.get('i18n');
+  if (!viewer.admin) return c.text(t('reading.err_move_admin'), 403);
   const read = await getRead(c.env.DB, item.id, Number(c.req.param('readId')));
   const to = await moveTarget(c);
-  if (!read || !to) return readingResponse(c, item.id, 'Choose a member to move that read to.');
-  if (read.readerId === to.id) return readingResponse(c, item.id, `That read is ${to.username}’s already.`);
+  if (!read || !to) return readingResponse(c, item.id, t('reading.err_move_who'));
+  if (read.readerId === to.id) return readingResponse(c, item.id, t('reading.err_move_same', { name: to.username }));
   const moved = await moveRead(c.env.DB, item.id, read.id, to.id, viewer);
   return readingResponse(
     c,
@@ -1460,8 +1534,8 @@ items.post('/items/:id/reads/:readId/move', async (c) => {
     moved
       ? undefined
       : read.status === 'in_progress'
-        ? `${to.username} is reading this book now. Finish or stop that read first, then move this one.`
-        : `${to.username} has as many reads of this book as it can hold.`,
+        ? t('reading.err_move_open', { name: to.username })
+        : t('reading.err_move_full', { name: to.username }),
   );
 });
 
@@ -1481,14 +1555,14 @@ items.post('/items/:id/reviews/:reviewId', async (c) => {
   if (!(await getItem(c.env.DB, id))) return c.notFound();
   const found = await reviewFor(c, id);
   if (found === 'refused') return notYours(c, 'review');
-  if (found === 'missing') return itemPage(c, id, 'That review isn’t there any more.');
+  if (found === 'missing') return itemPage(c, id, c.get('i18n').t('reviews.err_gone'));
   const body = await c.req.parseBody();
   // line breaks as one character each, as the item form stores them; a review over its limit is refused as typed (§16 #123)
   const text = String(body['review'] ?? '').trim().replace(/\r\n?/g, '\n');
   const long = textProblem('review', 'review', text, MAX_REVIEW);
   if (long) {
     c.status(400);
-    return itemPage(c, id, tooLongSentence(long), undefined, { id: found.id, text });
+    return itemPage(c, id, tooLongText(c.get('i18n'), long), undefined, { id: found.id, text });
   }
   await updateReview(c.env.DB, id, found.id, { rating: formRating(body['rating']), review: reviewText(text) }, viewerOf(c));
   return c.redirect(`/items/${id}#reviews`);
@@ -1505,7 +1579,7 @@ items.post('/items/:id/quotes', async (c) => {
   const id = Number(c.req.param('id'));
   const item = await getItem(c.env.DB, id);
   if (!item) return c.notFound();
-  if (item.mediaType !== 'book') return c.text('Quotes are for books', 400); // the page offers them for books only
+  if (item.mediaType !== 'book') return c.text(c.get('i18n').t('itemquotes.err_books_only'), 400); // the page offers them for books only
   const draft = quoteFromForm(await c.req.parseBody());
   if (!draft) return c.redirect(`/items/${id}?quote=refused#quotes`);
   const added = await addQuote(c.env.DB, id, c.get('user').id, draft);
@@ -1555,14 +1629,15 @@ items.post('/items/:id/reviews/:reviewId/move', async (c) => {
   const id = Number(c.req.param('id'));
   if (!(await getItem(c.env.DB, id))) return c.notFound();
   const viewer = viewerOf(c);
-  if (!viewer.admin) return c.text('Only an admin can move a review to someone else.', 403);
+  const { t } = c.get('i18n');
+  if (!viewer.admin) return c.text(t('reviews.err_move_admin'), 403);
   const review = await getReview(c.env.DB, id, Number(c.req.param('reviewId')));
   const to = await moveTarget(c);
-  if (!review || !to) return itemPage(c, id, 'Choose a member to move that review to.');
-  if (review.userId === to.id) return itemPage(c, id, `That review is ${to.username}’s already.`);
+  if (!review || !to) return itemPage(c, id, t('reviews.err_move_who'));
+  if (review.userId === to.id) return itemPage(c, id, t('reviews.err_move_same', { name: to.username }));
   if (!(await moveReview(c.env.DB, id, review.id, to.id, viewer))) {
     c.status(409);
-    return itemPage(c, id, `${to.username} has a review of this already: delete one of the two first, then move.`);
+    return itemPage(c, id, t('reviews.err_move_has', { name: to.username }));
   }
   return c.redirect(`/items/${id}#reviews`);
 });
@@ -1600,15 +1675,16 @@ async function playsResponse(c: Context<AppEnv>, found: Item, error?: string, ba
 items.post('/items/:id/plays', async (c) => {
   const item = await getItem(c.env.DB, Number(c.req.param('id')));
   if (!item) return c.notFound();
-  if (!isPlayable(item.mediaType)) return c.text('Plays are for board games and records. A book has reads.', 400);
+  const i18n = c.get('i18n');
+  if (!isPlayable(item.mediaType)) return c.text(i18n.t('plays.err_kind'), 400);
   const body = await c.req.parseBody({ all: true }); // "Who played?" ticks several boxes of one name (§16 #108)
   const playedOn = formDate(body['date']) ?? todayOf(c);
   const problem = playDateProblem(playedOn);
-  if (problem) return playsResponse(c, item, problem, body['back'], 'date');
+  if (problem) return playsResponse(c, item, refusalText(i18n, problem), body['back'], 'date');
   // who played is optional and a board game's only; the INSERT checks both again, and that each member is one
   const players = hasPlayers(item.mediaType) ? playersFromForm(body) : [];
   const logged = await logPlay(c.env.DB, item.id, playedOn, c.get('user').id, players);
-  return playsResponse(c, item, logged ? undefined : 'This has as many plays as it can hold.', body['back'], logged ? undefined : 'plays');
+  return playsResponse(c, item, logged ? undefined : i18n.t('plays.err_full'), body['back'], logged ? undefined : 'plays');
 });
 
 /** Every play of an item, a page at a time — where a play older than the item page lists can be removed. */
@@ -1620,22 +1696,23 @@ items.get('/items/:id/plays', async (c) => {
   const pageNum = Math.min(Math.max(1, Number.parseInt(c.req.query('page') ?? '1', 10) || 1), Math.ceil(MAX_PLAYS_PER_ITEM / PLAYS_PAGE) + 1);
   const [plays, people] = await Promise.all([playLog(c.env.DB, item.id, PLAYS_PAGE, (pageNum - 1) * PLAYS_PAGE), listPeople(c.env.DB)]);
   const pages = Math.max(1, Math.ceil(plays.count / PLAYS_PAGE));
+  const { t, n } = c.get('i18n');
   return page(
     c,
-    `Plays · ${item.title}`,
+    `${t('plays.title')} · ${item.title}`,
     <>
       <div class="page-head">
         <div>
-          <h1>{item.mediaType === 'vinyl' ? 'Listening log' : 'Play log'}</h1>
+          <h1>{t(item.mediaType === 'vinyl' ? 'plays.listening_log' : 'plays.play_log')}</h1>
           <span class="sub">
-            <a href={`/items/${item.id}`}>{item.title}</a> · <span class="mono">{plays.count}</span> {plays.count === 1 ? 'play' : 'plays'}
+            <a href={`/items/${item.id}`}>{item.title}</a> · <Fill text={n('plays.count', plays.count, { count: '{count}' })} with={{ count: <span class="mono">{plays.count}</span> }} />
           </span>
         </div>
       </div>
       {plays.plays.length ? (
         <AllPlays item={item} plays={plays.plays} viewer={viewerOf(c)} people={people} page={pageNum} />
       ) : (
-        <p class="muted">{plays.count ? 'No plays on this page.' : 'Not played yet.'}</p>
+        <p class="muted">{t(plays.count ? 'plays.none_on_page' : 'plays.none')}</p>
       )}
       <Pagination page={Math.min(pageNum, pages)} pages={pages} makeHref={(p) => `/items/${item.id}/plays?page=${p}`} />
     </>,
@@ -1654,7 +1731,7 @@ items.get('/items/:id/plays/:playId/players', async (c) => {
   const id = Number(c.req.param('id'));
   const [item, play, people] = await Promise.all([getItem(c.env.DB, id), getPlay(c.env.DB, id, Number(c.req.param('playId'))), listPeople(c.env.DB)]);
   if (!item || !play) return c.notFound();
-  if (!hasPlayers(item.mediaType)) return c.text('Players are for a board game’s plays.', 400);
+  if (!hasPlayers(item.mediaType)) return c.text(c.get('i18n').t('plays.err_players_kind'), 400);
   const back = playsBack(c.req.query('back'));
   const when = ledgerDate(play.playedOn);
   const { t } = c.get('i18n');
@@ -1692,7 +1769,7 @@ items.post('/items/:id/plays/:playId/players', async (c) => {
   const id = Number(c.req.param('id'));
   const [item, play] = await Promise.all([getItem(c.env.DB, id), getPlay(c.env.DB, id, Number(c.req.param('playId')))]);
   if (!item || !play) return c.notFound();
-  if (!hasPlayers(item.mediaType)) return c.text('Players are for a board game’s plays.', 400);
+  if (!hasPlayers(item.mediaType)) return c.text(c.get('i18n').t('plays.err_players_kind'), 400);
   const body = await c.req.parseBody({ all: true });
   const former = play.players.filter((p) => p.userId === null && p.name === null).length;
   await setPlayPlayers(c.env.DB, item.id, play.id, playersFromForm(body, former));
@@ -1711,7 +1788,7 @@ items.post('/items/:id/plays/:playId/delete', async (c) => {
   const viewer = viewerOf(c);
   const play = await getPlay(c.env.DB, id, Number(c.req.param('playId')));
   if (play && !viewer.admin && play.loggedBy !== viewer.id) {
-    return c.text('That play was logged by someone else: only they or an admin can remove it.', 403);
+    return c.text(c.get('i18n').t('plays.err_not_yours'), 403);
   }
   if (play) await deletePlay(c.env.DB, id, play.id, viewer);
   const back = playsBack(c.req.query('back'));
@@ -1732,7 +1809,7 @@ items.post('/items/:id/discogs', async (c) => {
   const id = Number(c.req.param('id'));
   const item = await getItem(c.env.DB, id);
   if (!item) return c.notFound();
-  if (!isRecord(item.mediaType)) return c.text('Pressing details are for records.', 400);
+  if (!isRecord(item.mediaType)) return c.text(c.get('i18n').t('refresh.err_records'), 400);
   const htmx = !!c.req.header('HX-Request');
   const answer = (code: string, fill?: Filled, byBarcode = false, current: Item = item) => {
     if (!htmx) {
@@ -1741,12 +1818,13 @@ items.post('/items/:id/discogs', async (c) => {
     }
     const shown = fill ? { ...item, details: fill.details, publisher: fill.publisher, published: fill.published, length: fill.length } : current;
     const details = parseDetails(shown.details);
-    return c.html(
+    return partial(
+      c,
       <>
         <PressingSwap details={details} />
         <FilledProps item={shown} oob />
         <output id="discogs-status" hx-swap-oob="innerHTML">
-          {discogsSentence(code, fill?.filled ?? [], byBarcode, details)}
+          {discogsSentence(c.get('i18n'), code, fill?.filled ?? [], byBarcode, details)}
         </output>
       </>,
     );
@@ -1787,7 +1865,7 @@ items.post('/items/:id/want', async (c) => {
   // saved already: a failed read-back reloads the page rather than failing the request (§16 #39)
   try {
     const { wanters } = await wantsAndLinks(c.env.DB, id);
-    return c.html(<WantBar item={item} wanters={wanters} viewer={{ id: user.id }} />);
+    return partial(c, <WantBar item={item} wanters={wanters} viewer={{ id: user.id }} />);
   } catch {
     c.header('HX-Redirect', `/items/${id}`);
     return c.body(null, 200);
@@ -1804,7 +1882,7 @@ async function linksResponse(c: Context<AppEnv>, id: number, refused?: { error: 
   try {
     const { links } = await wantsAndLinks(c.env.DB, id);
     // a refusal answers 200: htmx swaps nothing on a 4xx by default, and the section must show why
-    return c.html(<BuySection itemId={id} links={links} error={refused?.error} label={refused?.label} url={refused?.url} />);
+    return partial(c, <BuySection itemId={id} links={links} error={refused?.error} label={refused?.label} url={refused?.url} />);
   } catch {
     c.header('HX-Redirect', `/items/${id}`);
     return c.body(null, 200);
@@ -1818,12 +1896,13 @@ items.post('/items/:id/links', async (c) => {
   const body = await c.req.parseBody();
   const label = typeof body['label'] === 'string' ? body['label'] : '';
   const url = typeof body['url'] === 'string' ? body['url'] : '';
+  const i18n = c.get('i18n');
   const link = checkPurchaseLink(label, url);
-  if (typeof link === 'string') return linksResponse(c, id, { error: link, label, url });
+  if (typeof link === 'string') return linksResponse(c, id, { error: refusalText(i18n, link), label, url });
   const added = await addPurchaseLink(c.env.DB, id, link);
   if (added === 'missing') return c.notFound();
-  if (added === 'duplicate') return linksResponse(c, id, { error: 'That link is here already.', label, url });
-  if (added === 'full') return linksResponse(c, id, { error: `An item holds at most ${MAX_LINKS_PER_ITEM} links: remove one first.`, label, url });
+  if (added === 'duplicate') return linksResponse(c, id, { error: i18n.t('buylinks.err_duplicate'), label, url });
+  if (added === 'full') return linksResponse(c, id, { error: i18n.t('buylinks.err_full', { max: MAX_LINKS_PER_ITEM }), label, url });
   return linksResponse(c, id);
 });
 
@@ -1849,17 +1928,18 @@ items.post('/items/:id/bgg', async (c) => {
   const id = Number(c.req.param('id'));
   const item = await getItem(c.env.DB, id);
   if (!item) return c.notFound();
-  if (item.mediaType !== 'boardgame') return c.text('BoardGameGeek details are for board games.', 400);
+  if (item.mediaType !== 'boardgame') return c.text(c.get('i18n').t('refresh.err_games'), 400);
   const htmx = !!c.req.header('HX-Request');
   const answer = (code: string, fill?: GameFill, current: Item = item) => {
     if (!htmx) return c.redirect(`/items/${id}?bgg=${code}${fill ? `&f=${fill.filled.join(',')}` : ''}#details`);
     const shown = fill ? { ...item, details: fill.details, length: fill.length } : current;
-    return c.html(
+    return partial(
+      c,
       <>
         <GameDetailsList details={parseDetails(shown.details)} />
         <FilledProps item={shown} oob />
         <output id="bgg-status" hx-swap-oob="innerHTML">
-          {bggSentence(code, fill?.filled ?? [])}
+          {bggSentence(c.get('i18n'), code, fill?.filled ?? [])}
         </output>
       </>,
     );
@@ -1881,6 +1961,7 @@ items.post('/items/:id/bgg', async (c) => {
 
 items.post('/items/:id/mark-owned', async (c) => {
   const id = Number(c.req.param('id'));
+  const { t } = c.get('i18n');
   const item = await getItem(c.env.DB, id);
   if (!item) return c.notFound();
   if (item.copies === 0 && !(await markOwnedUnlessBorrowed(c.env.DB, id, writerOf(c)))) {
@@ -1891,7 +1972,7 @@ items.post('/items/:id/mark-owned', async (c) => {
       <>
         <MarkOwnedButton id={id} />{' '}
         <small class="error" role="alert">
-          Borrowed from {lender ?? 'someone'} — mark it returned first.
+          {lender === null ? t('borrowfrom.err_mark_someone') : t('borrowfrom.err_mark', { lender })}
         </small>
       </>,
     );
@@ -1913,13 +1994,14 @@ items.post('/items/:id/mark-not-owned', async (c) => {
     if (!now) return c.notFound();
     if (now.copies > 1) return partial(c, <CopiesPill copies={now.copies} />);
     if (now.copies === 1) {
+      const { t } = c.get('i18n');
       const [loan] = await activeLoansForItem(c.env.DB, id);
       return partial(
         c,
         <>
           <MarkNotOwnedButton id={id} />{' '}
           <small class="error" role="alert">
-            Out on loan{loan ? ` to ${loan.borrower}` : ''} — mark it returned first.
+            {loan ? t('lentbefore.err_out_to', { borrower: loan.borrower }) : t('lentbefore.err_out')}
           </small>
         </>,
       );
@@ -1932,19 +2014,21 @@ items.post('/items/:id', async (c) => {
   const id = Number(c.req.param('id'));
   const existing = await getItem(c.env.DB, id);
   if (!existing) return c.notFound();
+  const i18n = c.get('i18n');
+  const { t } = i18n;
   const body = await c.req.parseBody();
-  const parsed = parseItemForm(body);
-  if (!parsed) return c.text('Title and shelf are required.', 400);
+  const parsed = parseItemForm(i18n, body);
+  if (!parsed) return c.text(t('problem.title_shelf'), 400);
   const [{ library: lib, settings, customFields }, log, people] = await Promise.all([
     getLibraryAndSettings(c.env.DB, parsed.values.libraryId), // the shelf, the household's currency (§16 #61) and its custom fields (§16 #95), one call
     readingLog(c.env.DB, id),
     listPeople(c.env.DB),
   ]);
-  if (!lib) return c.text('No such shelf.', 400);
-  const price = formPrice(body, settings.currency, existing);
+  if (!lib) return c.text(t('problem.no_shelf'), 400);
+  const price = formPrice(i18n, body, settings.currency, existing);
   if (price.values) Object.assign(parsed.values, price.values);
   // the custom fields' values, each read by its kind; a form that carried none leaves the item's as they are
-  const custom = customFromForm(body, customFields);
+  const custom = formCustom(i18n, body, customFields);
   if (custom.values) parsed.values.custom = JSON.stringify(custom.values);
   const user = c.get('user');
   // the form's reading, rating and review are the editor's own (§16 #43)
@@ -1953,24 +2037,24 @@ items.post('/items/:id', async (c) => {
   const sent = readFields(parsed.values);
   const unchanged =
     sent.status === mine.status && sent.beganOn === (mine.beganOn || null) && sent.completedOn === (mine.completedOn || null);
-  const photoProblem = await photoProblemOf(parsed);
+  const photoProblem = await photoProblemOf(i18n, parsed);
   const refused = async (problem: string) => {
     const [libs, names] = await Promise.all([listLibraries(c.env.DB), seriesNames(c.env.DB)]);
     c.status(400);
     return page(
       c,
-      `Edit · ${existing.title}`,
+      `${t('item.edit')} · ${existing.title}`,
       <>
         <div class="page-head">
           <div>
-            <h1>Edit item</h1>
+            <h1>{t('itemform.edit_title')}</h1>
             <span class="sub mono">{accNo(existing.id)}</span>
           </div>
         </div>
         <ItemForm
           libraries={libs}
           action={`/items/${id}`}
-          submitLabel="Save changes"
+          submitLabel={t('itemform.save')}
           item={formItem(mine, locked ? { ...parsed.values, status: mine.status, beganOn: mine.beganOn, completedOn: mine.completedOn } : parsed.values)}
           tags={parsed.tags}
           coverUrl={parsed.coverUrl}
@@ -1995,9 +2079,9 @@ items.post('/items/:id', async (c) => {
   const problem = formProblem(
     locked
       ? 'status' in body && !unchanged
-        ? 'This book is being read again: its reads are started, finished and corrected on its page, not here.'
+        ? t('problem.rereading')
         : null
-      : formReadProblem(mine, sent),
+      : formReadProblem(i18n, mine, sent),
     parsed,
     photoProblem,
   ) ?? price.problem ?? custom.problem;
@@ -2040,8 +2124,8 @@ items.post('/items/:id', async (c) => {
     const out = (await activeLoansForItem(c.env.DB, id)).length;
     return refused(
       lender
-        ? `Borrowed from ${lender} — mark it returned before counting a copy as yours.`
-        : `${out} ${out === 1 ? 'copy is' : 'copies are'} out on loan — mark ${out === 1 ? 'it' : 'them'} returned before counting fewer.`,
+        ? t('borrowfrom.err_count', { lender })
+        : i18n.n('lentbefore.err_count', out),
     );
   }
   // Only now is the old cover unreferenced. Deleted before the save, as it was, a failed save left the item
