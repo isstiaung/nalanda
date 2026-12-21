@@ -304,13 +304,26 @@ Log in, scan one barcode, open a share link in a private window. Done.
 
 ## Reminders
 
-Optional (ARCH.md §16 #130). A device can be told, at nine in its own morning, that something lent or borrowed is due.
+Optional, and **off until you add a key** (ARCH.md §16 #130). With one, a device can be told, at nine in its own morning,
+that something lent or borrowed is due.
 
-1. `npm run push:keygen` prints a key. Store it: `npx wrangler secret put PUSH_PRIVATE_KEY`, or as a **Secret** in the
-   dashboard.
-2. On each device, **Account → Reminders → Remind me on this device**, then **Send one now** to see it arrive. An iPhone
-   or iPad has to have Nalanda on its Home Screen first.
+**What the key is.** Google, Apple, Mozilla and Microsoft deliver notifications to browsers, and each request to them is
+signed so they know it came from your library. The key does the signing. You make it yourself: there is no account to
+open and nothing to pay.
+
+1. **Make it.** From the project folder, `npm run push:keygen`. It prints a line starting `{"kty":"EC"` and saves it
+   nowhere. Running a fork from the browser, with no copy on your computer? It needs only
+   [Node](https://nodejs.org) and that one file: `git clone` your fork, then `node scripts/push-keygen.mjs`.
+2. **Store it** as a secret named `PUSH_PRIVATE_KEY`: `npx wrangler secret put PUSH_PRIVATE_KEY` and paste the line; or in
+   the Cloudflare dashboard, the Worker → **Settings** → **Variables and Secrets** → add it with type **Secret**.
+3. **Turn it on, on each device**: **Account → Reminders → Remind me on this device**, then **Send one now** to see it
+   arrive. An iPhone or iPad has to have Nalanda on its Home Screen first, and turns it on from there.
+
+No **Reminders** on Account? The key isn't stored, or isn't the whole line: `npx wrangler tail` says *PUSH_PRIVATE_KEY is
+not a P-256 private JWK* when it can't be read.
+
+Keep the key private. If it is lost, make another: each device turns reminders on again, and nothing else is affected.
+Delete the secret to turn reminders off for everyone.
 
 The deploy adds one hourly [cron trigger](https://developers.cloudflare.com/workers/configuration/cron-triggers/); the
-free plan has five an account. Without the key it does nothing. Delete the secret to turn reminders off everywhere; a new
-key means each device turns them on again.
+free plan has five an account. Without the key it does nothing.

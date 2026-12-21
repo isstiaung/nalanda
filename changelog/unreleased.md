@@ -3,13 +3,17 @@
 <!-- Each pull request adds its entries here (### Added, ### Changed, ### Fixed, and ### Upgrading
 for what a host must do; link runbooks as ../runbooks/…); a release commit renames this file to vX.Y.Z.md and starts a fresh one (ARCH.md §16 #42). -->
 
+> **To switch reminders on, add a key.** This release brings reminders of due dates, off until whoever runs the library
+> stores one new secret, `PUSH_PRIVATE_KEY`. You make it yourself, free, in two commands: see **Upgrading** below.
+> Everything else works without it.
+
 ### Added
 
 - **Passkeys.** Sign in with a fingerprint, a face or a screen lock. Add one under **Account → Passkeys**; the log in
   page then offers it, and your password keeps working. A new password, or *Sign out other devices*, removes them all, so
   a lost phone can't sign in (ARCH.md §16 #131).
 - **Reminders.** A device can tell you, at nine in the morning, that something lent or borrowed is nearly due, due or
-  overdue. Turn it on under **Account → Reminders**; it is off until you do. The notification's text never passes through
+  overdue. Turn it on under **Account → Reminders**, which appears once the library has its key (**Upgrading**, below). The notification's text never passes through
   Google's or Apple's service: they only carry an empty nudge (ARCH.md §16 #130).
 - **Do your connections have it?** On anything you don't own, and on an Add result that isn't in your catalog, one
   button asks every connected household whether it is on a shelf they share, and whether a copy is free. Nothing is sent
@@ -37,6 +41,16 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Upgrading
 
-- For reminders, store a key once: `npm run push:keygen`, then `npx wrangler secret put PUSH_PRIVATE_KEY`
-  ([runbook](../runbooks/deploy.md#reminders)). Without it nothing changes. This release adds two migrations (0070,
-  0071) and an hourly cron trigger.
+- **New, optional secret: `PUSH_PRIVATE_KEY`, for reminders.** It is the key your library signs its notifications with.
+  From the project folder:
+
+  ```sh
+  npm run push:keygen                        # prints the key; saves it nowhere
+  npx wrangler secret put PUSH_PRIVATE_KEY   # paste it here
+  ```
+
+  Then, on each device, **Account → Reminders → Remind me on this device**. Without the key there are no reminders and
+  nothing else changes. Running a fork from the browser, or something not showing up?
+  [The runbook](../runbooks/deploy.md#reminders) has the steps.
+- This release adds two migrations (0070, 0071) and Nalanda's first cron trigger, hourly. Both arrive with the deploy, inside the
+  free plan.

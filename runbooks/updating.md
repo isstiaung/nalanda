@@ -16,7 +16,8 @@ not just the newest. It says:
 
 - **Whether the release runs database migrations.** They apply automatically when you deploy. When
   one changes data, the notes say what it does and ask you to back up first.
-- **Whether it needs a new secret**, such as `BGG_TOKEN`, and how to set it.
+- **Whether it needs a new secret**, such as `BGG_TOKEN`, or an optional one that switches a feature on, such as
+  `PUSH_PRIVATE_KEY` for reminders, and how to set it.
 - **Whether connected households on older versions are affected.** A minor release never breaks
   a connection; a major one may.
 

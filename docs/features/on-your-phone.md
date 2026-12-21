@@ -18,6 +18,13 @@ your instance. No camera, or a glossy sleeve? Type the digits into the box benea
 lookup. Where each barcode goes, and what a result offers, is in
 [cataloguing.md](cataloguing.md#adding).
 
+## Reminders
+
+A phone can be told, at nine in the morning, that something lent or borrowed is due: **Account → Reminders → Remind me on
+this device**. On an iPhone or iPad, install Nalanda first and turn it on in the installed app. No Reminders there?
+Whoever runs the library has to store a key once ([how](../../runbooks/deploy.md#reminders)). What is reminded, and
+when: [lending.md](lending.md#reminders).
+
 ## With no signal
 
 In a basement or a bookshop, the scanner keeps working. Opening the app with no connection shows a
