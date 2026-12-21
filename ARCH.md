@@ -713,6 +713,7 @@ POST /federation/feed/check     signed by a connection: which stored entries are
 GET  /federation/outbox         signed by a connection: messages addressed to it, after a cursor
 GET  /federation/shelf          signed by a connection: a page of a shared shelf, with availability
 GET  /federation/item           signed by a connection: one shared item in full, with availability
+GET  /federation/find           signed by a connection: the owned, shared items of one title (§16 #129)
 GET  /connections              admin: name, invitations, pending and active connections
 POST /connections/…            admin: settings · invites · redeem · confirm · decline · disconnect ·
                                 views · follow · purge · unfollow · progress-sharing · names-sharing ·
@@ -1016,6 +1017,7 @@ is a section of this document and "#N" another decision.
 | 126 | 2026-12-02 | [The progress field on Now and the item page takes a page or a percentage (`212`, `47%`, `47.5%`): one server parser, `parseProgressInput()`, turns a percentage into a page of the book's length (nearest, a half up, never below 1; 100% is the last page, never a finish) and refuses one for a book with no page count with a link to set it; the text keyboard, since no numeric one has %; the manifest's shortcuts open Reading now and Scan](docs/decisions/126-one-tap-progress.md) |
 | 127 | 2026-12-22 | [A backup holds the bucket's files too: covers and display fonts the database names, fetched once each into `backups/objects/` after the tables; `npm run restore:objects` puts them back, typed by their bytes](docs/decisions/127-backups-hold-covers-and-fonts.md) |
 | 128 | 2026-12-22 | [Covers first: line glyphs and title pages in place of emoji, cover checkboxes that wait for the pointer (or Select, on a touch screen), Save view only when there is something to save, one primary action for an unread book, and a cover that travels to its item page](docs/decisions/128-ui-polish-covers-first.md) |
+| 129 | 2026-12-22 | [“Do your connections have it?”: a button on something not owned asks every connected household for that one title; `GET /federation/find` matches the title column of owned items inside a connection view, never the search index; nothing is sent until it is pressed, and nothing stored](docs/decisions/129-ask-connections.md) |
 
 ## 17. Appendix: why SSR + htmx and not Next.js / Vite + React
 

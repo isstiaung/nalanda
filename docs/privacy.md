@@ -326,6 +326,11 @@ its routes 404; with it on, each page carries what its switch is for and nothing
   loan's borrower, and a name that is nothing but them rejects what carried it. A comment thread is only ever shown to the two households in it. Never put them inside an inline handler such as `onsubmit="confirm('…')"`:
   the browser decodes HTML escapes back into quotes before it runs the script.
 
+- **Asking for a title** (`GET /federation/find`, ARCH.md §16 #129) answers only with owned items inside a connection
+  view, as `toShelfItem()` shows them, and compares the title column alone — never `items_fts`, which indexes notes and
+  locations, so a "yes" would give away a word in them. This household asks only when a member presses the button:
+  the title goes to every connected household, so no page, job or prefetch may ask by itself.
+
 ## Recommendations
 
 - **Recommendations** (ARCH.md §16 #58) send `toRecommendedItem()` — built on `toConnectionItem()`: id, stamp,

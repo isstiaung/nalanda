@@ -2056,11 +2056,33 @@ const WantButton: FC<{ mediaType: MediaType }> = ({ mediaType }) => (
   </button>
 );
 
-export const CandidateCard: FC<{ candidate: Candidate; libraries: Library[]; inCatalog?: number | null; shelfFor?: ShelfForType }> = ({
+/**
+ * "Do your connections have it?" (ARCH.md §16 #129), on something the household doesn't own: nothing is asked, and no
+ * title leaves, until it is pressed. Shown only while a household is connected — the caller's to know.
+ */
+export const AskConnections: FC<{ title: string; mediaType: MediaType }> = ({ title, mediaType }) => (
+  <div class="ask-connections">
+    <button
+      type="button"
+      class="btn"
+      hx-get={`/households/find?${new URLSearchParams({ type: mediaType, title })}`}
+      hx-target="next .ask-answer"
+      hx-swap="innerHTML"
+      hx-disabled-elt="this"
+    >
+      Do your connections have it?
+    </button>
+    <small class="muted asking">Asking…</small>
+    <div class="ask-answer" aria-live="polite"></div>
+  </div>
+);
+
+export const CandidateCard: FC<{ candidate: Candidate; libraries: Library[]; inCatalog?: number | null; shelfFor?: ShelfForType; connected?: boolean }> = ({
   candidate,
   libraries,
   inCatalog,
   shelfFor,
+  connected,
 }) => (
   <article class="candidate">
     <CandidateCover candidate={candidate} />
@@ -2076,6 +2098,7 @@ export const CandidateCard: FC<{ candidate: Candidate; libraries: Library[]; inC
         </button>
         <WantButton mediaType={candidate.mediaType} />
       </form>
+      {connected && !inCatalog ? <AskConnections title={candidate.title} mediaType={candidate.mediaType} /> : null}
     </div>
   </article>
 );

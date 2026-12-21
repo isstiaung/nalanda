@@ -5,6 +5,7 @@ import type { Item, MediaType, NewItem } from '../db/schema';
 import type { AppEnv } from '../env';
 import { classifyBarcode, isbn13Of, lookupByBarcode, searchByName, type Candidate, type SearchType } from '../metadata';
 import { BggAttribution, DiscogsNotice } from '../views/attribution';
+import { hasActiveConnection } from '../db/federation';
 import { scanQueueOwner } from '../lib/auth';
 import { isRecord } from '../lib/condition';
 import { formatsFromPressing, normalizeFormats } from '../lib/formats';
@@ -220,11 +221,12 @@ add.get('/add/results', async (c) => {
       : { candidates: [], notices: ['Enter a barcode or search term.'] };
 
   // the shelves, which shelf each type starts on, and which results the catalog already has ("In your catalog"):
-  // three calls, whatever the list's length
-  const [libs, shelfFor, held] = await Promise.all([
+  // three calls, whatever the list's length — and one more, with connections on, for whether there is anyone to ask (§16 #129)
+  const [libs, shelfFor, held, connected] = await Promise.all([
     listLibraries(c.env.DB),
     shelfForType(c.env.DB),
     catalogMatches(c.env.DB, result.candidates),
+    result.candidates.length && c.env.FEDERATION_PRIVATE_KEY ? hasActiveConnection(c.env.DB) : false,
   ]);
   const cards = (
     <>
@@ -232,7 +234,7 @@ add.get('/add/results', async (c) => {
         <p class="notice">{n}</p>
       ))}
       {result.candidates.map((candidate, i) => (
-        <CandidateCard candidate={candidate} libraries={libs} inCatalog={held[i]} shelfFor={shelfFor} />
+        <CandidateCard candidate={candidate} libraries={libs} inCatalog={held[i]} shelfFor={shelfFor} connected={connected} />
       ))}
       {q && !barcode && result.more && pageNo < LAST_PAGE ? <MoreResults q={q} type={type} page={pageNo + 1} /> : null}
     </>

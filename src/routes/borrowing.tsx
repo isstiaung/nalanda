@@ -23,10 +23,11 @@ import {
   sentToday,
   setRequestStatus,
 } from '../db/federation';
+import { MEDIA_TYPES } from '../db/schema';
 import type { BorrowRequestRow, BorrowStatus, Connection, FederationSettings } from '../db/schema';
 import { activeBorrows, borrowHistory, outwardName } from '../db/queries';
 import type { AppEnv } from '../env';
-import { MAX_BORROW_NOTE_CHARS, MAX_SENT_PER_DAY, SHELF_CACHE_ENTRIES, SHELF_CACHE_MS } from '../federation/config';
+import { MAX_BORROW_NOTE_CHARS, MAX_FIND_TITLE, MAX_SENT_PER_DAY, SHELF_CACHE_ENTRIES, SHELF_CACHE_MS } from '../federation/config';
 import { parseSharedViews } from '../federation/feed';
 import { getSigned } from '../federation/http';
 import { coverUrl, isId, parseItemDetail, parseShelfItem, type ShelfItem } from '../federation/items';
@@ -128,6 +129,68 @@ const Unreachable: FC<{ connection: Connection; offline: boolean }> = ({ connect
     {offline ? OFFLINE_NOTICE : <>Couldn’t reach {connection.householdName} just now. Their library may be offline — try again later.</>}
   </article>
 );
+
+type Match = { view: number; item: ShelfItem };
+
+function parseMatches(value: unknown): Match[] | null {
+  const list = value && typeof value === 'object' ? (value as Record<string, unknown>).matches : null;
+  if (!Array.isArray(list)) return null;
+  return list.slice(0, 10).flatMap((m: unknown) => {
+    const v = m && typeof m === 'object' ? (m as Record<string, unknown>) : {};
+    const item = parseShelfItem(v.item);
+    return isId(v.view) && item?.inCollection ? [{ view: v.view, item }] : [];
+  });
+}
+
+/**
+ * "Do your connections have it?" (ARCH.md §16 #129): the partial behind the button on a Not owned item and an Add
+ * result. Asks every active connection at once, only when someone presses it, since asking tells them the title. Before
+ * /households/:id, which would take "find" for an id.
+ */
+borrowing.get('/households/find', async (c) => {
+  const ctx = await enabled(c);
+  if (!ctx) return c.notFound();
+  const title = c.req.query('title')?.trim().slice(0, MAX_FIND_TITLE) ?? '';
+  const type = MEDIA_TYPES.find((t) => t === c.req.query('type'));
+  if (!title || !type) return c.text('Nothing to look for.', 400);
+  const households = (await listConnections(c.env.DB)).filter((h) => h.status === 'active');
+  const path = `/federation/find?${new URLSearchParams({ type, title })}`;
+  const answers = await Promise.all(households.map(async (h) => ({ h, ...(await readFromHousehold(ctx, h, path, parseMatches)) })));
+  const names = (list: typeof answers) => list.map((a) => a.h.householdName).join(', ');
+  const have = answers.filter((a) => a.value?.length);
+  const without = answers.filter((a) => a.value && !a.value.length);
+  const old = answers.filter((a) => !a.value && a.status === 404);
+  const silent = answers.filter((a) => !a.value && a.status !== 404);
+  return c.html(
+    <>
+      {have.length ? (
+        <ul class="find-list">
+          {have.flatMap(({ h, value }) =>
+            value!.map(({ view, item }) => (
+              <li>
+                <a href={`/households/${h.id}/views/${view}/items/${item.id}`}>{item.title}</a>
+                <small class="muted">
+                  {[item.creators, h.householdName].filter(Boolean).join(' · ')}
+                </small>
+                {item.available ? <span class="pill done">Available</span> : <span class="pill lent">Out</span>}
+              </li>
+            )),
+          )}
+        </ul>
+      ) : null}
+      {ctx.offline ? (
+        <p class="muted">{OFFLINE_NOTICE}</p>
+      ) : (
+        <>
+          {!households.length ? <p class="muted">No household is connected.</p> : null}
+          {without.length ? <p class="muted">Not on a shelf shared by {names(without)}.</p> : null}
+          {old.length ? <p class="muted">Can’t be asked until they update Nalanda: {names(old)}.</p> : null}
+          {silent.length ? <p class="muted">Didn’t answer just now: {names(silent)}.</p> : null}
+        </>
+      )}
+    </>,
+  );
+});
 
 /** The shelves a household shares. */
 borrowing.get('/households/:id', async (c) => {

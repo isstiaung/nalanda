@@ -90,6 +90,7 @@ household's copy · [paper] On paper · [pair] Signing in a device · [kosync] K
   named; `details` takes only a mapper's `*_FACTS` (#119). [share]
 - **Connections** see only `toConnectionItem()`, inside a view: availability a boolean, reads a count; In
   progress = live reading (`readingInView()`); triggers only while a view exists; `import_in_progress`. [conn]
+- **`/federation/find`** (#129) matches titles only, never the search index; ask only on a member's press. [conn]
 - **Recommendations**: only `toRecommendedItem()` (no username, ISBN, barcode), inside a view, to a peer that
   `accepts` `Recommend` (`ACCEPTS`, `peerAccepts()`); want/dismiss never sent back; covers sandboxed. [rec]
 - **KOReader** (`/kosync`, #116): own username + key, never a cookie; Origin check skipped by path; writes only

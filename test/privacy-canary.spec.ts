@@ -399,6 +399,8 @@ describe('the canaries', () => {
       `/federation/shelf?view=${view.id}&page=1`,
       `/federation/feed?view=${view.id}&since=0`,
       '/federation/outbox?since=0',
+      // asked for by name (§16 #129), owned or not
+      ...['book', 'boardgame', 'vinyl'].flatMap((type) => ['Canary Book', 'Canary Record', 'Canary Game', 'Canary Wanted', 'Canary Imported'].map((title) => `/federation/find?${new URLSearchParams({ type, title })}`)),
       ...Object.values(h.items).map((i) => `/federation/item?view=${view.id}&id=${i.id}`),
     ];
     for (const path of paths) {

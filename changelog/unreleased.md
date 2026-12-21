@@ -3,6 +3,12 @@
 <!-- Each pull request adds its entries here (### Added, ### Changed, ### Fixed, and ### Upgrading
 for what a host must do; link runbooks as ../runbooks/…); a release commit renames this file to vX.Y.Z.md and starts a fresh one (ARCH.md §16 #42). -->
 
+### Added
+
+- **Do your connections have it?** On anything you don't own, and on an Add result that isn't in your catalog, one
+  button asks every connected household whether it is on a shelf they share, and whether a copy is free. Nothing is sent
+  until you press it. A household has to be on this version too before it can answer (ARCH.md §16 #129).
+
 ### Fixed
 
 - **Backups now include covers and display fonts.** A cover photographed with a phone, or an uploaded font, was kept

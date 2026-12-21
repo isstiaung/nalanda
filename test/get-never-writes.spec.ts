@@ -218,6 +218,7 @@ function addresses(h: Household): Record<string, string[]> {
     '/federation/feed': [`/federation/feed?view=${v}&since=0`],
     '/federation/outbox': ['/federation/outbox?since=0'],
     '/federation/shelf': [`/federation/shelf?view=${v}`, `/federation/shelf?view=${v}&page=1`],
+    '/federation/find': ['/federation/find?type=book&title=x'],
     '/federation/item': [`/federation/item?view=${v}&id=${h.book.id}`],
     '/api/v1/items': ['/api/v1/items', `/api/v1/items?library=${h.shelf.id}&after=0`],
     '/api/v1/items/:id': [`/api/v1/items/${h.book.id}`],

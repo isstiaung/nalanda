@@ -49,7 +49,7 @@ import { pushNow } from '../federation/outbox';
 import { isRecord } from '../lib/condition';
 import { deleteCover, isLocalInstance, storeCover } from '../lib/covers';
 import { recordCover } from '../metadata';
-import { MEDIA_LABEL } from '../views/components';
+import { AskConnections, MEDIA_LABEL } from '../views/components';
 import { cspAllowImages } from '../lib/csp';
 import { page, PullNews } from '../views/layout';
 import { TheirCover } from './borrowing';
@@ -131,6 +131,7 @@ function recommendSection(
   signedAs: string,
 ): Child | null {
   if (!households.length) return null;
+  const ask = item.copies === 0 ? <AskConnections title={item.title} mediaType={item.mediaType} /> : null;
   const code = c.req.query('recommend');
   const outcome = code && Object.hasOwn(OUTCOMES, code) ? OUTCOMES[code]! : null;
   const to = digits(c.req.query('to'));
@@ -139,48 +140,51 @@ function recommendSection(
   const errorFor = (field: 'to' | 'note') => (outcome?.error && outcome.field === field ? 'recommend-status' : undefined);
 
   return (
-    <details class="recommend" id="recommend" open={outcome ? true : undefined}>
-      <summary>Recommend to…</summary>
-      {outcome ? (
-        <p id="recommend-status" class={outcome.error ? 'error' : 'notice'} role={outcome.error ? 'alert' : 'status'}>
-          {outcome.text(named)}
-        </p>
-      ) : null}
-      {!shared ? (
-        <p class="muted">
-          Only items on a shelf you share with connections can be recommended. An admin chooses what’s shared on Connections.
-        </p>
-      ) : open.length ? (
-        <form method="post" action={`/items/${item.id}/recommend`} class="recommend-form">
-          <label for="recommend-to">Household</label>
-          <select id="recommend-to" name="connectionId" required aria-invalid={errorFor('to') ? 'true' : undefined} aria-describedby={errorFor('to')}>
-            {open.map((h) => (
-              <option value={String(h.id)} selected={h.id === to}>
-                {h.householdName}
-              </option>
-            ))}
-          </select>
-          <label for="recommend-note">
-            Note <span class="muted">(optional)</span>
-          </label>
-          <textarea
-            id="recommend-note"
-            name="note"
-            rows={2}
-            maxlength={MAX_RECOMMEND_NOTE_CHARS}
-            aria-invalid={errorFor('note') ? 'true' : undefined}
-            aria-describedby={['recommend-hint', errorFor('note')].filter(Boolean).join(' ')}
-          ></textarea>
-          <p id="recommend-hint" class="muted">
-            They see this {MEDIA_LABEL[item.mediaType].toLowerCase()} as your shared shelves show it, and your note, signed “{signedAs}”.
+    <>
+      {ask}
+      <details class="recommend" id="recommend" open={outcome ? true : undefined}>
+        <summary>Recommend to…</summary>
+        {outcome ? (
+          <p id="recommend-status" class={outcome.error ? 'error' : 'notice'} role={outcome.error ? 'alert' : 'status'}>
+            {outcome.text(named)}
           </p>
-          <button type="submit">Send recommendation</button>
-        </form>
-      ) : (
-        <p class="muted">Recommended to every connected household.</p>
-      )}
-      <SentTo households={households} />
-    </details>
+        ) : null}
+        {!shared ? (
+          <p class="muted">
+            Only items on a shelf you share with connections can be recommended. An admin chooses what’s shared on Connections.
+          </p>
+        ) : open.length ? (
+          <form method="post" action={`/items/${item.id}/recommend`} class="recommend-form">
+            <label for="recommend-to">Household</label>
+            <select id="recommend-to" name="connectionId" required aria-invalid={errorFor('to') ? 'true' : undefined} aria-describedby={errorFor('to')}>
+              {open.map((h) => (
+                <option value={String(h.id)} selected={h.id === to}>
+                  {h.householdName}
+                </option>
+              ))}
+            </select>
+            <label for="recommend-note">
+              Note <span class="muted">(optional)</span>
+            </label>
+            <textarea
+              id="recommend-note"
+              name="note"
+              rows={2}
+              maxlength={MAX_RECOMMEND_NOTE_CHARS}
+              aria-invalid={errorFor('note') ? 'true' : undefined}
+              aria-describedby={['recommend-hint', errorFor('note')].filter(Boolean).join(' ')}
+            ></textarea>
+            <p id="recommend-hint" class="muted">
+              They see this {MEDIA_LABEL[item.mediaType].toLowerCase()} as your shared shelves show it, and your note, signed “{signedAs}”.
+            </p>
+            <button type="submit">Send recommendation</button>
+          </form>
+        ) : (
+          <p class="muted">Recommended to every connected household.</p>
+        )}
+        <SentTo households={households} />
+      </details>
+    </>
   );
 }
 

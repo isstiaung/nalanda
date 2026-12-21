@@ -116,6 +116,8 @@ export const RECENT_COMMENT_DAYS = 14;
 /** How long a page of a connection's shelf, or one of its items, is kept in this isolate's memory — never stored. */
 export const SHELF_CACHE_MS = 5 * 60_000;
 export const SHELF_CACHE_ENTRIES = 100;
+/** The longest title one household may ask another about (§16 #129). */
+export const MAX_FIND_TITLE = 300;
 export const MAX_BORROW_NOTE_CHARS = 500;
 /** Longer texts on a connection's item page are cut to this. */
 export const MAX_DETAIL_TEXT_CHARS = 20_000;

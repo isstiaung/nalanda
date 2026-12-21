@@ -1441,6 +1441,15 @@ button.comment-delete:hover, button.progress-delete:hover { background: none; co
    Sending is a quiet disclosure on the item's page, indigo like any working form —
    vermilion stays for circulation. The Recommended list reuses the feed's cards:
    what arrives from a connection reads the same wherever it shows. */
+/* "Do your connections have it?" and its answer (ARCH.md §16 #129) */
+.ask-connections { margin-top: 0.75rem; }
+.asking { display: none; margin-left: 0.6rem; }
+.htmx-request + .asking { display: inline; }
+.ask-answer:not(:empty) { margin-top: 0.6rem; }
+.ask-answer p { margin: 0 0 0.3rem; font-size: 12.5px; }
+.find-list { list-style: none; margin: 0 0 0.5rem; padding: 0; }
+.find-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.6rem; padding: 0.4rem 0; border-top: 1px solid var(--line); }
+.find-list li:last-child { border-bottom: 1px solid var(--line); }
 details.recommend { margin-top: 1.4rem; }
 details.recommend > summary { font-size: 12.5px; }
 .recommend-form { display: grid; gap: 0.35rem; max-width: 30rem; }
