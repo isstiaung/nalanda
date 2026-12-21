@@ -2,7 +2,7 @@
 // admin-only, and 404 while connections are disabled — to a household without a federation key
 // this route doesn't exist.
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
-import type { FC } from 'hono/jsx';
+import type { Child, FC } from 'hono/jsx';
 import {
   activateConnection,
   applyLifecycle,
@@ -76,11 +76,13 @@ import {
 import { isId } from '../federation/items';
 import { loadIdentity, type Identity } from '../federation/keys';
 import { connectRequest, inboxMessage, type InboxType } from '../federation/messages';
-import { federationOffline, OFFLINE_NOTICE } from '../federation/offline';
+import { federationOffline } from '../federation/offline';
 import { forgetPeer } from '../federation/peers';
 import { clearSharedViewsCache } from '../federation/routes';
 import { hashToken, newInviteToken } from '../federation/tokens';
-import { MEDIA_LABEL, STATUS_LABEL } from '../views/components';
+import type { StringKey, Translator } from '../i18n';
+import { en } from '../i18n/strings';
+import { Fill, mediaLabel, statusLabel, useI18n } from '../views/i18n';
 import { page } from '../views/layout';
 import { ledgerDate, ledgerDateTime } from '../lib/dates';
 
@@ -88,7 +90,7 @@ const connections = new Hono<AppEnv>();
 
 const gate: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!(await loadIdentity(c.env.FEDERATION_PRIVATE_KEY))) return c.notFound();
-  if (c.get('user').role !== 'admin') return c.text('Admins only', 403);
+  if (c.get('user').role !== 'admin') return c.text(c.get('i18n').t('shares.admins_only'), 403);
   await next();
 };
 connections.use('/connections', gate);
@@ -97,9 +99,9 @@ connections.use('/connections/*', gate);
 // SQLite's datetime('now') format, in UTC, for comparing with stored timestamps
 const sqlNow = () => new Date().toISOString().replace('T', ' ').slice(0, 19);
 
-function inviteState(invite: ConnectionInvite): 'Used' | 'Expired' | 'Unused' {
-  if (invite.usedAt) return 'Used';
-  return invite.expiresAt <= sqlNow() ? 'Expired' : 'Unused';
+function inviteState(invite: ConnectionInvite): 'used' | 'expired' | 'unused' {
+  if (invite.usedAt) return 'used';
+  return invite.expiresAt <= sqlNow() ? 'expired' : 'unused';
 }
 
 type Flash = { minted?: string; error?: string; notice?: string };
@@ -128,8 +130,9 @@ const ConnectionTable: FC<{
   rows: Connection[];
   since: (row: Connection) => string;
   actions: (row: Connection) => unknown;
-}> = ({ title, hint, rows, since, actions }) =>
-  rows.length ? (
+}> = ({ title, hint, rows, since, actions }) => {
+  const { t } = useI18n();
+  return rows.length ? (
     <section class="fed-section section-gap">
       <p class="eyebrow">{title}</p>
       {hint ? <p class="muted">{hint}</p> : null}
@@ -137,10 +140,10 @@ const ConnectionTable: FC<{
         <table>
           <thead>
             <tr>
-              <th>Library</th>
-              <th class="hide-sm">Address</th>
-              <th class="hide-sm">Since</th>
-              <th class="actions-cell"><span class="sr-only">Actions</span></th>
+              <th>{t('connections.library')}</th>
+              <th class="hide-sm">{t('connections.address')}</th>
+              <th class="hide-sm">{t('connections.since')}</th>
+              <th class="actions-cell"><span class="sr-only">{t('members.actions')}</span></th>
             </tr>
           </thead>
           <tbody>
@@ -149,10 +152,10 @@ const ConnectionTable: FC<{
                 <td>
                   <strong>{row.householdName}</strong>
                 </td>
-                <td class="hide-sm mono break-anywhere" data-label="Address">
+                <td class="hide-sm mono break-anywhere" data-label={t('connections.address')}>
                   {row.baseUrl}
                 </td>
-                <td class="date hide-sm" data-label="Since">
+                <td class="date hide-sm" data-label={t('connections.since')}>
                   {ledgerDate(since(row))}
                 </td>
                 <td class="actions-cell">
@@ -166,14 +169,15 @@ const ConnectionTable: FC<{
       </div>
     </section>
   ) : null;
+};
 
 /** "Books · Completed · Owned" — how a connection view's filters read. */
-function scopeLabel(v: ConnectionView): string {
+function scopeLabel(i18n: Translator, v: ConnectionView): string {
   const parts: string[] = [];
-  if (v.mediaType) parts.push(MEDIA_LABEL[v.mediaType]);
-  if (v.status) parts.push(STATUS_LABEL[v.status]);
-  if (v.owned !== null) parts.push(v.owned ? 'Owned' : 'Not owned');
-  return parts.length ? parts.join(' · ') : 'Everything';
+  if (v.mediaType) parts.push(mediaLabel(i18n, v.mediaType));
+  if (v.status) parts.push(statusLabel(i18n, v.status));
+  if (v.owned !== null) parts.push(i18n.t(v.owned ? 'pill.owned' : 'pill.not_owned'));
+  return parts.length ? parts.join(' · ') : i18n.t('connections.everything');
 }
 
 const SharedViews: FC<{
@@ -183,44 +187,28 @@ const SharedViews: FC<{
   namesToConnections: boolean;
   goalsToConnections: boolean;
 }> = ({ views, libraries, progressToConnections, namesToConnections, goalsToConnections }) => {
+  const i18n = useI18n();
+  const { t } = i18n;
   const shelfName = new Map(libraries.map((l) => [l.id, l.name]));
   return (
     <section class="fed-section section-gap">
-      <p class="eyebrow">Shared with connections</p>
-      <p class="muted">
-        Connected households see nothing until you share a view here, and every view is shared with every connection. For
-        the books in it they see the title, creators, cover, rating, review and when you finished it
-        {progressToConnections ? ', and each page you record as you read' : ''} — never notes, loans or how many copies you
-        have.
-      </p>
+      <p class="eyebrow">{t('connections.shared_title')}</p>
+      <p class="muted">{t(progressToConnections ? 'connections.shared_note_progress' : 'connections.shared_note')}</p>
       <form method="post" action="/connections/progress-sharing" class="switch-form">
         <label>
-          <input type="checkbox" name="progressToConnections" value="on" checked={progressToConnections} /> Share reading
-          progress
+          <input type="checkbox" name="progressToConnections" value="on" checked={progressToConnections} /> {t('connections.progress_label')}
         </label>
-        <p class="muted">
-          On by default. Each page you record becomes its own entry in their feed. Turning it off stops new entries and
-          withdraws the ones already sent, the next time each connection checks.
-        </p>
-        <button type="submit">Save</button>
+        <p class="muted">{t('connections.progress_note')}</p>
+        <button type="submit">{t('members.save')}</button>
       </form>
       <form method="post" action="/connections/names-sharing" class="switch-form" id="names-to-connections">
         <label>
-          <input type="checkbox" name="namesToConnections" value="on" checked={namesToConnections} /> Show names to
-          connected households
+          <input type="checkbox" name="namesToConnections" value="on" checked={namesToConnections} /> {t('connections.names_label')}
         </label>
         <p class="muted">
-        Off, they see your household as one — “finished”, “rated” — with no names. On, their feed gets an
-        entry per person, signed with each member's <strong>display name</strong> (“Priya finished …”, “Ravi rated …”,
-        and when someone starts a book), and a book's page lists everyone's rating and review. Members without a display
-        name stay unnamed; login usernames never leave this library, and nor do the dates of anyone's reads. Comments
-        and borrow requests your members send are signed with their display name while this is on, “A member” while
-        it's off. Turning it on or off swaps what they hold the next time they check: they're asked to delete the
-        entries from before and pull the new ones — a household is trusted to, but can keep what it already pulled.
-        Households on older versions of Nalanda get the entries without names, as your household's, and skip
-        “started”.
+          <Fill text={t('connections.names_note')} with={{ display_name: <strong>{t('members.display_name_word')}</strong> }} />
         </p>
-        <button type="submit">Save</button>
+        <button type="submit">{t('members.save')}</button>
       </form>
       {/* §16 #49: a goal entry is always signed, so this switch only means anything while names go out — greyed and
           inert until then, and the server serves no goal entry without names whatever it holds */}
@@ -238,22 +226,18 @@ const SharedViews: FC<{
             checked={goalsToConnections}
             disabled={!namesToConnections}
           />{' '}
-          Share reading goals
+          {t('connections.goals_label')}
         </label>
         <p class="muted">
-        {namesToConnections ? null : (
-          <>
-            <strong>Takes effect only while names are shown to connected households</strong> — switch that on first.{' '}
-          </>
-        )}
-        With it on, their feed gets an entry when a member sets a reading goal, passes halfway and reaches it (“Priya
-        reached their 2026 goal”), with the target and the count so far — only for members with a display name, never
-        which books or when they were read. A goal goes to every view that can hold books, and a milestone only to views
-        holding the book whose finish reached it. Turning it off withdraws goal entries the next time each connection
-        checks. Households on Nalanda 1.3.0 or older skip goal entries and read the rest of your feed as before.
+          {namesToConnections ? null : (
+            <>
+              <Fill text={t('connections.goals_needs_names')} with={{ only: <strong>{t('connections.goals_needs_names_only')}</strong> }} />{' '}
+            </>
+          )}
+          {t('connections.goals_note')}
         </p>
         <button type="submit" disabled={!namesToConnections}>
-          Save
+          {t('members.save')}
         </button>
       </form>
       {views.length ? (
@@ -261,11 +245,11 @@ const SharedViews: FC<{
           <table>
             <thead>
               <tr>
-                <th>View</th>
-                <th class="hide-sm">Shelf</th>
-                <th>Scope</th>
-                <th>Items</th>
-                <th class="actions-cell"><span class="sr-only">Actions</span></th>
+                <th>{t('connections.view')}</th>
+                <th class="hide-sm">{t('column.shelf')}</th>
+                <th>{t('connections.scope')}</th>
+                <th>{t('overview.items')}</th>
+                <th class="actions-cell"><span class="sr-only">{t('members.actions')}</span></th>
               </tr>
             </thead>
             <tbody>
@@ -274,19 +258,19 @@ const SharedViews: FC<{
                   <td>
                     <strong>{v.name}</strong>
                   </td>
-                  <td class="hide-sm" data-label="Shelf">
-                    {v.libraryId === null ? <span class="muted">All shelves</span> : (shelfName.get(v.libraryId) ?? '—')}
+                  <td class="hide-sm" data-label={t('column.shelf')}>
+                    {v.libraryId === null ? <span class="muted">{t('connections.all_shelves')}</span> : (shelfName.get(v.libraryId) ?? '—')}
                   </td>
-                  <td data-label="Scope">
-                    <span class="pill">{scopeLabel(v)}</span>
+                  <td data-label={t('connections.scope')}>
+                    <span class="pill">{scopeLabel(i18n, v)}</span>
                   </td>
-                  <td class="num" data-label="Items">
+                  <td class="num" data-label={t('overview.items')}>
                     {v.itemCount}
                   </td>
                   <td class="actions-cell">
                     <form method="post" action={`/connections/views/${v.id}/delete`} class="inline">
                       <button class="btn-danger" type="submit">
-                        Stop sharing
+                        {t('connections.stop_sharing')}
                       </button>
                     </form>
                   </td>
@@ -298,40 +282,41 @@ const SharedViews: FC<{
       ) : null}
       {views.length < MAX_CONNECTION_VIEWS ? (
         <form method="post" action="/connections/views" class="inline-form view-form">
-          <input name="name" placeholder="View name, e.g. Finished this year" maxlength={MAX_VIEW_NAME} aria-label="View name" required />
-          <select name="libraryId" aria-label="Shelf">
-            <option value="">All shelves</option>
+          <input name="name" placeholder={t('connections.view_name_placeholder')} maxlength={MAX_VIEW_NAME} aria-label={t('shelf.view_name')} required />
+          <select name="libraryId" aria-label={t('column.shelf')}>
+            <option value="">{t('connections.all_shelves')}</option>
             {libraries.map((l) => (
               <option value={String(l.id)}>{l.name}</option>
             ))}
           </select>
-          <select name="mediaType" aria-label="Type">
-            <option value="">Any type</option>
-            {MEDIA_TYPES.map((t) => (
-              <option value={t}>{MEDIA_LABEL[t]}</option>
+          <select name="mediaType" aria-label={t('filter.type')}>
+            <option value="">{t('connections.any_type')}</option>
+            {MEDIA_TYPES.map((type) => (
+              <option value={type}>{mediaLabel(i18n, type)}</option>
             ))}
           </select>
-          <select name="status" aria-label="Status">
-            <option value="">Any status</option>
+          <select name="status" aria-label={t('filter.status')}>
+            <option value="">{t('connections.any_status')}</option>
             {ITEM_STATUSES.map((st) => (
-              <option value={st}>{STATUS_LABEL[st]}</option>
+              <option value={st}>{statusLabel(i18n, st)}</option>
             ))}
           </select>
-          <select name="owned" aria-label="Holding">
-            <option value="">Owned or not</option>
-            <option value="1">Owned</option>
-            <option value="0">Not owned</option>
+          <select name="owned" aria-label={t('filter.holding')}>
+            <option value="">{t('connections.any_holding')}</option>
+            <option value="1">{t('pill.owned')}</option>
+            <option value="0">{t('pill.not_owned')}</option>
           </select>
-          <button type="submit">Share view</button>
+          <button type="submit">{t('connections.share_view')}</button>
         </form>
       ) : (
-        <p class="muted">You’re sharing the most views allowed ({MAX_CONNECTION_VIEWS}).</p>
+        <p class="muted">{t('connections.views_full', { max: MAX_CONNECTION_VIEWS })}</p>
       )}
     </section>
   );
 };
 
 const ConnectionsPage: FC<PageProps> = (p) => {
+  const { t, n } = useI18n();
   const having = (status: ConnectionStatus) => p.connections.filter((row) => row.status === status);
   const active = having('active');
   const awaitingUs = having('awaiting_us');
@@ -340,73 +325,67 @@ const ConnectionsPage: FC<PageProps> = (p) => {
     <>
       <div class="page-head">
         <div>
-          <h1>Connections</h1>
-          <span class="sub">
-            {active.length} CONNECTED · {awaitingUs.length + awaitingThem.length} WAITING
-          </span>
+          <h1>{t('nav.connections')}</h1>
+          <span class="sub">{t('connections.sub', { connected: active.length, waiting: awaitingUs.length + awaitingThem.length })}</span>
         </div>
       </div>
       {p.error ? <p class="error" role="alert">{p.error}</p> : null}
       {p.notice ? <article class="notice">{p.notice}</article> : null}
-      {p.offline ? <article class="notice">{OFFLINE_NOTICE}</article> : null}
+      {p.offline ? <article class="notice">{t('connections.offline')}</article> : null}
 
       <section class="fed-section">
-        <p class="eyebrow">This library</p>
+        <p class="eyebrow">{t('connections.this_library')}</p>
         {p.settings ? null : (
-          <p class="muted">
-            Name your library before connecting. Households you connect with see this name and this address.
-          </p>
+          <p class="muted">{t('connections.name_first')}</p>
         )}
         <form method="post" action="/connections/settings" class="inline-form">
           <input
             name="householdName"
             value={p.settings?.householdName ?? ''}
-            placeholder="e.g. The Hillside library"
+            placeholder={t('connections.name_placeholder')}
             maxlength={MAX_HOUSEHOLD_NAME}
-            aria-label="Library name"
+            aria-label={t('connections.library_name')}
             required
           />
-          <button type="submit">Save</button>
+          <button type="submit">{t('members.save')}</button>
         </form>
         <p class="muted">
-          Address: <span class="mono break-anywhere">{p.settings?.baseUrl ?? p.origin}</span>
+          <Fill
+            text={t('connections.address_line')}
+            with={{ address: <span class="mono break-anywhere">{p.settings?.baseUrl ?? p.origin}</span> }}
+          />
           <br />
-          Key fingerprint: <span class="mono">{p.identity.fingerprint}</span>
+          <Fill text={t('connections.key_line')} with={{ fingerprint: <span class="mono">{p.identity.fingerprint}</span> }} />
         </p>
         {p.settings && p.settings.baseUrl !== p.origin ? (
-          <p class="muted">
-            You're viewing this page at {p.origin}. Connected households know this library as {p.settings.baseUrl}.
-          </p>
+          <p class="muted">{t('connections.other_address', { here: p.origin, address: p.settings.baseUrl })}</p>
         ) : null}
       </section>
 
       {p.settings ? (
         <section class="fed-section section-gap">
-          <p class="eyebrow">Invite a household</p>
+          <p class="eyebrow">{t('connections.invite_title')}</p>
           {p.minted ? (
             <article class="notice">
-              <strong>Invitation link — shown once.</strong>
+              <strong>{t('connections.invite_once')}</strong>
               <br />
               <code class="break-anywhere">{p.minted}</code>
               <br />
-              <small class="muted">
-                Send it privately. It works once, within {INVITE_TTL_DAYS} days, and the connection still waits for you
-                to confirm it here.
-              </small>
+              <small class="muted">{t('connections.invite_note', { days: INVITE_TTL_DAYS })}</small>
             </article>
           ) : null}
           <form method="post" action="/connections/invites" class="inline-form">
-            <button type="submit">Create an invitation</button>
+            <button type="submit">{t('connections.invite_create')}</button>
           </form>
           {p.invites.length ? (
             <div class="data-table cards">
               <table>
                 <thead>
                   <tr>
-                    <th>Created</th>
-                    <th>Expires</th>
-                    <th>State</th>
-                    <th class="actions-cell"><span class="sr-only">Actions</span></th>
+                    <th>{t('connections.invite_created')}</th>
+                    <th>{t('connections.invite_expires')}</th>
+                    <th>{t('connections.invite_state')}</th>
+                    <th class="actions-cell"><span class="sr-only">{t('members.actions')}</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -414,19 +393,19 @@ const ConnectionsPage: FC<PageProps> = (p) => {
                     const state = inviteState(invite);
                     return (
                       <tr>
-                        <td class="date" data-label="Created">
+                        <td class="date" data-label={t('connections.invite_created')}>
                           {ledgerDate(invite.createdAt)}
                         </td>
-                        <td class="date" data-label="Expires">
+                        <td class="date" data-label={t('connections.invite_expires')}>
                           {ledgerDate(invite.expiresAt)}
                         </td>
-                        <td data-label="State">{state}</td>
+                        <td data-label={t('connections.invite_state')}>{t(`connections.invite_${state}`)}</td>
                         <td class="actions-cell">
                           {/* an expired one can't be used either way; without this it stayed listed for good */}
-                          {state !== 'Used' ? (
+                          {state !== 'used' ? (
                             <form method="post" action={`/connections/invites/${invite.id}/revoke`} class="inline">
                               <button class="btn" type="submit">
-                                {state === 'Unused' ? 'Revoke' : 'Remove'}
+                                {t(state === 'unused' ? 'account.revoke' : 'shelf.remove')}
                               </button>
                             </form>
                           ) : null}
@@ -443,47 +422,47 @@ const ConnectionsPage: FC<PageProps> = (p) => {
 
       {p.settings ? (
         <section class="fed-section section-gap">
-          <p class="eyebrow">Accept an invitation</p>
+          <p class="eyebrow">{t('connections.accept_title')}</p>
           <form method="post" action="/connections/redeem" class="inline-form">
-            <input name="link" placeholder="https://…/connect#…" aria-label="Invitation link" required />
-            <button type="submit">Connect</button>
+            <input name="link" placeholder="https://…/connect#…" aria-label={t('connections.invite_link')} required />
+            <button type="submit">{t('connections.connect')}</button>
           </form>
-          <p class="muted">Paste a link another household sent you. They confirm on their side before you're connected.</p>
+          <p class="muted">{t('connections.accept_note')}</p>
         </section>
       ) : null}
 
       <ConnectionTable
-        title="Waiting for your confirmation"
-        hint="Check each address is a household you actually invited."
+        title={t('connections.awaiting_us')}
+        hint={t('connections.awaiting_us_hint')}
         rows={awaitingUs}
         since={(row) => row.createdAt}
         actions={(row) => (
           <>
             <form method="post" action={`/connections/${row.id}/confirm`} class="inline">
-              <button type="submit">Confirm</button>
+              <button type="submit">{t('connections.confirm')}</button>
             </form>
             <form method="post" action={`/connections/${row.id}/decline`} class="inline">
               <button class="btn-danger" type="submit">
-                Decline
+                {t('connections.decline')}
               </button>
             </form>
           </>
         )}
       />
       <ConnectionTable
-        title="Waiting for them"
+        title={t('connections.awaiting_them')}
         rows={awaitingThem}
         since={(row) => row.createdAt}
         actions={(row) => (
           <form method="post" action={`/connections/${row.id}/disconnect`} class="inline">
             <button class="btn" type="submit">
-              Cancel
+              {t('connections.cancel')}
             </button>
           </form>
         )}
       />
       <ConnectionTable
-        title="Connected"
+        title={t('connections.connected')}
         rows={active}
         since={(row) => row.confirmedAt ?? row.createdAt}
         actions={(row) => {
@@ -492,20 +471,20 @@ const ConnectionsPage: FC<PageProps> = (p) => {
             <>
               {usage && usage.entries > 0 ? (
                 <small class="muted">
-                  {usage.entries.toLocaleString('en-US')} feed {usage.entries === 1 ? 'entry' : 'entries'} · {formatBytes(usage.bytes)}
+                  {n('connections.usage', usage.entries, { count: usage.entries.toLocaleString('en-US'), size: formatBytes(usage.bytes) })}
                 </small>
               ) : null}
               <a class="btn" href={`/connections/${row.id}/feed`}>
-                Feed
+                {t('nav.feed')}
               </a>
               <form
                 method="post"
                 action={`/connections/${row.id}/disconnect`}
                 class="inline"
-                data-confirm="Disconnect from this library? Everything stored from them is deleted, and you would need a new invitation to reconnect."
+                data-confirm={t('connections.disconnect_confirm')}
               >
                 <button class="btn-danger" type="submit">
-                  Disconnect
+                  {t('connections.disconnect')}
                 </button>
               </form>
             </>
@@ -540,7 +519,7 @@ async function render(c: Context<AppEnv>, flash: Flash = {}) {
   const counts = await Promise.all(views.map((v) => countItemsInView(c.env.DB, v)));
   return page(
     c,
-    'Connections',
+    c.get('i18n').t('nav.connections'),
     <ConnectionsPage
       settings={settings}
       identity={identity}
@@ -598,7 +577,7 @@ connections.post('/connections/settings', async (c) => {
   const body = await c.req.parseBody();
   const typed = String(body['householdName'] ?? '').trim();
   if (!isHouseholdName(typed)) {
-    return render(c, { error: `Give your library a name of up to ${MAX_HOUSEHOLD_NAME} characters.` });
+    return render(c, { error: c.get('i18n').t('connections.error_name', { max: MAX_HOUSEHOLD_NAME }) });
   }
   // kept as a peer will keep it: the same cleaning every name from another instance gets
   const householdName = cleanHouseholdName(typed)!;
@@ -608,14 +587,14 @@ connections.post('/connections/settings', async (c) => {
   const fixed =
     existing && ((await countConnections(c.env.DB)) > 0 || (await countOpenInvites(c.env.DB)) > 0);
   const baseUrl = fixed ? existing.baseUrl : normaliseBaseUrl(new URL(c.req.url).origin);
-  if (!baseUrl) return render(c, { error: 'Connections need this library to be served over https.' });
+  if (!baseUrl) return render(c, { error: c.get('i18n').t('connections.error_https') });
   await saveFederationSettings(c.env.DB, { householdName, baseUrl });
   return c.redirect('/connections');
 });
 
 connections.post('/connections/invites', async (c) => {
   const settings = await getFederationSettings(c.env.DB);
-  if (!settings) return render(c, { error: 'Name your library before inviting anyone.' });
+  if (!settings) return render(c, { error: c.get('i18n').t('connections.error_name_invite') });
   const token = newInviteToken();
   await createInvite(c.env.DB, {
     tokenHash: await hashToken(token),
@@ -631,42 +610,44 @@ connections.post('/connections/invites/:id/revoke', async (c) => {
   return c.redirect('/connections');
 });
 
-function redeemFailure(status: number, name: string, ourAddress: string): string {
+function redeemFailure({ t }: Translator, status: number, name: string, ourAddress: string): string {
   switch (status) {
     case 404:
-      return 'That invitation has already been used, has expired, or was revoked. Ask for a new one.';
+      return t('connections.error_gone');
     case 409:
-      return `${name} already has a connection with this library, or has reached its connection limit.`;
+      return t('connections.error_conflict', { name });
     case 422:
-      return `${name} couldn't confirm this library's address. Connections need it to be reachable at ${ourAddress}.`;
+      return t('connections.error_unconfirmed', { name, address: ourAddress });
     default:
-      return `${name} didn't accept the request (HTTP ${status}). Nothing was saved.`;
+      return t('connections.error_refused', { name, status });
   }
 }
 
 connections.post('/connections/redeem', async (c) => {
+  const i18n = c.get('i18n');
+  const { t } = i18n;
   const identity = await loadIdentity(c.env.FEDERATION_PRIVATE_KEY);
   const settings = await getFederationSettings(c.env.DB);
-  if (!identity || !settings) return render(c, { error: 'Name your library before connecting.' });
+  if (!identity || !settings) return render(c, { error: t('connections.error_name_connect') });
   const body = await c.req.parseBody();
   const invite = parseInviteLink(String(body['link'] ?? ''));
   if (!invite) {
-    return render(c, { error: "That isn't a Nalanda invitation link. It should end in /connect# followed by a long code." });
+    return render(c, { error: t('connections.error_not_link') });
   }
   if (invite.baseUrl === settings.baseUrl) {
-    return render(c, { error: 'That invitation is from this library. Send it to the other household instead.' });
+    return render(c, { error: t('connections.error_own_link') });
   }
   if (await getConnectionByBaseUrl(c.env.DB, invite.baseUrl)) {
-    return render(c, { error: 'You already have a connection, or a request waiting, with that library.' });
+    return render(c, { error: t('connections.error_already') });
   }
   if ((await countConnections(c.env.DB)) >= MAX_ACTIVE_CONNECTIONS) {
-    return render(c, { error: `This library has reached its limit of ${MAX_ACTIVE_CONNECTIONS} connections.` });
+    return render(c, { error: t('connections.error_limit', { max: MAX_ACTIVE_CONNECTIONS }) });
   }
-  if (federationOffline(c.env)) return render(c, { error: OFFLINE_NOTICE }); // §16 #92
+  if (federationOffline(c.env)) return render(c, { error: t('connections.offline') }); // §16 #92
 
   const descriptor = await fetchDescriptor(invite.baseUrl);
   if (!descriptor) {
-    return render(c, { error: `Couldn't reach a Nalanda library that accepts connections at ${invite.baseUrl}.` });
+    return render(c, { error: t('connections.error_unreachable', { address: invite.baseUrl }) });
   }
 
   // Recorded before sending: their confirmation arrives signed with their key, so we must know it first.
@@ -686,22 +667,23 @@ connections.post('/connections/redeem', async (c) => {
   if (!res) {
     // No answer isn't a refusal: a slow reply may still have been recorded on their side, so keep ours.
     return render(c, {
-      notice: `No answer from ${descriptor.name} yet. The request may still have reached them, so it’s listed under Waiting for them — cancel it there if they don’t confirm.`,
+      notice: t('connections.notice_no_answer', { name: descriptor.name }),
     });
   }
   if (res.status !== 202) {
     await deleteConnection(c.env.DB, pending.id);
-    return render(c, { error: redeemFailure(res.status, descriptor.name, settings.baseUrl) });
+    return render(c, { error: redeemFailure(i18n, res.status, descriptor.name, settings.baseUrl) });
   }
-  return render(c, { notice: `Request sent. It becomes a connection once ${descriptor.name} confirms it.` });
+  return render(c, { notice: t('connections.notice_sent', { name: descriptor.name }) });
 });
 
 connections.post('/connections/:id/confirm', async (c) => {
+  const { t } = c.get('i18n');
   const identity = await loadIdentity(c.env.FEDERATION_PRIVATE_KEY);
   const settings = await getFederationSettings(c.env.DB);
   const row = await getConnection(c.env.DB, Number(c.req.param('id')));
   if (!identity || !settings || !row || row.status !== 'awaiting_us') return c.redirect('/connections');
-  if (federationOffline(c.env)) return render(c, { error: OFFLINE_NOTICE }); // §16 #92
+  if (federationOffline(c.env)) return render(c, { error: t('connections.offline') }); // §16 #92
   const res = await postSigned(
     identity,
     settings.baseUrl,
@@ -712,11 +694,11 @@ connections.post('/connections/:id/confirm', async (c) => {
   if (!res) {
     // Unknown outcome: the confirmation may have arrived. Confirming again is safe — they accept a repeat.
     return render(c, {
-      error: `No answer from ${row.householdName}. Try Confirm again: if the first confirmation did reach them, the second completes it.`,
+      error: t('connections.error_confirm_silent', { name: row.householdName }),
     });
   }
   if (res.status < 200 || res.status >= 300) {
-    return render(c, { error: `${row.householdName} didn’t accept the confirmation (HTTP ${res.status}). Nothing changed.` });
+    return render(c, { error: t('connections.error_confirm_refused', { name: row.householdName, status: res.status }) });
   }
   await activateConnection(c.env.DB, row.id);
   forgetPeer(row.baseUrl);
@@ -749,7 +731,8 @@ connections.post('/connections/:id/disconnect', async (c) => {
 // ---------- sharing views with connections (phase 2) ----------
 
 connections.post('/connections/views', async (c) => {
-  if (!(await getFederationSettings(c.env.DB))) return render(c, { error: 'Name your library before sharing anything.' });
+  const { t } = c.get('i18n');
+  if (!(await getFederationSettings(c.env.DB))) return render(c, { error: t('connections.error_name_share') });
   const body = await c.req.parseBody();
   const str = (k: string) => {
     const v = body[k];
@@ -757,16 +740,16 @@ connections.post('/connections/views', async (c) => {
   };
   const name = str('name');
   if (!name || name.length > MAX_VIEW_NAME) {
-    return render(c, { error: `Give the view a name of up to ${MAX_VIEW_NAME} characters.` });
+    return render(c, { error: t('connections.error_view_name', { max: MAX_VIEW_NAME }) });
   }
   let libraryId: number | null = null;
   if (str('libraryId')) {
     const lib = /^\d+$/.test(str('libraryId')) ? await getLibrary(c.env.DB, Number(str('libraryId'))) : null;
-    if (!lib) return render(c, { error: 'That shelf no longer exists.' });
+    if (!lib) return render(c, { error: t('connections.error_shelf_gone') });
     libraryId = lib.id;
   }
   if ((await countConnectionViews(c.env.DB)) >= MAX_CONNECTION_VIEWS) {
-    return render(c, { error: `You can share up to ${MAX_CONNECTION_VIEWS} views.` });
+    return render(c, { error: t('connections.error_views_full', { max: MAX_CONNECTION_VIEWS }) });
   }
   await createConnectionView(c.env.DB, {
     name,
@@ -787,45 +770,72 @@ connections.post('/connections/views/:id/delete', async (c) => {
 
 // ---------- following a connection's views (phase 2) ----------
 
-const INTERVAL_LABEL: Record<PullInterval, string> = { 15: 'every 15 minutes', 60: 'hourly', 1440: 'daily' };
+const INTERVAL_KEY = { 15: 'connections.pull_15', 60: 'connections.pull_60', 1440: 'connections.pull_1440' } as const satisfies Record<PullInterval, StringKey>;
 
-const SettingsFields: FC<{ interval: number; days: number; entries: number }> = ({ interval, days, entries }) => (
-  <>
+/** "keep {days} days," — a field where the placeholder stands; the label's own gap spaces it, so no space is written. */
+const Around: FC<{ text: string; children?: Child }> = ({ text, children }) => {
+  const [before = '', after = ''] = text.split(/\{\w+\}/);
+  return (
     <label>
-      Pull
-      <select name="intervalMinutes" aria-label="Pull at most">
-        {PULL_INTERVALS.map((m) => (
-          <option value={String(m)} selected={m === interval}>
-            {INTERVAL_LABEL[m]}
-          </option>
-        ))}
-      </select>
+      {before.trim()}
+      {children}
+      {after.trim()}
     </label>
-    <label>
-      keep
-      <input type="number" name="retentionDays" min="1" max={String(MAX_RETENTION_DAYS)} value={String(days)} aria-label="Days to keep" />
-      days,
-    </label>
-    <label>
-      up to
-      <input
-        type="number"
-        name="maxEntries"
-        min={String(MIN_MAX_ENTRIES)}
-        max={String(MAX_STORED_ENTRIES_PER_CONNECTION)}
-        value={String(entries)}
-        aria-label="Entries to keep"
-      />
-      entries
-    </label>
-  </>
-);
+  );
+};
+
+const SettingsFields: FC<{ interval: number; days: number; entries: number }> = ({ interval, days, entries }) => {
+  const { t } = useI18n();
+  return (
+    <>
+      <Around text={t('connections.pull_field')}>
+        <select name="intervalMinutes" aria-label={t('connections.pull_label')}>
+          {PULL_INTERVALS.map((m) => (
+            <option value={String(m)} selected={m === interval}>
+              {t(INTERVAL_KEY[m])}
+            </option>
+          ))}
+        </select>
+      </Around>
+      <Around text={t('connections.keep_field')}>
+        <input type="number" name="retentionDays" min="1" max={String(MAX_RETENTION_DAYS)} value={String(days)} aria-label={t('connections.keep_label')} />
+      </Around>
+      <Around text={t('connections.entries_field')}>
+        <input
+          type="number"
+          name="maxEntries"
+          min={String(MIN_MAX_ENTRIES)}
+          max={String(MAX_STORED_ENTRIES_PER_CONNECTION)}
+          value={String(entries)}
+          aria-label={t('connections.entries_label')}
+        />
+      </Around>
+    </>
+  );
+};
+
+/**
+ * What a subscription's last pull came to is stored as the sentence src/federation/feed.ts wrote; the ones it writes
+ * are shown in the page's language, and any other as stored.
+ */
+const PULL_ERROR_KEY = new Map<string, StringKey>([
+  [en['connections.pull_unreachable'], 'connections.pull_unreachable'],
+  [en['connections.pull_refused'], 'connections.pull_refused'],
+  [en['connections.pull_unreadable'], 'connections.pull_unreadable'],
+  [en['connections.pull_failed'], 'connections.pull_failed'],
+]);
+const pullError = ({ t }: Translator, stored: string): string => {
+  const key = PULL_ERROR_KEY.get(stored);
+  return key ? t(key) : stored;
+};
 
 type FeedFlash = { error?: string; notice?: string };
 
 const ConnectionFeedPage: FC<
   { connection: Connection; subscriptions: SubscriptionWithUsage[]; theirViews: SharedView[] | null } & FeedFlash
 > = (p) => {
+  const i18n = useI18n();
+  const { t, n } = i18n;
   const used = p.subscriptions.reduce((sum, sub) => ({ entries: sum.entries + sub.entries, bytes: sum.bytes + sub.bytes }), {
     entries: 0,
     bytes: 0,
@@ -838,28 +848,26 @@ const ConnectionFeedPage: FC<
       <div class="page-head">
         <div>
           <h1>{p.connection.householdName}</h1>
-          <span class="sub">
-            FEED · {used.entries} {used.entries === 1 ? 'ENTRY' : 'ENTRIES'} · {formatBytes(used.bytes).toUpperCase()} STORED
-          </span>
+          <span class="sub">{n('connections.feed_sub', used.entries, { size: formatBytes(used.bytes).toUpperCase() })}</span>
         </div>
       </div>
       {p.error ? <p class="error" role="alert">{p.error}</p> : null}
       {p.notice ? <article class="notice">{p.notice}</article> : null}
 
       <section class="fed-section">
-        <p class="eyebrow">Following</p>
+        <p class="eyebrow">{t('connections.following')}</p>
         {p.subscriptions.length === 0 ? (
-          <p class="muted">You don’t follow any of their views yet.</p>
+          <p class="muted">{t('connections.following_none')}</p>
         ) : (
           <div class="data-table cards">
             <table>
               <thead>
                 <tr>
-                  <th>View</th>
-                  <th>Settings</th>
-                  <th class="hide-sm">Stored</th>
-                  <th class="hide-sm">Last pulled</th>
-                  <th class="actions-cell"><span class="sr-only">Actions</span></th>
+                  <th>{t('connections.view')}</th>
+                  <th>{t('connections.settings')}</th>
+                  <th class="hide-sm">{t('connections.stored')}</th>
+                  <th class="hide-sm">{t('connections.last_pulled')}</th>
+                  <th class="actions-cell"><span class="sr-only">{t('members.actions')}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -870,37 +878,37 @@ const ConnectionFeedPage: FC<
                       {sub.goneAt ? (
                         <>
                           <br />
-                          <span class="pill ghost">No longer shared</span>
+                          <span class="pill ghost">{t('connections.no_longer_shared')}</span>
                         </>
                       ) : null}
-                      {sub.lastError ? <small class="muted pull-error">{sub.lastError}</small> : null}
+                      {sub.lastError ? <small class="muted pull-error">{pullError(i18n, sub.lastError)}</small> : null}
                     </td>
-                    <td class="card-stack" data-label="Settings">
+                    <td class="card-stack" data-label={t('connections.settings')}>
                       <form method="post" action={`${base}/subscriptions/${sub.id}`} class="sub-settings">
                         <SettingsFields interval={sub.intervalMinutes} days={sub.retentionDays} entries={sub.maxEntries} />
                         <button class="btn" type="submit">
-                          Save
+                          {t('members.save')}
                         </button>
                       </form>
                     </td>
-                    <td class="num hide-sm" data-label="Stored">
+                    <td class="num hide-sm" data-label={t('connections.stored')}>
                       {sub.entries}
                       <br />
                       <small class="muted">{formatBytes(sub.bytes)}</small>
                     </td>
-                    <td class="date hide-sm" data-label="Last pulled">
-                      {sub.lastPulledAt ? ledgerDateTime(sub.lastPulledAt) : 'Not yet'}
+                    <td class="date hide-sm" data-label={t('connections.last_pulled')}>
+                      {sub.lastPulledAt ? ledgerDateTime(sub.lastPulledAt) : t('connections.not_pulled')}
                     </td>
                     <td class="actions-cell">
                       <div class="inline-form">
                         <form method="post" action={`${base}/subscriptions/${sub.id}/purge`} class="inline">
                           <button class="btn-danger" type="submit">
-                            Purge
+                            {t('connections.purge')}
                           </button>
                         </form>
                         <form method="post" action={`${base}/subscriptions/${sub.id}/unfollow`} class="inline">
                           <button class="btn-danger" type="submit">
-                            Unfollow
+                            {t('connections.unfollow')}
                           </button>
                         </form>
                       </div>
@@ -911,28 +919,24 @@ const ConnectionFeedPage: FC<
             </table>
           </div>
         )}
-        <p class="muted">
-          Each pull deletes entries older than the days you keep, and all but the newest entries you keep. Anything they stop
-          sharing is deleted too, whatever these settings say. A connection never uses more than{' '}
-          {MAX_STORED_ENTRIES_PER_CONNECTION.toLocaleString('en')} entries. The Feed page pulls when someone opens it.
-        </p>
+        <p class="muted">{t('connections.limits_note', { max: MAX_STORED_ENTRIES_PER_CONNECTION.toLocaleString('en') })}</p>
       </section>
 
       <section class="fed-section">
-        <p class="eyebrow">Views they share</p>
+        <p class="eyebrow">{t('connections.their_views')}</p>
         {p.theirViews === null ? (
-          <article class="notice">Couldn’t reach {p.connection.householdName} just now. Try again later.</article>
+          <article class="notice">{t('connections.their_views_unreachable', { name: p.connection.householdName })}</article>
         ) : p.theirViews.length === 0 ? (
-          <p class="muted">{p.connection.householdName} isn’t sharing any views yet.</p>
+          <p class="muted">{t('connections.their_views_none', { name: p.connection.householdName })}</p>
         ) : (
           <div class="data-table cards">
             <table>
               <thead>
                 <tr>
-                  <th>View</th>
-                  <th>Items</th>
-                  <th class="hide-sm">A month</th>
-                  <th>Follow</th>
+                  <th>{t('connections.view')}</th>
+                  <th>{t('overview.items')}</th>
+                  <th class="hide-sm">{t('connections.a_month')}</th>
+                  <th>{t('connections.follow')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -941,17 +945,17 @@ const ConnectionFeedPage: FC<
                     <td>
                       <strong>{v.name}</strong>
                     </td>
-                    <td class="num" data-label="Items">
+                    <td class="num" data-label={t('overview.items')}>
                       {v.itemCount}
                     </td>
-                    <td class="num hide-sm" data-label="A month">
-                      ≈ {perMonth(v.recent, 'activities')} entries
+                    <td class="num hide-sm" data-label={t('connections.a_month')}>
+                      {t('connections.month_entries', { count: perMonth(v.recent, 'activities') })}
                       <br />
                       <small class="muted">≈ {formatBytes(perMonth(v.recent, 'bytes'))}</small>
                     </td>
-                    <td class="card-stack" data-label="Follow">
+                    <td class="card-stack" data-label={t('connections.follow')}>
                       {followed.has(v.id) ? (
-                        <span class="pill done">Following</span>
+                        <span class="pill done">{t('connections.following')}</span>
                       ) : (
                         <form method="post" action={`${base}/subscriptions`} class="sub-settings">
                           <input type="hidden" name="viewId" value={String(v.id)} />
@@ -960,10 +964,13 @@ const ConnectionFeedPage: FC<
                             days={DEFAULT_RETENTION_DAYS}
                             entries={DEFAULT_MAX_ENTRIES}
                           />
-                          <button type="submit">Follow</button>
+                          <button type="submit">{t('connections.follow')}</button>
                           <small class="muted">
-                            ≈ {formatBytes(estimateBytes(v.recent, DEFAULT_RETENTION_DAYS, DEFAULT_MAX_ENTRIES))} kept at{' '}
-                            {DEFAULT_RETENTION_DAYS} days and {DEFAULT_MAX_ENTRIES} entries
+                            {t('connections.kept_estimate', {
+                              size: formatBytes(estimateBytes(v.recent, DEFAULT_RETENTION_DAYS, DEFAULT_MAX_ENTRIES)),
+                              days: DEFAULT_RETENTION_DAYS,
+                              entries: DEFAULT_MAX_ENTRIES,
+                            })}
                           </small>
                         </form>
                       )}
@@ -976,7 +983,7 @@ const ConnectionFeedPage: FC<
         )}
       </section>
       <p class="back-link">
-        <a href="/connections">← Connections</a>
+        <a href="/connections">{t('connections.back')}</a>
       </p>
     </>
   );
@@ -1000,12 +1007,13 @@ async function renderFeedSettings(c: Context<AppEnv>, ctx: ActiveContext, flash:
   ]);
   return page(
     c,
-    `Feed · ${ctx.row.householdName}`,
+    c.get('i18n').t('connections.feed_title', { name: ctx.row.householdName }),
     <ConnectionFeedPage connection={ctx.row} subscriptions={subscriptions} theirViews={theirViews} {...flash} />,
   );
 }
 
-const SETTINGS_ERROR = `Pull every 15 minutes, hourly or daily, and keep entries for 1–${MAX_RETENTION_DAYS} days and ${MIN_MAX_ENTRIES}–${MAX_STORED_ENTRIES_PER_CONNECTION.toLocaleString('en')} entries.`;
+const settingsError = ({ t }: Translator) =>
+  t('connections.error_settings', { days: MAX_RETENTION_DAYS, min: MIN_MAX_ENTRIES, max: MAX_STORED_ENTRIES_PER_CONNECTION.toLocaleString('en') });
 
 function parseSettings(body: Record<string, unknown>): SubscriptionSettings | null {
   const read = (k: string) => (typeof body[k] === 'string' && /^\d{1,6}$/.test(body[k] as string) ? Number(body[k]) : NaN);
@@ -1029,16 +1037,16 @@ connections.post('/connections/:id/subscriptions', async (c) => {
   const body = await c.req.parseBody();
   const settings = parseSettings(body);
   const viewId = typeof body['viewId'] === 'string' && /^\d{1,15}$/.test(body['viewId']) ? Number(body['viewId']) : 0;
-  if (!settings || !isId(viewId)) return renderFeedSettings(c, ctx, { error: SETTINGS_ERROR });
+  if (!settings || !isId(viewId)) return renderFeedSettings(c, ctx, { error: settingsError(c.get('i18n')) });
   // Their current list, not the form's word for it: the view must still exist, and its name comes from them.
   const theirViews = federationOffline(c.env) ? null : await fetchSharedViews(ctx.identity, ctx.settings, ctx.row);
   if (!theirViews) {
-    return renderFeedSettings(c, ctx, { error: `Couldn’t reach ${ctx.row.householdName} to follow that view. Nothing changed.` }, null);
+    return renderFeedSettings(c, ctx, { error: c.get('i18n').t('connections.error_follow_unreachable', { name: ctx.row.householdName }) }, null);
   }
   const view = theirViews.find((v) => v.id === viewId);
-  if (!view) return renderFeedSettings(c, ctx, { error: 'They no longer share that view.' }, theirViews);
+  if (!view) return renderFeedSettings(c, ctx, { error: c.get('i18n').t('connections.error_view_gone') }, theirViews);
   const created = await createSubscription(c.env.DB, { connectionId: ctx.row.id, viewId, viewName: view.name, ...settings });
-  if (!created) return renderFeedSettings(c, ctx, { error: 'You already follow that view.' }, theirViews);
+  if (!created) return renderFeedSettings(c, ctx, { error: c.get('i18n').t('connections.error_already_following') }, theirViews);
   return c.redirect(`/connections/${ctx.row.id}/feed`);
 });
 
@@ -1048,7 +1056,7 @@ connections.post('/connections/:id/subscriptions/:sid', async (c) => {
   const sub = await getSubscription(c.env.DB, ctx.row.id, Number(c.req.param('sid')));
   if (!sub) return c.redirect(`/connections/${ctx.row.id}/feed`);
   const settings = parseSettings(await c.req.parseBody());
-  if (!settings) return renderFeedSettings(c, ctx, { error: SETTINGS_ERROR });
+  if (!settings) return renderFeedSettings(c, ctx, { error: settingsError(c.get('i18n')) });
   await updateSubscription(c.env.DB, sub.id, settings);
   await applyLifecycle(c.env.DB, { ...sub, ...settings }); // tighter limits free the space now, not at the next pull
   return c.redirect(`/connections/${ctx.row.id}/feed`);
