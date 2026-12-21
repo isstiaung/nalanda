@@ -29,10 +29,11 @@ import { isPlayable } from '../lib/plays';
 import { shareVisibility } from '../lib/share';
 import {
   ColumnsMenu,
+  formatName,
   ItemGrid,
   ItemTable,
-  PaidTotals,
   Pagination,
+  PaidTotals,
   shareScopeLabel,
 } from '../views/components';
 import { BulkBar, BulkNotice } from '../views/bulk';
@@ -483,7 +484,7 @@ libraries.get('/libraries/:id', async (c) => {
               selected={ownedSel}
             />
             {formatChoices.length ? (
-              <FilterGroup label={t('filter.format')} name="format" options={formatChoices.map((f) => [f.code, f.label] as const)} selected={formatsSel} />
+              <FilterGroup label={t('filter.format')} name="format" options={formatChoices.map((f) => [f.code, formatName(i18n, f.code)] as const)} selected={formatsSel} />
             ) : null}
             <div class="filter-fields">
               {/* "Read by" is reading too: not for a view of games and records only, unless it is already applied */}

@@ -102,8 +102,8 @@ wants.get('/wants', async (c) => {
             <Fill
               text={t('wants.empty')}
               with={{
-                wantToRead: <strong>{t('wants.want_to_read')}</strong>,
-                want: <strong>{t('wants.want')}</strong>,
+                wantToRead: <strong>{t('wantbar.read')}</strong>,
+                want: <strong>{t('wantbar.want')}</strong>,
                 add: <a href="/add">{t('nav.add')}</a>,
               }}
             />

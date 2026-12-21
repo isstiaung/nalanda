@@ -275,7 +275,8 @@ add.get('/add/review', async (c) => {
     scanQueueOwner(c.env.SESSION_SECRET ?? '', c.get('user')),
   ]);
   const [held] = result.candidates[0] ? await catalogMatches(c.env.DB, [result.candidates[0]]) : [null];
-  return c.html(
+  return partial(
+    c,
     <ReviewEntry
       barcode={barcode}
       scannedAt={SCANNED_AT.test(scanned) ? scanned : null}
