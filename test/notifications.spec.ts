@@ -15,7 +15,7 @@ import {
   unreadCounts,
   type NewRemoteActivity,
 } from '../src/db/federation';
-import { createItem, createLibrary, createUser } from '../src/db/queries';
+import { createItem, createLibrary, createUser, updateSiteSettings } from '../src/db/queries';
 import type { Bindings } from '../src/env';
 import { budgeted, isBudgetSpent } from '../src/federation/budget';
 import { receiveDirected } from '../src/federation/directed';
@@ -374,5 +374,42 @@ describe('new feed activity', () => {
     await a.visit('/feed', me.cookie); // waits for the background pull too
 
     expect((await unreadCounts(env.DB, me.id)).feed).toBe(1);
+  });
+});
+
+describe('the sentences', () => {
+  const list = (page: string) =>
+    [...page.matchAll(/<li(?: class="unread")?><a href="\/feed">(?:<span class="sr-only">[^<]*<\/span>)?(.*?)<\/a>/g)].map((m) => m[1]);
+
+  it('say each kind once, with a title or without, and in the reader’s language with what a household sent still escaped (§16 #93)', async () => {
+    const me = await person('admin');
+    const said: [string, string | null, string][] = [
+      ['connection_request', null, '<strong>R&amp;B</strong> wants to connect — confirm or decline'],
+      ['connection_accepted', null, '<strong>R&amp;B</strong> accepted — you&#39;re connected'],
+      ['connection_declined', null, '<strong>R&amp;B</strong> declined to connect'],
+      ['connection_withdrawn', null, '<strong>R&amp;B</strong> withdrew their request to connect'],
+      ['disconnected', null, '<strong>R&amp;B</strong> disconnected'],
+      ['borrow_request', '<i>T', '<strong>R&amp;B</strong> asked to borrow <em>&lt;i&gt;T</em>'],
+      ['borrow_request', null, '<strong>R&amp;B</strong> asked to borrow a book'],
+      ['borrow_withdrawn', 'T', '<strong>R&amp;B</strong> withdrew their request for <em>T</em>'],
+      ['borrow_accepted', 'T', '<strong>R&amp;B</strong> lent you <em>T</em>'],
+      ['borrow_declined', 'T', '<strong>R&amp;B</strong> declined your request for <em>T</em>'],
+      ['returned', 'T', '<strong>R&amp;B</strong> marked <em>T</em> as returned'],
+      ['comment', 'T', '<strong>R&amp;B</strong> commented on <em>T</em>'],
+      ['comment', null, '<strong>R&amp;B</strong> commented on a review'],
+      ['recommendation', 'T', '<strong>R&amp;B</strong> recommended <em>T</em> to you'],
+      ['recommendation', null, '<strong>R&amp;B</strong> recommended something to you'],
+    ];
+    for (const [kind, subject] of said) {
+      await env.DB.prepare('INSERT INTO notifications (kind, household_name, subject, href) VALUES (?1, ?2, ?3, ?4)').bind(kind, 'R&B', subject, '/feed').run();
+    }
+    const shown = async () => list(await (await a.visit('/notifications', me.cookie)).text());
+    expect((await shown()).reverse()).toEqual(said.map(([, , text]) => text));
+
+    await updateSiteSettings(env.DB, { language: 'hi' });
+    const hindi = (await shown()).reverse();
+    expect(hindi).toHaveLength(said.length);
+    expect(hindi[5]).toBe('<strong>R&amp;B</strong> ने उधार माँगा: <em>&lt;i&gt;T</em>');
+    for (const text of hindi) expect(text!.replace(/<(strong|em)>.*?<\/\1>/g, '')).not.toMatch(/[A-Za-z]/);
   });
 });

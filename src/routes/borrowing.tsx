@@ -36,7 +36,9 @@ import { borrowAccept, borrowDecline, borrowRequest, borrowWithdraw, type Direct
 import { federationOffline, OFFLINE_NOTICE } from '../federation/offline';
 import { pushNow, pushQueued } from '../federation/outbox';
 import { DiscogsAttribution, discogsLink } from '../views/attribution';
-import { CoverFallback, DetailsList, MEDIA_LABEL, Pagination, stars } from '../views/components';
+import type { StringKey } from '../i18n';
+import { CoverFallback, DetailsList, Pagination, stars } from '../views/components';
+import { mediaLabel, useI18n } from '../views/i18n';
 import { cspAllowImages } from '../lib/csp';
 import { page, PullNews, todayOf } from '../views/layout';
 import { ledgerDate } from '../lib/dates';
@@ -108,12 +110,13 @@ function parseShelf(value: unknown): Shelf | null {
 }
 
 export const TheirCover: FC<{ baseUrl: string; coverKey: string | null; title: string; mediaType: ShelfItem['mediaType'] }> = (p) => {
+  const { t } = useI18n();
   const url = coverUrl(p.baseUrl, p.coverKey);
   return url ? (
     <img
       class="cover-img"
       src={url}
-      alt={`Cover of ${p.title}`}
+      alt={t('cover.alt', { title: p.title })}
       loading="lazy"
       referrerpolicy="no-referrer"
       data-fallback={p.mediaType}
@@ -124,11 +127,10 @@ export const TheirCover: FC<{ baseUrl: string; coverKey: string | null; title: s
 };
 
 /** A notice, not an error: a household being offline is ordinary, and vermilion stays for circulation and danger. */
-const Unreachable: FC<{ connection: Connection; offline: boolean }> = ({ connection, offline }) => (
-  <article class="notice">
-    {offline ? OFFLINE_NOTICE : <>Couldn’t reach {connection.householdName} just now. Their library may be offline — try again later.</>}
-  </article>
-);
+const Unreachable: FC<{ connection: Connection; offline: boolean }> = ({ connection, offline }) => {
+  const { t } = useI18n();
+  return <article class="notice">{offline ? OFFLINE_NOTICE : t('household.unreachable', { household: connection.householdName })}</article>;
+};
 
 type Match = { view: number; item: ShelfItem };
 
@@ -150,9 +152,10 @@ function parseMatches(value: unknown): Match[] | null {
 borrowing.get('/households/find', async (c) => {
   const ctx = await enabled(c);
   if (!ctx) return c.notFound();
+  const { t } = c.get('i18n');
   const title = c.req.query('title')?.trim().slice(0, MAX_FIND_TITLE) ?? '';
-  const type = MEDIA_TYPES.find((t) => t === c.req.query('type'));
-  if (!title || !type) return c.text('Nothing to look for.', 400);
+  const type = MEDIA_TYPES.find((m) => m === c.req.query('type'));
+  if (!title || !type) return c.text(t('find.no_title'), 400);
   const households = (await listConnections(c.env.DB)).filter((h) => h.status === 'active');
   const path = `/federation/find?${new URLSearchParams({ type, title })}`;
   const answers = await Promise.all(households.map(async (h) => ({ h, ...(await readFromHousehold(ctx, h, path, parseMatches)) })));
@@ -172,7 +175,7 @@ borrowing.get('/households/find', async (c) => {
                 <small class="muted">
                   {[item.creators, h.householdName].filter(Boolean).join(' · ')}
                 </small>
-                {item.available ? <span class="pill done">Available</span> : <span class="pill lent">Out</span>}
+                {item.available ? <span class="pill done">{t('household.available')}</span> : <span class="pill lent">{t('household.out')}</span>}
               </li>
             )),
           )}
@@ -182,10 +185,10 @@ borrowing.get('/households/find', async (c) => {
         <p class="muted">{OFFLINE_NOTICE}</p>
       ) : (
         <>
-          {!households.length ? <p class="muted">No household is connected.</p> : null}
-          {without.length ? <p class="muted">Not on a shelf shared by {names(without)}.</p> : null}
-          {old.length ? <p class="muted">Can’t be asked until they update Nalanda: {names(old)}.</p> : null}
-          {silent.length ? <p class="muted">Didn’t answer just now: {names(silent)}.</p> : null}
+          {!households.length ? <p class="muted">{t('find.none_connected')}</p> : null}
+          {without.length ? <p class="muted">{t('find.not_shared', { households: names(without) })}</p> : null}
+          {old.length ? <p class="muted">{t('find.old_version', { households: names(old) })}</p> : null}
+          {silent.length ? <p class="muted">{t('find.no_answer', { households: names(silent) })}</p> : null}
         </>
       )}
     </>,
@@ -197,6 +200,7 @@ borrowing.get('/households/:id', async (c) => {
   const ctx = await enabled(c);
   const connection = ctx ? await household(c) : null;
   if (!ctx || !connection) return c.notFound();
+  const { t, n } = c.get('i18n');
   const { value: views } = await readFromHousehold(ctx, connection, '/federation/views', parseSharedViews);
   return page(
     c,
@@ -205,25 +209,25 @@ borrowing.get('/households/:id', async (c) => {
       <div class="page-head">
         <div>
           <h1>{connection.householdName}</h1>
-          <span class="sub">SHARED SHELVES</span>
+          <span class="sub">{t('household.sub')}</span>
         </div>
       </div>
       {views === null ? (
         <Unreachable connection={connection} offline={ctx.offline} />
       ) : views.length === 0 ? (
-        <p class="muted">{connection.householdName} isn’t sharing any shelves.</p>
+        <p class="muted">{t('household.none_shared', { household: connection.householdName })}</p>
       ) : (
         <ul class="household-list">
           {views.map((v) => (
             <li>
               <a href={`/households/${connection.id}/views/${v.id}`}>{v.name}</a>
-              <small class="muted">{v.itemCount} items</small>
+              <small class="muted">{n('household.items', v.itemCount)}</small>
             </li>
           ))}
         </ul>
       )}
       <p class="back-link">
-        <a href="/borrowed">← Borrowed</a>
+        <a href="/borrowed">{t('household.back_borrowed')}</a>
       </p>
     </>,
   );
@@ -235,6 +239,7 @@ borrowing.get('/households/:id/views/:viewId', async (c) => {
   const connection = ctx ? await household(c) : null;
   const viewId = digits(c.req.param('viewId'));
   if (!ctx || !connection || !viewId) return c.notFound();
+  const { t, n } = c.get('i18n');
   const pageNum = digits(c.req.query('page')) ?? 1;
   const { status, value: shelf } = await readFromHousehold(ctx, connection, `/federation/shelf?view=${viewId}&page=${pageNum}`, parseShelf);
   const base = `/households/${connection.id}/views/${viewId}`;
@@ -248,12 +253,12 @@ borrowing.get('/households/:id/views/:viewId', async (c) => {
           <h1>{shelf?.name ?? connection.householdName}</h1>
           <span class="sub">
             {connection.householdName.toUpperCase()}
-            {shelf ? ` · ${shelf.total} ${shelf.total === 1 ? 'ITEM' : 'ITEMS'}` : status === 404 ? ' · NO LONGER SHARED' : ' · UNREACHABLE'}
+            {` · ${shelf ? n('shelf.sub', shelf.total) : t(status === 404 ? 'household.sub_gone' : 'household.sub_unreachable')}`}
           </span>
         </div>
       </div>
       {status === 404 ? (
-        <p class="muted">{connection.householdName} no longer shares this shelf.</p>
+        <p class="muted">{t('household.shelf_gone', { household: connection.householdName })}</p>
       ) : !shelf ? (
         <Unreachable connection={connection} offline={ctx.offline} />
       ) : (
@@ -270,14 +275,14 @@ borrowing.get('/households/:id/views/:viewId', async (c) => {
                   <span class="mline">
                     {item.rating ? <span class="rating">{stars(item.rating)}</span> : null}
                     {item.available ? (
-                      <span class="pill done">Available</span>
+                      <span class="pill done">{t('household.available')}</span>
                     ) : item.inCollection ? (
-                      <span class="pill lent">Out</span>
+                      <span class="pill lent">{t('household.out')}</span>
                     ) : (
-                      <span class="pill ghost">Not owned</span>
+                      <span class="pill ghost">{t('pill.not_owned')}</span>
                     )}
                     {/* their household wants it (§16 #53) — a boolean from them, rendered as our own fixed text */}
-                    {item.wanted && !item.inCollection ? <span class="pill wanted">Wanted</span> : null}
+                    {item.wanted && !item.inCollection ? <span class="pill wanted">{t('pill.wanted')}</span> : null}
                   </span>
                 </div>
               </a>
@@ -299,6 +304,8 @@ borrowing.get('/households/:id/views/:viewId/items/:itemId', async (c) => {
   const connection = ctx ? await household(c) : null;
   const viewId = digits(c.req.param('viewId'));
   const itemId = digits(c.req.param('itemId'));
+  const i18n = c.get('i18n');
+  const { t } = i18n;
   if (!ctx || !connection || !viewId || !itemId) return c.notFound();
   const { status, value: item } = await readFromHousehold(ctx, connection, `/federation/item?view=${viewId}&id=${itemId}`, parseItemDetail);
   const back = `/households/${connection.id}/views/${viewId}`;
@@ -310,12 +317,12 @@ borrowing.get('/households/:id/views/:viewId/items/:itemId', async (c) => {
         <div class="page-head">
           <div>
             <h1>{connection.householdName}</h1>
-            <span class="sub">{status === 404 ? 'NO LONGER SHARED' : 'UNREACHABLE'}</span>
+            <span class="sub">{t(status === 404 ? 'household.sub_gone' : 'household.sub_unreachable')}</span>
           </div>
         </div>
-        {status === 404 ? <p class="muted">That book isn’t on a shelf they share any more.</p> : <Unreachable connection={connection} offline={ctx.offline} />}
+        {status === 404 ? <p class="muted">{t('household.item_gone')}</p> : <Unreachable connection={connection} offline={ctx.offline} />}
         <p class="back-link">
-          <a href={back}>← back to the shelf</a>
+          <a href={back}>{t('household.back_shelf')}</a>
         </p>
       </>,
     );
@@ -338,19 +345,19 @@ borrowing.get('/households/:id/views/:viewId/items/:itemId', async (c) => {
         </hgroup>
         {item.tags.length ? (
           <p>
-            {item.tags.map((t) => (
-              <span class="tag">{t}</span>
+            {item.tags.map((tag) => (
+              <span class="tag">{tag}</span>
             ))}
           </p>
         ) : null}
         <dl class="props">
-          <dt>From</dt>
+          <dt>{t('household.from')}</dt>
           <dd>{connection.householdName}</dd>
-          <dt>Type</dt>
-          <dd>{MEDIA_LABEL[item.mediaType]}</dd>
+          <dt>{t('item.type')}</dt>
+          <dd>{mediaLabel(i18n, item.mediaType)}</dd>
           {item.rating ? (
             <>
-              <dt>Rating</dt>
+              <dt>{t('item.rating')}</dt>
               <dd>
                 <span class="rating">{stars(item.rating)}</span>
               </dd>
@@ -358,19 +365,19 @@ borrowing.get('/households/:id/views/:viewId/items/:itemId', async (c) => {
           ) : null}
           {item.readCount !== null && item.readCount >= 2 ? (
             <>
-              <dt>Read</dt>
-              <dd class="mono">{item.readCount} times</dd>
+              <dt>{t('share.read')}</dt>
+              <dd class="mono">{t('share.read_times', { count: item.readCount })}</dd>
             </>
           ) : null}
           {item.published ? (
             <>
-              <dt>Published</dt>
+              <dt>{t('item.published')}</dt>
               <dd>{item.published}</dd>
             </>
           ) : null}
           {item.publisher ? (
             <>
-              <dt>Publisher</dt>
+              <dt>{t('item.publisher')}</dt>
               <dd>{item.publisher}</dd>
             </>
           ) : null}
@@ -378,7 +385,7 @@ borrowing.get('/households/:id/views/:viewId/items/:itemId', async (c) => {
         {item.description ? <p class="prewrap">{item.description}</p> : null}
         {Object.keys(item.details).length ? (
           <div class="detail-section">
-            <p class="eyebrow">Details</p>
+            <p class="eyebrow">{t('item.details')}</p>
             <DetailsList details={item.details} fromConnection />
           </div>
         ) : null}
@@ -386,12 +393,12 @@ borrowing.get('/households/:id/views/:viewId/items/:itemId', async (c) => {
         {item.reviews?.length ? (
           // §16 #45: their household shares names — everyone's rating and review, names as escaped text
           <div class="detail-section">
-            <p class="eyebrow">Their ratings and reviews</p>
+            <p class="eyebrow">{t('household.ratings_reviews')}</p>
             <ol class="member-reviews">
               {item.reviews.map((r) => (
                 <li>
                   <p class="review-by">
-                    <span class="reviewer">{r.by ?? 'A member'}</span>
+                    <span class="reviewer">{r.by ?? t('share.a_member')}</span>
                     {r.rating ? <span class="rating">{stars(r.rating)}</span> : null}
                   </p>
                   {r.review ? <p class="prewrap">{r.review}</p> : null}
@@ -401,14 +408,14 @@ borrowing.get('/households/:id/views/:viewId/items/:itemId', async (c) => {
           </div>
         ) : item.review ? (
           <div class="detail-section">
-            <p class="eyebrow">Their review</p>
+            <p class="eyebrow">{t('household.review')}</p>
             <p class="prewrap">{item.review}</p>
           </div>
         ) : null}
         <div class={item.available ? 'circulation free' : 'circulation'}>
-          <p class="eyebrow">Borrowing</p>
+          <p class="eyebrow">{t('household.borrowing')}</p>
           {asked ? (
-            <p class="muted">You’ve asked to borrow this. It’s on your Borrowed page.</p>
+            <p class="muted">{t('household.asked')}</p>
           ) : item.available ? (
             <form method="post" action={`/households/${connection.id}/requests`} class="request-form">
               <input type="hidden" name="viewId" value={String(viewId)} />
@@ -417,21 +424,19 @@ borrowing.get('/households/:id/views/:viewId/items/:itemId', async (c) => {
                 name="note"
                 rows={2}
                 maxlength={MAX_BORROW_NOTE_CHARS}
-                placeholder="A note for them (optional)"
-                aria-label="Note"
+                placeholder={t('household.note_placeholder')}
+                aria-label={t('household.note')}
               ></textarea>
-              <button type="submit">Ask to borrow</button>
+              <button type="submit">{t('household.ask')}</button>
             </form>
           ) : item.inCollection ? (
-            <p class="muted">Every copy is out right now.</p>
+            <p class="muted">{t('household.all_out')}</p>
           ) : (
-            <p class="muted">
-              {item.wanted ? 'Wanted, not on their shelves yet' : 'In their catalogue, not on their shelves'} — nothing to lend.
-            </p>
+            <p class="muted">{t(item.wanted ? 'household.wanted_nothing' : 'household.catalogued_nothing')}</p>
           )}
         </div>
         <p class="back-link">
-          <a href={back}>← back to the shelf</a>
+          <a href={back}>{t('household.back_shelf')}</a>
         </p>
       </div>
     </article>,
@@ -443,6 +448,7 @@ borrowing.post('/households/:id/requests', async (c) => {
   const ctx = await enabled(c);
   const connection = ctx ? await household(c) : null;
   if (!ctx || !connection) return c.notFound();
+  const { t } = c.get('i18n');
   const form = await c.req.parseBody();
   const viewId = digits(form['viewId']);
   const itemId = digits(form['itemId']);
@@ -451,7 +457,7 @@ borrowing.post('/households/:id/requests', async (c) => {
   // this household's own daily limit of messages to them, kept as comments and recommendations keep it — before
   // asking them anything, so a request past it is neither sent nor queued
   if ((await sentToday(c.env.DB, connection.id)) >= MAX_SENT_PER_DAY) {
-    return renderBorrowed(c, ctx, { error: `You’ve sent ${connection.householdName} as many messages as one day allows. Try again tomorrow.` });
+    return renderBorrowed(c, ctx, { error: t('household.day_limit', { household: connection.householdName }) });
   }
   if (ctx.offline) return renderBorrowed(c, ctx, { error: OFFLINE_NOTICE }); // neither asked nor queued (§16 #92)
 
@@ -460,9 +466,7 @@ borrowing.post('/households/:id/requests', async (c) => {
   const item = res?.status === 200 ? parseItemDetail(res.body) : null;
   if (!item || !item.available) {
     return renderBorrowed(c, ctx, {
-      error: item
-        ? `That book isn’t available from ${connection.householdName} right now.`
-        : `Couldn’t reach ${connection.householdName} to ask. Nothing was sent.`,
+      error: t(item ? 'household.not_available' : 'household.not_sent', { household: connection.householdName }),
     });
   }
   if (await hasPendingOutgoing(c.env.DB, connection.id, item.id, item.stamp)) return c.redirect('/borrowed');
@@ -493,7 +497,7 @@ borrowing.post('/households/:id/requests', async (c) => {
   // refused in their inbox's own words: declined here and gone from the outbox; anything else — delivered, or an
   // answer that settles nothing — leaves the request waiting on its page
   if ((await pushNow(c, ctx.identity, ctx.settings, connection, message)) === 'refused') {
-    return renderBorrowed(c, ctx, { error: `${connection.householdName} couldn’t take that request: the book isn’t available any more.` });
+    return renderBorrowed(c, ctx, { error: t('household.refused', { household: connection.householdName }) });
   }
   return c.redirect('/borrowed');
 });
@@ -558,11 +562,11 @@ async function moveAndTell(
 
 // ---------- the Borrowed page ----------
 
-const STATUS_PILL: Record<BorrowStatus, [string, string]> = {
-  pending: ['pill', 'Waiting'],
-  accepted: ['pill done', 'Lent to you'],
-  declined: ['pill dropped', 'Declined'],
-  withdrawn: ['pill ghost', 'Withdrawn'],
+const STATUS_PILL: Record<BorrowStatus, [string, StringKey]> = {
+  pending: ['pill', 'borrowed.status_waiting'],
+  accepted: ['pill done', 'borrowed.status_lent'],
+  declined: ['pill dropped', 'borrowed.status_declined'],
+  withdrawn: ['pill ghost', 'borrowed.status_withdrawn'],
 };
 
 /**
@@ -582,41 +586,38 @@ async function renderBorrowed(c: Context<AppEnv>, ctx: Enabled | null, flash: { 
   const households = connections.filter((row) => row.status === 'active');
   const waiting = requests.filter((r) => r.status === 'pending').length;
   const todayStr = todayOf(c);
+  const { t } = c.get('i18n');
 
   return page(
     c,
-    'Borrowed',
+    t('nav.borrowed'),
     <>
       {/* opening this page no longer pulls connections' outboxes itself — a GET writes nothing (§16 #120): it asks, once shown */}
       {ctx && !ctx.offline ? <PullNews back="/borrowed" /> : null}
       <div class="page-head">
         <div>
-          <h1>Borrowed</h1>
+          <h1>{t('nav.borrowed')}</h1>
           <span class="sub">
-            {plain.length} FROM PEOPLE
-            {ctx ? (
-              <>
-                {' '}
-                · {now.length} FROM CONNECTIONS · {waiting} WAITING
-              </>
-            ) : null}
+            {ctx
+              ? t('borrowed.sub_connected', { people: plain.length, connections: now.length, waiting })
+              : t('borrowed.sub', { people: plain.length })}
           </span>
         </div>
       </div>
       {flash.error ? <p class="error" role="alert">{flash.error}</p> : null}
 
       <section>
-        <p class="eyebrow">From people</p>
+        <p class="eyebrow">{t('borrowed.from_people')}</p>
         {plain.length ? (
           <div class="data-table cards">
             <table>
               <thead>
                 <tr>
-                  <th>Item</th>
-                  <th>From</th>
-                  <th class="hide-sm">Since</th>
-                  <th>Due back</th>
-                  <th class="actions-cell"><span class="sr-only">Actions</span></th>
+                  <th>{t('trash.item')}</th>
+                  <th>{t('household.from')}</th>
+                  <th class="hide-sm">{t('loans.since')}</th>
+                  <th>{t('borrowed.due_back')}</th>
+                  <th class="actions-cell"><span class="sr-only">{t('trash.actions')}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -629,26 +630,26 @@ async function renderBorrowed(c: Context<AppEnv>, ctx: Enabled | null, flash: { 
                           <strong>{b.itemTitle}</strong>
                         </a>
                       </td>
-                      <td data-label="From">
+                      <td data-label={t('household.from')}>
                         {b.lender}
                         {b.contact ? <small class="muted"> · {b.contact}</small> : null}
                       </td>
-                      <td class="date hide-sm" data-label="Since">
+                      <td class="date hide-sm" data-label={t('loans.since')}>
                         {b.borrowedOn}
                       </td>
-                      <td class="date due-cell" data-label="Due back">
+                      <td class="date due-cell" data-label={t('borrowed.due_back')}>
                         <span>{b.dueOn ?? '—'}</span>
                         {overdue ? (
                           <>
                             {' '}
-                            <span class="pill overdue">Overdue</span>
+                            <span class="pill overdue">{t('pill.overdue')}</span>
                           </>
                         ) : null}
                       </td>
                       <td class="actions-cell">
                         <form method="post" action={`/borrows/${b.id}/return`}>
                           <button type="submit" class="btn">
-                            Mark returned
+                            {t('item.mark_returned')}
                           </button>
                         </form>
                       </td>
@@ -659,21 +660,21 @@ async function renderBorrowed(c: Context<AppEnv>, ctx: Enabled | null, flash: { 
             </table>
           </div>
         ) : (
-          <p class="muted">Nothing borrowed from anyone. Record a borrow on a book’s page once it is in the catalog as Not owned.</p>
+          <p class="muted">{t('borrowed.empty')}</p>
         )}
       </section>
 
       {plainPast.length ? (
         <section>
-          <p class="eyebrow">Returned to people</p>
+          <p class="eyebrow">{t('borrowed.returned_people')}</p>
           <div class="data-table">
             <table>
               <thead>
                 <tr>
-                  <th>Item</th>
-                  <th>From</th>
-                  <th class="hide-sm">Borrowed</th>
-                  <th>Returned</th>
+                  <th>{t('trash.item')}</th>
+                  <th>{t('household.from')}</th>
+                  <th class="hide-sm">{t('borrowed.borrowed_on')}</th>
+                  <th>{t('loans.returned')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -696,16 +697,16 @@ async function renderBorrowed(c: Context<AppEnv>, ctx: Enabled | null, flash: { 
       {ctx ? (
         <>
       <section>
-        <p class="eyebrow">From connections</p>
+        <p class="eyebrow">{t('borrowed.from_connections')}</p>
         {now.length ? (
           <div class="data-table">
             <table>
               <thead>
                 <tr>
-                  <th>Book</th>
-                  <th>From</th>
-                  <th class="hide-sm">Since</th>
-                  <th>Due</th>
+                  <th>{t('media.book')}</th>
+                  <th>{t('household.from')}</th>
+                  <th class="hide-sm">{t('loans.since')}</th>
+                  <th>{t('item.due')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -721,7 +722,7 @@ async function renderBorrowed(c: Context<AppEnv>, ctx: Enabled | null, flash: { 
                       {b.dueOn && b.dueOn < todayStr ? (
                         <>
                           {' '}
-                          <span class="pill overdue">Overdue</span>
+                          <span class="pill overdue">{t('pill.overdue')}</span>
                         </>
                       ) : null}
                     </td>
@@ -731,22 +732,22 @@ async function renderBorrowed(c: Context<AppEnv>, ctx: Enabled | null, flash: { 
             </table>
           </div>
         ) : (
-          <p class="muted">Nothing borrowed from connections right now.</p>
+          <p class="muted">{t('borrowed.none_connections')}</p>
         )}
       </section>
 
       <section>
-        <p class="eyebrow">Your requests</p>
+        <p class="eyebrow">{t('borrowed.requests')}</p>
         {requests.length ? (
           <div class="data-table cards">
             <table>
               <thead>
                 <tr>
-                  <th>Book</th>
-                  <th>From</th>
-                  <th class="hide-sm">Asked</th>
-                  <th>Status</th>
-                  <th class="actions-cell"><span class="sr-only">Actions</span></th>
+                  <th>{t('media.book')}</th>
+                  <th>{t('household.from')}</th>
+                  <th class="hide-sm">{t('borrowed.asked_on')}</th>
+                  <th>{t('item.status')}</th>
+                  <th class="actions-cell"><span class="sr-only">{t('trash.actions')}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -755,15 +756,15 @@ async function renderBorrowed(c: Context<AppEnv>, ctx: Enabled | null, flash: { 
                     <td>
                       <strong>{r.itemTitle}</strong>
                     </td>
-                    <td data-label="From">{r.householdName}</td>
-                    <td class="date hide-sm" data-label="Asked">
+                    <td data-label={t('household.from')}>{r.householdName}</td>
+                    <td class="date hide-sm" data-label={t('borrowed.asked_on')}>
                       {ledgerDate(r.createdAt)}
                     </td>
-                    <td data-label="Status">
+                    <td data-label={t('item.status')}>
                       {r.returned ? (
-                        <span class="pill ghost">Returned</span>
+                        <span class="pill ghost">{t('borrowed.status_returned')}</span>
                       ) : (
-                        <span class={STATUS_PILL[r.status][0]}>{STATUS_PILL[r.status][1]}</span>
+                        <span class={STATUS_PILL[r.status][0]}>{t(STATUS_PILL[r.status][1])}</span>
                       )}
                     </td>
                     <td class="actions-cell">
@@ -771,7 +772,7 @@ async function renderBorrowed(c: Context<AppEnv>, ctx: Enabled | null, flash: { 
                         <div class="inline-form">
                           <form method="post" action={`/borrow-requests/${r.id}/withdraw`} class="inline">
                             <button type="submit" class="btn">
-                              Withdraw
+                              {t('borrowed.withdraw')}
                             </button>
                           </form>
                         </div>
@@ -784,15 +785,13 @@ async function renderBorrowed(c: Context<AppEnv>, ctx: Enabled | null, flash: { 
           </div>
         ) : (
           <p class="muted">
-            {households.length
-              ? 'No requests yet. Browse a connected household’s shelves below to ask for a book.'
-              : 'No requests yet. Once this library is connected to another household, you can ask to borrow from its shelves.'}
+            {t(households.length ? 'borrowed.requests_empty' : 'borrowed.requests_unconnected')}
           </p>
         )}
       </section>
 
       <section>
-        <p class="eyebrow">Browse connected households</p>
+        <p class="eyebrow">{t('borrowed.browse')}</p>
         {households.length ? (
           <ul class="household-list">
             {households.map((h) => (
@@ -802,21 +801,21 @@ async function renderBorrowed(c: Context<AppEnv>, ctx: Enabled | null, flash: { 
             ))}
           </ul>
         ) : (
-          <p class="muted">No connected households yet.</p>
+          <p class="muted">{t('borrowed.no_households')}</p>
         )}
       </section>
 
       {returned.length ? (
         <section>
-          <p class="eyebrow">Returned</p>
+          <p class="eyebrow">{t('borrowed.returned')}</p>
           <div class="data-table cards">
             <table>
               <thead>
                 <tr>
-                  <th>Book</th>
-                  <th>From</th>
-                  <th>Returned</th>
-                  <th class="actions-cell"><span class="sr-only">Actions</span></th>
+                  <th>{t('media.book')}</th>
+                  <th>{t('household.from')}</th>
+                  <th>{t('loans.returned')}</th>
+                  <th class="actions-cell"><span class="sr-only">{t('trash.actions')}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -825,15 +824,15 @@ async function renderBorrowed(c: Context<AppEnv>, ctx: Enabled | null, flash: { 
                     <td>
                       <strong>{b.title}</strong>
                     </td>
-                    <td data-label="From">{b.householdName}</td>
-                    <td class="date" data-label="Returned">
+                    <td data-label={t('household.from')}>{b.householdName}</td>
+                    <td class="date" data-label={t('loans.returned')}>
                       {b.returnedOn}
                     </td>
                     <td class="actions-cell">
                       <div class="inline-form">
                         <form method="post" action={`/borrowed/${b.id}/remove`} class="inline">
                           <button type="submit" class="btn">
-                            Remove
+                            {t('shelf.remove')}
                           </button>
                         </form>
                       </div>
@@ -848,7 +847,7 @@ async function renderBorrowed(c: Context<AppEnv>, ctx: Enabled | null, flash: { 
 
       {c.get('user').role === 'admin' ? (
         <p class="muted">
-          <a href="/federation/export.json">Export connections data (JSON)</a>
+          <a href="/federation/export.json">{t('borrowed.export')}</a>
         </p>
       ) : null}
         </>
@@ -869,7 +868,7 @@ borrowing.post('/borrowed/:id/remove', async (c) => {
 /** Connections data as a download for admins: active connections, views, following, comments, borrowing. Never keys. */
 borrowing.get('/federation/export.json', async (c) => {
   if (!(await enabled(c))) return c.notFound();
-  if (c.get('user').role !== 'admin') return c.text('Admins only', 403);
+  if (c.get('user').role !== 'admin') return c.text(c.get('i18n').t('borrowed.admins_only'), 403);
   return c.json(await federationExport(c.env.DB), 200, {
     'content-disposition': 'attachment; filename="nalanda-connections.json"',
   });
@@ -886,6 +885,7 @@ export async function loanRequestsSection(c: Context<AppEnv>): Promise<Child | n
   const pull = ctx.offline ? null : <PullNews back="/loans" />;
   const requests = await pendingIncoming(c.env.DB);
   if (!requests.length) return pull;
+  const { t } = c.get('i18n');
   const free = await availability(
     c.env.DB,
     requests.map((r) => r.item),
@@ -894,15 +894,15 @@ export async function loanRequestsSection(c: Context<AppEnv>): Promise<Child | n
     <>
     {pull}
     <section>
-      <p class="eyebrow">Requests from connections</p>
+      <p class="eyebrow">{t('loans.requests')}</p>
       <div class="data-table cards">
         <table>
           <thead>
             <tr>
-              <th>Item</th>
-              <th>From</th>
-              <th class="hide-sm">Asked</th>
-              <th class="actions-cell"><span class="sr-only">Actions</span></th>
+              <th>{t('trash.item')}</th>
+              <th>{t('household.from')}</th>
+              <th class="hide-sm">{t('borrowed.asked_on')}</th>
+              <th class="actions-cell"><span class="sr-only">{t('trash.actions')}</span></th>
             </tr>
           </thead>
           <tbody>
@@ -919,26 +919,26 @@ export async function loanRequestsSection(c: Context<AppEnv>): Promise<Child | n
                     </>
                   ) : null}
                 </td>
-                <td data-label="From">
+                <td data-label={t('household.from')}>
                   {r.requesterName}
                   <small class="muted"> · {r.householdName}</small>
                 </td>
-                <td class="date hide-sm" data-label="Asked">
+                <td class="date hide-sm" data-label={t('borrowed.asked_on')}>
                   {ledgerDate(r.createdAt)}
                 </td>
                 <td class="actions-cell">
                   <div class="request-actions">
                     {free.get(r.item.id) ? (
                       <form method="post" action={`/borrow-requests/${r.id}/accept`} class="inline-form">
-                        <input type="date" name="dueOn" aria-label="Due date" />
-                        <button type="submit">Lend</button>
+                        <input type="date" name="dueOn" aria-label={t('item.due_date')} />
+                        <button type="submit">{t('item.lend')}</button>
                       </form>
                     ) : (
-                      <small class="muted">No copy free</small>
+                      <small class="muted">{t('loans.no_copy_free')}</small>
                     )}
                     <form method="post" action={`/borrow-requests/${r.id}/decline`} class="inline">
                       <button type="submit" class="btn-danger">
-                        Decline
+                        {t('loans.decline')}
                       </button>
                     </form>
                   </div>
