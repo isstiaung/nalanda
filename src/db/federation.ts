@@ -190,6 +190,11 @@ export async function listConnections(d1: D1Database): Promise<Connection[]> {
   return db(d1).select().from(s.connections).orderBy(asc(s.connections.householdName), asc(s.connections.id));
 }
 
+/** Whether any household is connected now. One call. */
+export async function hasActiveConnection(d1: D1Database): Promise<boolean> {
+  return (await d1.prepare("SELECT 1 FROM connections WHERE status = 'active' LIMIT 1").first()) !== null;
+}
+
 export async function getConnection(d1: D1Database, id: number): Promise<Connection | null> {
   const [row] = await db(d1).select().from(s.connections).where(eq(s.connections.id, id));
   return row ?? null;
@@ -367,6 +372,36 @@ const stillShows = sql`(
       AND EXISTS (SELECT 1 FROM ${s.readingProgress} WHERE ${s.readingProgress.id} = ${s.activityLog.progressId})
       AND coalesce((SELECT ${s.siteSettings.progressToConnections} FROM ${s.siteSettings} WHERE ${s.siteSettings.id} = 1), 1) = 1)
 )`;
+
+/** Matches one view may add to an answer, and one answer may hold: a title asked for has a copy or two, not a page. */
+const FIND_PER_VIEW = 5;
+const FIND_MATCHES = 10;
+
+/** A title as it is compared: up to its subtitle, ASCII lower case — as SQLite's lower() folds the stored side. */
+export const findKey = (title: string): string =>
+  (title.split(/:|\s\(/)[0]!.trim() || title.trim()).replace(/[A-Z]/g, (ch) => ch.toLowerCase());
+
+/**
+ * The owned items called `title` that connections may see, each with a view that holds it (ARCH.md §16 #129): the
+ * same title, or that title and then a subtitle or a bracket. Compared with the title column alone, never the search
+ * index, which matches notes and locations: an answer would say what they hold. One D1 call, however many the views.
+ */
+export async function findInViews(d1: D1Database, title: string, mediaType: MediaType): Promise<Array<{ viewId: number; item: Item }>> {
+  const key = findKey(title);
+  const views = key ? await listConnectionViews(d1) : [];
+  if (!views.length) return [];
+  const stored = sql`lower(${s.items.title})`;
+  const named = sql`(${stored} = ${key} OR substr(${stored}, 1, length(${key}) + 1) = ${key} || ':' OR substr(${stored}, 1, length(${key}) + 2) = ${key} || ' (')`;
+  const queries = views.map((view) =>
+    db(d1).select().from(s.items).where(and(inView(view), eq(s.items.mediaType, mediaType), gt(s.items.copies, 0), named)).orderBy(asc(s.items.id)).limit(FIND_PER_VIEW),
+  );
+  const found = await db(d1).batch(queries as [(typeof queries)[0], ...typeof queries]);
+  const seen = new Set<number>();
+  return found
+    .flatMap((items, i) => items.map((item) => ({ viewId: views[i]!.id, item })))
+    .filter(({ item }) => !seen.has(item.id) && seen.add(item.id))
+    .slice(0, FIND_MATCHES);
+}
 
 export async function listConnectionViews(d1: D1Database): Promise<ConnectionView[]> {
   return db(d1).select().from(s.connectionViews).orderBy(asc(s.connectionViews.name), asc(s.connectionViews.id));

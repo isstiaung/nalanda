@@ -35,6 +35,9 @@
       "bucket_name": "nalanda-covers"
     }
   ],
+  // Reminders of due dates (ARCH.md §16 #130): hourly, so each device hears at nine in its own morning. Without
+  // PUSH_PRIVATE_KEY the run returns at once, touching nothing.
+  "triggers": { "crons": ["0 * * * *"] },
   "observability": {
     "enabled": true
   }

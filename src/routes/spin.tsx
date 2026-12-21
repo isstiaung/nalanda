@@ -8,9 +8,10 @@ import type { FC } from 'hono/jsx';
 import { recordsForTonight, type SpinChoices, type TonightRecord } from '../db/queries';
 import type { AppEnv } from '../env';
 import { ledgerDate } from '../lib/dates';
-import { formatLabel, formatsOf } from '../lib/formats';
+import { formatsOf } from '../lib/formats';
 import { ENGLISH, type Translator } from '../i18n';
 import { anySpinFilter, parseSpinFilters, REST_CHOICES, SPIN_FORMATS, spinFilterParams, type SpinFilters } from '../lib/spin';
+import { formatName } from '../views/components';
 import { useI18n } from '../views/i18n';
 import { page, partial, todayOf } from '../views/layout';
 import { shownPick, TonightList, TonightPick } from './play';
@@ -31,7 +32,7 @@ function restSpan(i18n: Translator, months: number): string {
 export function describeSpin(f: SpinFilters, i18n: Translator = ENGLISH): string {
   const { t } = i18n;
   const parts: string[] = [];
-  if (f.format !== null) parts.push(t('spin.asked_format', { format: formatLabel(f.format) }));
+  if (f.format !== null) parts.push(t('spin.asked_format', { format: formatName(i18n, f.format) }));
   if (f.tag !== null) parts.push(t('spin.asked_tag', { tag: f.tag }));
   if (f.decade !== null) parts.push(t('spin.asked_decade', { decade: f.decade }));
   if (f.rest === 'never') parts.push(t('spin.asked_never'));
@@ -41,8 +42,9 @@ export function describeSpin(f: SpinFilters, i18n: Translator = ENGLISH): string
 
 /** What the page knows of a record, as a line of mono facts: the forms it is held in, its year, and its last play. */
 const RecordFacts: FC<{ record: TonightRecord }> = ({ record }) => {
-  const { t } = useI18n();
-  const formats = formatsOf(record).map(formatLabel);
+  const i18n = useI18n();
+  const { t } = i18n;
+  const formats = formatsOf(record).map((code) => formatName(i18n, code));
   return (
     <p class="game-facts">
       {formats.length ? <span>{formats.join(' · ')}</span> : null}
@@ -111,7 +113,7 @@ const Filters: FC<{ f: SpinFilters; choices: SpinChoices }> = ({ f, choices }) =
           </option>
           {SPIN_FORMATS.map((x) => (
             <option value={x.code} selected={f.format === x.code}>
-              {x.label}
+              {formatName(i18n, x.code)}
             </option>
           ))}
         </select>

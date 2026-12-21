@@ -126,7 +126,7 @@ character behind (a 500 was traced to exactly that).
 | Sent to a connection: the same fields; a tag; a details value | the same; 50; 500 | cut, between characters | `cutUnits()` in `src/federation/items.ts` |
 | A notification's household name and subject | 200 | cut | `src/db/federation.ts` |
 | A device's name; the place it asks from | 60; 80 | cut | `src/lib/devices.ts`, `src/lib/place.ts` |
-| A translation file; one string in it | 200 KB; 2,000 | refused | `src/i18n/index.ts` |
+| A translation file; one string in it | 512 KB; 2,000 | refused | `src/i18n/index.ts` |
 | The command palette's query; a creator's name in an address | 100; 200 | cut; not found | `PALETTE_MAX_QUERY`, `src/routes/creators.tsx` |
 | Discogs' own text (label, format); a genre | 300; 60 | cut | `src/metadata/discogs.ts` |
 

@@ -6,6 +6,10 @@
 //
 //   node scripts/backup.mjs           # production (--remote)
 //   node scripts/backup.mjs --local   # local dev database
+//   … --tables-only                   # not the covers and fonts in the bucket
+//
+// After the tables, the covers and display fonts they name are fetched into backups/objects/, only those not there
+// yet (scripts/backup-objects.mjs, ARCH.md §16 #127).
 //
 // Production is reached through a copy of the config holding the real database id (scripts/remote-config.mjs),
 // deleted when the backup ends, however it ends.
@@ -13,6 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { OBJECTS_DIR, backupObjects, reportObjects } from './backup-objects.mjs';
 import { backupDir } from './backup-dir.mjs';
 import { DATABASE, removeRemoteConfig, writeRemoteConfig } from './remote-config.mjs';
 
@@ -30,6 +35,7 @@ export const TABLES = [
   'kosync_devices', // members' KOReader devices, their passwords as hashes (ARCH.md §16 #116): after users
   'account_links', // one-time invite and reset links, as hashes (ARCH.md §16 #97): after users. An invite's row is also
   // what says an account never joined, so a restore keeps it
+  'passkeys', // members' passkeys, public halves only (ARCH.md §16 #131): after users. Good on a copy at the same address
   'recovery_codes', // admins' recovery codes, as hashes (ARCH.md §16 #100): after users. A restore keeps them, so an admin
   // locked out of a restored copy still has the way back in
   'libraries',
@@ -38,7 +44,7 @@ export const TABLES = [
   'site_settings',
   'custom_fields', // the household's custom fields (ARCH.md §16 #95): their values ride on items, keyed by these ids
   'translations', // the household's own interface translations (ARCH.md §16 #93): no references
-  'display_fonts', // the household's display fonts (ARCH.md §16 #96): no references; the files themselves are in R2
+  'display_fonts', // the household's display fonts (ARCH.md §16 #96): no references; the files themselves are in R2, and in backups/objects/
   'series', // before items, which reference it (§16 #52)
   'items',
   'editions', // "also held as" lines (ARCH.md §16 #75): after items, which they reference
@@ -136,6 +142,7 @@ async function exportTable(table) {
 }
 
 let stopped = null;
+let objects = null; // what fetching the bucket's files came to; an Error when it couldn't begin
 try {
   for (const table of TABLES) {
     const outcome = await exportTable(table);
@@ -143,6 +150,9 @@ try {
       stopped = { table, outcome };
       break;
     }
+  }
+  if (!stopped && !process.argv.includes('--tables-only')) {
+    objects = await backupObjects({ local }, { config, stopped: () => interrupted }).catch((err) => err);
   }
 } finally {
   if (config) removeRemoteConfig();
@@ -163,5 +173,18 @@ if (stopped) {
   process.exit(1);
 }
 
-console.log(`\nBackup written to ${dir}/`);
+console.log(`\nTables written to ${dir}/`);
 console.log(`Restore: apply migrations to the target db, then execute in order: ${TABLES.join(' → ')}`);
+if (objects) {
+  // the tables above are whole whatever happened here, and the next run fetches only what is still missing
+  const again = `The tables are backed up; the covers and fonts are not all. Run it again to fetch the rest (this makes a new ${local ? 'local' : 'remote'} folder too).`;
+  if (objects instanceof Error) {
+    console.error(`\nCouldn't list the covers and fonts: ${objects.message}\n${again}`);
+    process.exit(1);
+  }
+  console.log(`Covers and fonts: ${objects.fetched} new in ${OBJECTS_DIR}/ (npm run restore:objects puts them back)`);
+  if (!reportObjects(objects) || objects.interrupted) {
+    console.error(`\n${again}`);
+    process.exit(objects.interrupted ? 130 : 1);
+  }
+}

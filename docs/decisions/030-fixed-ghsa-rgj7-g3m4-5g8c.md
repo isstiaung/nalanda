@@ -23,3 +23,6 @@ pinned 0.35.4 behind, and the pin made Dependabot's own security update fail. Th
 sharp an image (an SVG included), so it was never reachable. The lockfile changed only sharp and its
 prebuilt `@img/*` packages, and the suite passes. Each time sharp is advised against, raise the pin;
 remove it once vitest-pool-workers pins a sharp at or past it.
+
+*Amended 2026-12-22:* **both overrides are gone** (`sharp`, and `undici` beside it). `@cloudflare/vitest-plugin` (#25)
+and wrangler now share one miniflare, which brings patched versions of both itself.

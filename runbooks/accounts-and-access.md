@@ -34,7 +34,7 @@ pick another for themselves under **Account → Language**; share pages always s
 To correct a draft or add a language: download the strings from Account (`/strings/hi.json`,
 `/strings/ta.json`; `/strings/en.json` for the English source), edit the file, and either import it
 under **Members → Interface translations** (this household's own words, key by key, share pages
-included; **Remove** clears it) or open a pull request so everyone gets it. A file larger than 200 KB
+included; **Remove** clears it) or open a pull request so everyone gets it. A file larger than 512 KB
 is refused; keys the table doesn't know are ignored and counted in the message.
 
 **Display font** (ARCH.md §16 #96). Titles and the brand are set in Eczar, with Tiro Tamil for Tamil.

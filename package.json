@@ -1,6 +1,6 @@
 {
   "name": "nalanda",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -17,8 +17,10 @@
     "deploy": "node scripts/deploy.mjs",
     "backup": "node scripts/backup.mjs",
     "backup:local": "node scripts/backup.mjs --local",
+    "restore:objects": "node scripts/backup-objects.mjs restore",
     "backfill:remote": "node --disable-warning=ExperimentalWarning scripts/backfill-remote.mjs",
     "record-covers:remote": "node --disable-warning=ExperimentalWarning scripts/record-covers.mjs",
+    "push:keygen": "node scripts/push-keygen.mjs",
     "federation:keygen": "node scripts/federation-keygen.mjs",
     "reset-admin": "node scripts/reset-admin.mjs",
     "vendor": "node scripts/vendor.mjs",
@@ -31,12 +33,12 @@
   "dependencies": {
     "drizzle-orm": "^0.45.4",
     "fast-xml-parser": "^5.12.0",
-    "hono": "^4.13.16"
+    "hono": "^5.0.4"
   },
   "devDependencies": {
     "@babel/core": "^8.0.9",
     "@babel/eslint-parser": "^8.0.7",
-    "@cloudflare/vitest-pool-workers": "^0.23.0",
+    "@cloudflare/vitest-plugin": "^1.13.2",
     "@cloudflare/workers-types": "^5.20261028.1",
     "@fontsource/eczar": "^5.3.0",
     "@fontsource/tiro-tamil": "^5.3.0",
@@ -48,12 +50,8 @@
     "playwright": "^1.64.1",
     "qrcode-generator": "^2.0.4",
     "typescript": "^7.0.2",
-    "vitest": "~4.1.12",
+    "vitest": "~5.1.2",
     "wrangler": "^4.155.0",
     "zxing-wasm": "^3.1.6"
-  },
-  "overrides": {
-    "sharp": "0.35.5",
-    "undici": "7.30.1"
   }
 }

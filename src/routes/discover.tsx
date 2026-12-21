@@ -57,23 +57,18 @@ async function discoverPage(c: Context<AppEnv>, authors: Array<{ name: string; b
   const [libs, shelfFor] = works.length ? await Promise.all([listLibraries(c.env.DB), shelfForType(c.env.DB)]) : [undefined, {}];
   const fresh = looked ? works.filter((_, i) => looked.held[i] === null) : [];
   const here = looked ? works.length - fresh.length : 0;
+  const { t, n } = c.get('i18n');
   return page(
     c,
-    'New from your authors',
+    t('nav.discover'),
     <>
       <div class="page-head">
         <div>
-          <h1>New from your authors</h1>
-          <span class="sub">
-            {authors.length} {authors.length === 1 ? 'AUTHOR' : 'AUTHORS'} YOU HAVE FINISHED
-          </span>
+          <h1>{t('nav.discover')}</h1>
+          <span class="sub">{n('discover.sub', authors.length)}</span>
         </div>
       </div>
-      <p class="muted">
-        The authors of the books you have finished, most first. Look one up and Open Library lists their works, newest
-        first — what is already on your shelves is marked, and the rest can go on a shelf or your want list. One lookup
-        per click, never in the background; this is the extent of what Nalanda suggests.
-      </p>
+      <p class="muted">{t('discover.intro')}</p>
       {authors.length ? (
         <ol class="series-list authors-finished">
           {authors.map((a) => (
@@ -84,33 +79,31 @@ async function discoverPage(c: Context<AppEnv>, authors: Array<{ name: string; b
                 <a href={`/creators/${encodeURIComponent(a.name)}`} class="series-name">
                   {a.name}
                 </a>
-                <span class="mono muted">
-                  {a.books} finished
-                </span>
+                <span class="mono muted">{t('discover.finished', { count: a.books })}</span>
                 <button type="submit" class="btn" aria-current={looked && nameKey(looked.author) === nameKey(a.name) ? 'true' : undefined}>
-                  {looked && nameKey(looked.author) === nameKey(a.name) ? 'Looked up' : 'Look up'}
+                  {looked && nameKey(looked.author) === nameKey(a.name) ? t('discover.looked_up') : t('add.look_up')}
                 </button>
               </form>
             </li>
           ))}
         </ol>
       ) : (
-        <p class="muted">Finish a book, and its author appears here.</p>
+        <p class="muted">{t('discover.none')}</p>
       )}
       {looked ? (
         <section id="discover-results" class="detail-section" aria-labelledby="discover-head">
           <p class="eyebrow" id="discover-head">
-            {looked.author}
-            {looked.works ? `: ${fresh.length} not on your shelves${here ? ` · ${here} already here` : ''}` : ''}
+            {looked.works ? t('discover.fresh', { author: looked.author, count: fresh.length }) : looked.author}
+            {here ? ` · ${t('discover.here', { count: here })}` : ''}
           </p>
           {looked.works === null ? (
             <p class="error" role="alert">
-              Open Library didn’t answer — try again in a moment.
+              {t('discover.failed')}
             </p>
           ) : looked.works.length ? (
             looked.works.map((candidate, i) => <CandidateCard candidate={candidate} libraries={libs ?? []} inCatalog={looked.held[i]} shelfFor={shelfFor} />)
           ) : (
-            <p class="muted">Open Library lists nothing for that name right now.</p>
+            <p class="muted">{t('discover.nothing')}</p>
           )}
         </section>
       ) : null}

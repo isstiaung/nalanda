@@ -137,10 +137,10 @@ describe('GET /palette', () => {
     // items as a listing shows them — title, creators, the kind, the shelf — best first, as the search page ranks them
     const items = found.filter((o) => o.href.startsWith('/items/'));
     expect(items.map((o) => o.href)).toEqual((await searchItems(env.DB, 'dune')).map((i) => `/items/${i.id}`));
-    expect(items).toContainEqual({ id: expect.any(String), href: `/items/${dune.id}`, text: '📖Dune Frank Herbert Book · Fiction' });
-    expect(items).toContainEqual({ id: expect.any(String), href: `/items/${messiah.id}`, text: '📖Dune Messiah Herbert, Frank Book · Fiction' });
-    expect(items).toContainEqual({ id: expect.any(String), href: `/items/${game.id}`, text: '🎲Dune: Imperium Paul Dennen Board game · Dune games' });
-    expect(list).toContain('<span class="palette-icon" aria-hidden="true">📖</span>'); // the icon is for the eye; the kind is in words
+    expect(items).toContainEqual({ id: expect.any(String), href: `/items/${dune.id}`, text: 'Dune Frank Herbert Book · Fiction' });
+    expect(items).toContainEqual({ id: expect.any(String), href: `/items/${messiah.id}`, text: 'Dune Messiah Herbert, Frank Book · Fiction' });
+    expect(items).toContainEqual({ id: expect.any(String), href: `/items/${game.id}`, text: 'Dune: Imperium Paul Dennen Board game · Dune games' });
+    expect(list).toContain('<span class="palette-icon" aria-hidden="true"><span class="glyph glyph-book" aria-hidden="true"></span></span>'); // the icon is for the eye; the kind is in words
     expect(list).not.toContain('<img'); // no covers
     const hrefs = found.map((o) => o.href);
     expect(hrefs).toContain(`/libraries/${games.id}`);
@@ -234,7 +234,7 @@ describe('GET /palette', () => {
     await book(asha, { title: 'Quiet Book', location: 'Loft crate seven', notes: 'gift from grandmother' });
     for (const q of ['loft', 'grandmother']) {
       const list = await answer(asha, q);
-      expect(options(list).map((o) => o.text), q).toContain('📖Quiet Book Book · Household shelf');
+      expect(options(list).map((o) => o.text), q).toContain('Quiet Book Book · Household shelf');
       expect(list).not.toMatch(/crate seven|gift from/);
     }
   });

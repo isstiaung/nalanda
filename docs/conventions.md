@@ -291,8 +291,8 @@ Settled — don't re-litigate without updating ARCH.md.
 
 ## Tests
 
-- Tests: Vitest + `@cloudflare/vitest-pool-workers` (runs in real workerd). Since v0.20
-  there is no automatic per-test isolated storage: `test/apply-migrations.ts` calls
+- Tests: Vitest + `@cloudflare/vitest-plugin` (runs in real workerd; `vitest-pool-workers` until
+  2026-12, renamed). There is no automatic per-test isolated storage: `test/apply-migrations.ts` calls
   `reset()` and re-applies migrations before every test, and outbound `fetch` is stubbed
   by `test/fetch-mock.ts` rather than the removed `fetchMock` (ARCH.md §16 #25). Config is
   a plain Vitest config plus the `cloudflareTest()` plugin — `defineWorkersConfig` is gone.

@@ -116,6 +116,8 @@ function worker(network: (path: string, init?: FakeInit) => Promise<Response> | 
   const stores = new Map<string, Map<string, Response>>();
   const puts: string[] = [];
   const fetched: { path: string; init?: FakeInit }[] = [];
+  const shown: { title: string; body: string; url: string }[] = [];
+  const opened: string[] = [];
   const store = (name: string) => {
     if (!stores.has(name)) stores.set(name, new Map());
     return stores.get(name)!;
@@ -145,13 +147,14 @@ function worker(network: (path: string, init?: FakeInit) => Promise<Response> | 
     location: new URL(`${ORIGIN}/sw.js`),
     addEventListener: (type: string, fn: Handler) => listeners.set(type, fn),
     skipWaiting: async () => undefined,
-    clients: { claim: async () => undefined },
+    clients: { claim: async () => undefined, openWindow: async (url: string) => void opened.push(url) },
+    registration: { showNotification: async (title: string, options: { body: string; data: { url: string } }) => void shown.push({ title, body: options.body, url: options.data.url }) },
   };
   new Function('self', 'caches', 'fetch', swSource)(self, caches, fetchStub);
 
-  async function lifecycle(type: 'install' | 'activate') {
+  async function lifecycle(type: 'install' | 'activate' | 'push' | 'notificationclick', event: Record<string, unknown> = {}) {
     let work: Promise<unknown> = Promise.resolve();
-    listeners.get(type)!({ waitUntil: (p: Promise<unknown>) => (work = p) });
+    listeners.get(type)!({ ...event, waitUntil: (p: Promise<unknown>) => (work = p) });
     await work;
   }
 
@@ -169,7 +172,7 @@ function worker(network: (path: string, init?: FakeInit) => Promise<Response> | 
     return res;
   }
 
-  return { lifecycle, request, stores, puts, fetched };
+  return { lifecycle, request, stores, puts, fetched, shown, opened };
 }
 
 const CACHE = /^nalanda-static-v\d+$/;
@@ -314,6 +317,28 @@ describe('the service worker keeps static files, never pages', () => {
     const res = await sw.request('/app.css');
     expect(res!.status).toBe(503);
     expect(sw.puts.filter((p) => p.endsWith(' /app.css')).length).toBe(before);
+  });
+});
+
+describe('a reminder (ARCH.md §16 #130)', () => {
+  it('shows what this instance says is due, keeps none of it, and opens the page it names', async () => {
+    const due = { title: '1 item due back', body: 'Dune: with Ravi', url: '/loans' };
+    const sw = worker((path) => (path === '/reminders/due' ? Promise.resolve(Response.json(due)) : null));
+    await sw.lifecycle('push');
+    expect(sw.shown).toEqual([due]);
+    expect(sw.puts).toEqual([]);
+    const notification = { close: () => undefined, data: { url: '/loans' } };
+    await sw.lifecycle('notificationclick', { notification });
+    expect(sw.opened).toEqual(['/loans']);
+  });
+
+  it('shows only the name when signed out, offline or answered with an error', async () => {
+    const answers = [() => Promise.reject(new TypeError('redirected')), () => null, () => Promise.resolve(new Response('no', { status: 500 }))];
+    for (const answer of answers) {
+      const sw = worker(answer);
+      await sw.lifecycle('push');
+      expect(sw.shown).toEqual([{ title: 'Nalanda', body: '', url: '/' }]);
+    }
   });
 });
 

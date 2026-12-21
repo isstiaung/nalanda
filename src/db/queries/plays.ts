@@ -8,6 +8,7 @@ import * as s from '../schema';
 import type { Item, MediaType } from '../schema';
 import { type Actor, actorBinds, allowed, db, PLAYABLE_SQL } from './core';
 import type { Holding } from './libraries';
+import { type GoalProgress, goalStatement } from './reads';
 
 // ---------- what should we play tonight (ARCH.md §16 #60) ----------
 
@@ -410,6 +411,15 @@ export const NOW_READING_LIMIT = 100;
 
 export const NOW_PLAYED_LIMIT = 24;
 
+/** Every book being read, a row an open read, with its latest page: what the Now page and the Overview list. */
+const OPEN_BOOK_READS_SQL = `SELECT r.id AS readId, r.reader_id AS readerId, r.began_on AS beganOn,
+         i.id AS id, i.title AS title, i.creators AS creators, i.cover_key AS coverKey, i.media_type AS mediaType,
+         i.length AS length,
+         (SELECT p.page FROM reading_progress p WHERE p.read_id = r.id ORDER BY p.at DESC, p.id DESC LIMIT 1) AS page,
+         (SELECT max(p.at) FROM reading_progress p WHERE p.read_id = r.id) AS pageAt
+  FROM reads r JOIN items i ON i.id = r.item_id
+  WHERE r.status = 'in_progress' AND i.media_type = 'book'`;
+
 /**
  * What the household has open, for the Now page, in one D1 call: every book being read — each open read with its
  * reader, its start and its latest page, the viewer's own first, then the most recently touched — and the board games
@@ -425,13 +435,7 @@ export async function nowReadingAndPlaying(
   const [reading, played, people] = await d1.batch([
     d1
       .prepare(
-        `SELECT r.id AS readId, r.reader_id AS readerId, r.began_on AS beganOn,
-                i.id AS id, i.title AS title, i.creators AS creators, i.cover_key AS coverKey, i.media_type AS mediaType,
-                i.length AS length,
-                (SELECT p.page FROM reading_progress p WHERE p.read_id = r.id ORDER BY p.at DESC, p.id DESC LIMIT 1) AS page,
-                (SELECT max(p.at) FROM reading_progress p WHERE p.read_id = r.id) AS pageAt
-         FROM reads r JOIN items i ON i.id = r.item_id
-         WHERE r.status = 'in_progress' AND i.media_type = 'book'
+        `${OPEN_BOOK_READS_SQL}
          ORDER BY r.reader_id IS ?1 DESC, coalesce(pageAt, r.began_on, r.created_at) DESC, r.id DESC
          LIMIT ?2`,
       )
@@ -454,6 +458,20 @@ export async function nowReadingAndPlaying(
     played: (played?.results ?? []) as NowPlayed[],
     people: (people?.results ?? []) as Array<{ id: number; username: string }>,
   };
+}
+
+/** How many of the member's own open reads the Overview shows; Now has them all. */
+export const OVERVIEW_READING_LIMIT = 3;
+
+/** The Overview's own reading, in one D1 call: the member's goal for the year, and the books they have open, last touched first. */
+export async function overviewReading(d1: D1Database, userId: number, year: number): Promise<{ goal: GoalProgress | null; reading: NowReading[] }> {
+  const [goal, reading] = await d1.batch([
+    goalStatement(d1, userId, year),
+    d1
+      .prepare(`${OPEN_BOOK_READS_SQL} AND r.reader_id = ?1 ORDER BY coalesce(pageAt, r.began_on, r.created_at) DESC, r.id DESC LIMIT ?2`)
+      .bind(userId, OVERVIEW_READING_LIMIT),
+  ]);
+  return { goal: ((goal?.results ?? [])[0] as GoalProgress | undefined) ?? null, reading: (reading?.results ?? []) as NowReading[] };
 }
 
 /**

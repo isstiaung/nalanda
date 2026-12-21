@@ -20,10 +20,11 @@ import type { AppEnv } from '../env';
 import { giftListStamp } from '../lib/auth';
 import { isWantListShare, newShareToken, shareFilters } from '../lib/share';
 import { shareScopeLabel } from '../views/components';
+import { Fill } from '../views/i18n';
 import { page } from '../views/layout';
 import { ledgerDate } from '../lib/dates';
 import type { SiteSettings } from '../db/queries';
-import { MAX_SHARE_NAME, MAX_TAG, textProblem, tooLongSentence } from '../lib/limits';
+import { MAX_SHARE_NAME, MAX_TAG, textProblem } from '../lib/limits';
 
 /**
  * The switches Shared links saves, by the name its form posts as `setting`: each form holds one checkbox, named as the
@@ -45,7 +46,9 @@ const shares = new Hono<AppEnv>();
 
 shares.get('/shares', async (c) => {
   const user = c.get('user');
-  if (user.role !== 'admin') return c.text('Admins only', 403);
+  const i18n = c.get('i18n');
+  const { t, n } = i18n;
+  if (user.role !== 'admin') return c.text(t('shares.admins_only'), 403);
 
   const [views, libraries, settings] = await Promise.all([listShares(c.env.DB), listLibraries(c.env.DB), getSiteSettings(c.env.DB)]);
   const shelfName = new Map(libraries.map((l) => [l.id, l.name]));
@@ -61,31 +64,33 @@ shares.get('/shares', async (c) => {
     c.env.DB,
     views.map((v) => ({ libraryId: v.libraryId, filters: shareFilters(v) })),
   );
-  const exposed = views.reduce((n, _v, i) => n + (counts[i] ?? 0), 0);
+  const exposed = views.reduce((sum, _v, i) => sum + (counts[i] ?? 0), 0);
 
   return page(
     c,
-    'Shared links',
+    t('nav.shares'),
     <>
       <div class="page-head">
         <div>
-          <h1>Shared links</h1>
+          <h1>{t('nav.shares')}</h1>
           <span class="sub">
-            {views.length} {views.length === 1 ? 'LINK' : 'LINKS'} · {exposed}{' '}
-            {exposed === 1 ? 'ITEM' : 'ITEMS'} PUBLIC
             {/* a sum of each link's count: an item two links show is counted twice */}
-            {views.length > 1 ? ', COUNTED PER LINK' : ''}
+            {n('shares.links', views.length)} · {n(views.length > 1 ? 'shares.public_per_link' : 'shares.public', exposed)}
           </span>
         </div>
       </div>
 
       {views.length === 0 ? (
         <p class="muted">
-          Nothing is published. To share a slice of the catalogue, open a shelf, filter it to what you
-          want public, and use <strong>Publish current view</strong> under Shelf settings — or open a
-          tag and use <strong>Publish this tag</strong>, or a member's <a href="/wants">want list</a> and use{' '}
-          <strong>Publish as a gift list</strong>. Each link gets its own unguessable URL that you
-          can rotate or remove independently.
+          <Fill
+            text={t('shares.empty')}
+            with={{
+              current_view: <strong>{t('shelf.publish')}</strong>,
+              this_tag: <strong>{t('tags.publish')}</strong>,
+              want_list: <a href="/wants">{t('shares.want_list_word')}</a>,
+              gift_list: <strong>{t('wants.publish')}</strong>,
+            }}
+          />
         </p>
       ) : (
         <>
@@ -93,12 +98,12 @@ shares.get('/shares', async (c) => {
             <table>
               <thead>
                 <tr>
-                  <th>Link</th>
-                  <th class="hide-sm">Shelf</th>
-                  <th>Scope</th>
-                  <th class="num">Items</th>
-                  <th class="hide-sm">Published</th>
-                  <th><span class="sr-only">Actions</span></th>
+                  <th>{t('shares.link')}</th>
+                  <th class="hide-sm">{t('column.shelf')}</th>
+                  <th>{t('connections.scope')}</th>
+                  <th class="num">{t('overview.items')}</th>
+                  <th class="hide-sm">{t('shares.published')}</th>
+                  <th><span class="sr-only">{t('members.actions')}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -112,28 +117,28 @@ shares.get('/shares', async (c) => {
                       </a>
                       {/* its QR code (§16 #85), drawn by /qr.js from the address above — nothing else is published */}
                       <div class="share-qr">
-                        <img data-qr={`${origin}/share/${v.token}`} alt={`QR code for ${v.name}`} width="512" height="512" src={QR_BLANK} />
+                        <img data-qr={`${origin}/share/${v.token}`} alt={t('shares.qr_alt', { name: v.name })} width="512" height="512" src={QR_BLANK} />
                         <button type="button" data-qr-download={`nalanda-${v.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() || 'share'}.png`} class="btn" hidden>
-                          Download PNG
+                          {t('shares.download_png')}
                         </button>
                       </div>
                     </td>
-                    <td class="hide-sm" data-label="Shelf">
+                    <td class="hide-sm" data-label={t('column.shelf')}>
                       {v.wantUserId !== null ? (
-                        <a href={`/wants?member=${v.wantUserId}`}>Want list</a>
+                        <a href={`/wants?member=${v.wantUserId}`}>{t('nav.wants')}</a>
                       ) : v.libraryId === null ? (
-                        <span class="muted">All shelves</span>
+                        <span class="muted">{t('connections.all_shelves')}</span>
                       ) : (
                         <a href={`/libraries/${v.libraryId}`}>{shelfName.get(v.libraryId) ?? '—'}</a>
                       )}
                     </td>
-                    <td data-label="Scope">
-                      <span class="pill">{shareScopeLabel(v, v.wantUserId !== null ? username.get(v.wantUserId) : undefined)}</span>
+                    <td data-label={t('connections.scope')}>
+                      <span class="pill">{shareScopeLabel(v, v.wantUserId !== null ? username.get(v.wantUserId) : undefined, i18n)}</span>
                     </td>
-                    <td class="num" data-label="Items">
+                    <td class="num" data-label={t('overview.items')}>
                       {counts[i] ?? 0}
                     </td>
-                    <td class="date hide-sm" data-label="Published">
+                    <td class="date hide-sm" data-label={t('shares.published')}>
                       {ledgerDate(v.createdAt)}
                     </td>
                     <td class="actions-cell">
@@ -143,17 +148,17 @@ shares.get('/shares', async (c) => {
                           name="action"
                           value="rotate"
                           class="btn"
-                          data-confirm={`Rotate “${v.name}”? Its current URL stops working — anyone you gave it to needs the new one.`}
+                          data-confirm={t('shares.rotate_confirm', { name: v.name })}
                         >
-                          Rotate
+                          {t('shelf.rotate')}
                         </button>
                         <button
                           name="action"
                           value="delete"
                           class="btn-danger"
-                          data-confirm={`Remove “${v.name}”? The URL stops working. The items themselves are untouched.`}
+                          data-confirm={t('shares.remove_confirm', { name: v.name })}
                         >
-                          Remove
+                          {t('shelf.remove')}
                         </button>
                       </form>
                     </td>
@@ -162,139 +167,123 @@ shares.get('/shares', async (c) => {
               </tbody>
             </table>
           </div>
-          <p class="muted">
-            Public pages show only whitelisted fields — never private notes, loans and borrowers, copy
-            counts, or when you read a book, and never a link back into this app. A book finished more
-            than once says how many times. Reading progress stays off them unless you turn it on below, and so do each
-            link's Ratings and reviews, Reading now and Year in review pages. A gift
-            list shows only what its member wants now — titles, covers and the links pasted under “Where to buy” —
-            and is titled “A want list” unless names are on below. Rotating a link issues a new token and kills the old URL; an already-cached
-            page can survive up to an hour.
-          </p>
+          <p class="muted">{t('shares.note')}</p>
         </>
       )}
 
       <section class="settings-section">
-        <p class="eyebrow">Reading progress on share pages</p>
+        <p class="eyebrow">{t('shares.progress_title')}</p>
         <form method="post" action="/shares/settings" class="switch-form">
           <input type="hidden" name="setting" value="progress" />
           <label>
-            <input type="checkbox" name="progressOnShares" value="on" checked={settings.progressOnShares} /> Show how far
-            through a book you are
+            <input type="checkbox" name="progressOnShares" value="on" checked={settings.progressOnShares} /> {t('shares.progress_label')}
           </label>
           <p class="muted">
-            Off by default. When on, a book being read now — marked <em>In progress</em>, or finished before and being
-            read again — shows its current page and a progress bar on its share page; finished and unstarted books never
-            do. This applies to public share links only. A page someone already loaded can take up to an hour to catch
-            up.
+            <Fill
+              text={t('shares.progress_note')}
+              with={{
+                in_progress: <em>{t('status.in_progress')}</em>,
+              }}
+            />
           </p>
-          <button type="submit">Save</button>
+          <button type="submit">{t('members.save')}</button>
         </form>
       </section>
 
       <section class="settings-section" id="names-on-shares">
-        <p class="eyebrow">Names on share pages</p>
+        <p class="eyebrow">{t('shares.names_title')}</p>
         <form method="post" action="/shares/settings" class="switch-form">
           <input type="hidden" name="setting" value="names" />
           <label>
-            <input type="checkbox" name="namesOnShares" value="on" checked={settings.namesOnShares} /> Show each member's rating
-            and review, with their display name
+            <input type="checkbox" name="namesOnShares" value="on" checked={settings.namesOnShares} /> {t('shares.names_label')}
           </label>
           <p class="muted">
-            Off, a shared book shows the household's average rating and its latest review, unsigned. On, it also lists
-            everyone's rating and review, each signed with the member's <strong>display name</strong> — set on their
-            Account page, or by an admin under <a href="/settings/users">Members</a>. A member without one appears as “A
-            member”. Login usernames never appear, and nor does who read what or when: reading history stays “Read N
-            times”. Turning it off hides names from every page served after; a page someone already loaded can take up to
-            an hour to catch up.
+            <Fill
+              text={t('shares.names_note')}
+              with={{
+                display_name: <strong>{t('members.display_name_word')}</strong>,
+                members: <a href="/settings/users">{t('nav.members')}</a>,
+              }}
+            />
           </p>
-          <button type="submit">Save</button>
+          <button type="submit">{t('members.save')}</button>
         </form>
       </section>
       <section class="settings-section" id="reviews-on-shares">
-        <p class="eyebrow">Ratings and reviews on share links</p>
+        <p class="eyebrow">{t('shares.reviews_title')}</p>
         <form method="post" action="/shares/settings" class="switch-form">
           <input type="hidden" name="setting" value="reviews" />
           <label>
-            <input type="checkbox" name="reviewsOnShares" value="on" checked={settings.reviewsOnShares} /> Give each shared link
-            a Ratings and reviews page, with an Atom and an RSS feed
+            <input type="checkbox" name="reviewsOnShares" value="on" checked={settings.reviewsOnShares} /> {t('shares.reviews_label')}
           </label>
           <p class="muted">
-            Off by default. When on, every shelf and tag link gets a page and two feeds, linked from its share page, listing
-            each member's rating and review of the items inside that link — one entry per member and item, a rating alone
-            included, newest first — each with <strong>the day it was written</strong>. That day is published nowhere else.
-            Entries are unsigned unless names are on above; then each carries its writer's display name, or “A member”.
-            Never a login username, a time of day, or when a book was read. Gift lists get neither page nor feed. Turning it
-            off removes the page and the feeds; a copy someone already loaded can take up to an hour to catch up, and a feed
-            reader keeps what it has fetched.
+            <Fill
+              text={t('shares.reviews_note')}
+              with={{
+                the_day: <strong>{t('shares.reviews_day')}</strong>,
+              }}
+            />
           </p>
-          <button type="submit">Save</button>
+          <button type="submit">{t('members.save')}</button>
         </form>
       </section>
       <section class="settings-section" id="now-on-shares">
-        <p class="eyebrow">Reading now on share links</p>
+        <p class="eyebrow">{t('shares.now_title')}</p>
         <form method="post" action="/shares/settings" class="switch-form">
           <input type="hidden" name="setting" value="now" />
           <label>
-            <input type="checkbox" name="nowOnShares" value="on" checked={settings.nowOnShares} /> Give each shared link a
-            Reading now page
+            <input type="checkbox" name="nowOnShares" value="on" checked={settings.nowOnShares} /> {t('shares.now_label')}
           </label>
           <p class="muted">
-            Off by default. When on, every shelf and tag link gets a page, linked from its share page, listing the books
-            inside that link that <strong>someone in the household is reading right now</strong> — which share pages
-            otherwise never say — and, below it, up to twelve of the link's games and records in the order they were last
-            played, most recent first: titles only, never a date or who played. A book shows how far along it is only
-            while reading progress is on above. With names on above, each reader has a line of their own, by display name
-            or “A member”; with names off there is one line per book and nobody is named. Never when a book was started
-            or how long it has taken, never a login username. A book the household doesn't own is listed too when it is
-            inside the link, marked “Not owned” and without how far along it is: its own share page shows no progress, and
-            this page follows it. Gift lists get no such page. Turning it off removes the page; a copy someone already loaded can take up to an hour to catch up.
+            <Fill
+              text={t('shares.now_note')}
+              with={{
+                someone_reading: <strong>{t('shares.now_someone')}</strong>,
+              }}
+            />
           </p>
-          <button type="submit">Save</button>
+          <button type="submit">{t('members.save')}</button>
         </form>
       </section>
       <section class="settings-section" id="year-on-shares">
-        <p class="eyebrow">Year in review on share links</p>
+        <p class="eyebrow">{t('shares.year_title')}</p>
         <form method="post" action="/shares/settings" class="switch-form">
           <input type="hidden" name="setting" value="year" />
           <label>
-            <input type="checkbox" name="yearOnShares" value="on" checked={settings.yearOnShares} /> Give each shared link a
-            Year in review page
+            <input type="checkbox" name="yearOnShares" value="on" checked={settings.yearOnShares} /> {t('shares.year_label')}
           </label>
           <p class="muted">
-            Off by default. When on, every shelf and tag link gets a page for each year it has something for, linked from
-            its share page: the household's year <strong>counted over the items inside that link only</strong> — books
-            finished and pages read, most-read authors, most-used tags, the average rating and the highest rated, the
-            longest and shortest book, and records spun and games played with the most played. Its chart shows{' '}
-            <strong>how many books were finished in each month</strong>: that is what this switch publishes that nothing
-            else does. Never a day, and never which book in which month — though a book named as highest rated, longest or
-            shortest was finished in that year. The household's figures only: nobody is named and no figure is one
-            member's. Books the household doesn't own are counted too when they are inside the link. A pasted link previews as “Our 2026 in books — 42
-            finished”. Gift lists get no such page. Turning it off removes the pages; a copy someone already loaded can
-            take up to an hour to catch up.
+            <Fill
+              text={t('shares.year_note')}
+              with={{
+                link_only: <strong>{t('shares.year_link_only')}</strong>,
+                by_month: <strong>{t('shares.year_by_month')}</strong>,
+              }}
+            />
           </p>
-          <button type="submit">Save</button>
+          <button type="submit">{t('members.save')}</button>
         </form>
         <form method="post" action="/shares/settings" class={settings.namesOnShares ? 'switch-form' : 'switch-form switch-off'} id="goals-on-shares">
           <input type="hidden" name="setting" value="goals" />
           <label>
-            <input type="checkbox" name="goalsOnShares" value="on" checked={settings.goalsOnShares} disabled={!settings.namesOnShares} /> Show
-            members' reading goals on the Year in review page
+            <input type="checkbox" name="goalsOnShares" value="on" checked={settings.goalsOnShares} disabled={!settings.namesOnShares} /> {t('shares.goals_label')}
           </label>
           <p class="muted">
             {settings.namesOnShares ? null : (
               <>
-                <strong>Takes effect only while names are on for share pages</strong> — switch that on first.{' '}
+                <Fill text={t('shares.goals_needs_names')} with={{ only: <strong>{t('shares.goals_needs_names_only')}</strong> }} />{' '}
               </>
             )}
-            Off by default, and only with the Year in review page on. When on, a link's page for a year lists each reading
-            goal set for that year by a member who has a <strong>display name</strong> — “Asha: 14 of 24” — and nobody
-            else's. <strong>This is the one figure not limited to the link:</strong> a goal counts every book its reader
-            finished that year, on any shelf, exactly as their own Reading goal page counts it. Never which books or when,
-            never a login username, never a member without a display name, and only on links that can hold books.
+            <Fill
+              text={t('shares.goals_note')}
+              with={{
+                display_name: <strong>{t('members.display_name_word')}</strong>,
+                not_limited: <strong>{t('shares.goals_not_limited')}</strong>,
+              }}
+            />
           </p>
           <button type="submit" disabled={!settings.namesOnShares}>
-            Save
+            {t('members.save')}
           </button>
         </form>
       </section>
@@ -306,7 +295,7 @@ shares.get('/shares', async (c) => {
 });
 
 shares.post('/shares/settings', async (c) => {
-  if (c.get('user').role !== 'admin') return c.text('Admins only', 403);
+  if (c.get('user').role !== 'admin') return c.text(c.get('i18n').t('shares.admins_only'), 403);
   const body = await c.req.parseBody();
   // an unchecked checkbox sends nothing at all, so absence means off — for the setting its form names, and only that;
   // a form naming none of them is the progress form, as it was before there were others
@@ -317,7 +306,8 @@ shares.post('/shares/settings', async (c) => {
 });
 
 shares.post('/shares', async (c) => {
-  if (c.get('user').role !== 'admin') return c.text('Admins only', 403);
+  const { t } = c.get('i18n');
+  if (c.get('user').role !== 'admin') return c.text(c.get('i18n').t('shares.admins_only'), 403);
   const body = await c.req.parseBody();
   const str = (k: string) => {
     const v = body[k];
@@ -332,7 +322,7 @@ shares.post('/shares', async (c) => {
     // A user id is reused once the newest member is removed (§16 #56), so a form left open from before could name
     // someone else: it carries a stamp of the account it was made for, which must still be this one's.
     const stamp = member && c.env.SESSION_SECRET ? await giftListStamp(c.env.SESSION_SECRET, member) : null;
-    if (!member || !stamp || stamp !== str('wantStamp')) return c.text('No such member — reload their want list and publish again.', 400);
+    if (!member || !stamp || stamp !== str('wantStamp')) return c.text(t('shares.error_no_member'), 400);
     await createShare(c.env.DB, { token: newShareToken(), name: 'Want list', libraryId: null, wantUserId: member.id, sort: 'title' });
     return c.redirect(`/wants?member=${member.id}`);
   }
@@ -341,12 +331,15 @@ shares.post('/shares', async (c) => {
   const tag = str('tag').toLowerCase();
   const libraryId = Number.parseInt(str('libraryId'), 10);
   const lib = Number.isInteger(libraryId) ? await getLibrary(c.env.DB, libraryId) : null;
-  if (!lib && !tag) return c.text('No such shelf.', 400);
+  if (!lib && !tag) return c.text(t('shares.error_no_shelf'), 400);
   const name = str('name') || lib?.name || tag;
   // the link's name is the public page's title, and the tag one a tag could be (§16 #123): refused over its length,
   // as a shelf's name is, never cut
-  const long = textProblem('name', 'link’s name', name, MAX_SHARE_NAME) ?? textProblem('tag', 'tag', tag, MAX_TAG);
-  if (long) return c.text(tooLongSentence(long), 400);
+  const long = textProblem('name', 'name', name, MAX_SHARE_NAME) ?? textProblem('tag', 'tag', tag, MAX_TAG);
+  if (long) {
+    const sizes = { length: long.length.toLocaleString('en-US'), max: long.max.toLocaleString('en-US') };
+    return c.text(t(long.field === 'tag' ? 'shares.error_tag_long' : 'shares.error_name_long', sizes), 400);
+  }
   await createShare(c.env.DB, {
     token: newShareToken(),
     name,
@@ -364,7 +357,7 @@ shares.post('/shares', async (c) => {
 });
 
 shares.post('/shares/:id', async (c) => {
-  if (c.get('user').role !== 'admin') return c.text('Admins only', 403);
+  if (c.get('user').role !== 'admin') return c.text(c.get('i18n').t('shares.admins_only'), 403);
   const id = Number(c.req.param('id'));
   const body = await c.req.parseBody();
   const action = String(body['action'] ?? '');

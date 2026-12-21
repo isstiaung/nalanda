@@ -34,7 +34,7 @@ links, and import/export everything as CSV.
 | Metadata | Open Library + Google Books (books) · BoardGameGeek (board games) · Discogs (vinyl) | All free — see §7 |
 | Auth | Built-in multi-user (admin + members), WebCrypto PBKDF2 + signed session cookie | Family accounts with no email infra and no paid services (§8) |
 | Dev/deploy | `wrangler dev` / `wrangler deploy` | Local D1+R2 emulation built in; no CI required |
-| Tests | Vitest + `@cloudflare/vitest-pool-workers` | Tests run inside the real Workers runtime |
+| Tests | Vitest + `@cloudflare/vitest-plugin` | Tests run inside the real Workers runtime |
 
 Runtime npm dependencies: **`hono`, `drizzle-orm`, `fast-xml-parser`** (BGG's API is XML and
 Workers has no DOMParser). htmx, the ZXing-WASM fallback and the Eczar fonts are vendored
@@ -77,7 +77,7 @@ Cloudflare Worker — one Hono app (auth'd routes | public share routes)
                                                BoardGameGeek · Discogs
 ```
 
-No queues, no cron, no cache layer, no second service. The Worker is stateless; all state is
+No queues, no cron but one (reminders of due dates, hourly — §16 #130), no cache layer, no second service. The Worker is stateless; all state is
 D1 + R2.
 
 ## 5. Data model
@@ -475,6 +475,9 @@ Multi-user, built into the app (no email infrastructure, no paid services):
   wrong answer ends the request); the new device's htmx poll (204 while it waits) then claims its
   session in one batch. Codes and requests
   are kept as hashes, bound to the account's key and generation, in `device_pairings`, never backed up.
+- **Passkeys** (§16 #131). A member may add up to ten on Account, for their password, and sign in with one from the
+  login page: `POST /passkey/start` gives a challenge in a signed cookie, `/passkey/finish` checks the answer
+  (`src/lib/webauthn.ts`). `passkeys` holds public keys only, bound to the account's key and generation.
 - **Admin recovery** (§16 #100). Setup's batch also makes the first admin's **recovery code**, shown
   once on the page setup answers with: twenty characters, kept as a SHA-256 in `recovery_codes`, one per
   account. `/recover` (from *Forgot your password?*) takes username, code and a new password under
@@ -713,6 +716,7 @@ POST /federation/feed/check     signed by a connection: which stored entries are
 GET  /federation/outbox         signed by a connection: messages addressed to it, after a cursor
 GET  /federation/shelf          signed by a connection: a page of a shared shelf, with availability
 GET  /federation/item           signed by a connection: one shared item in full, with availability
+GET  /federation/find           signed by a connection: the owned, shared items of one title (§16 #129)
 GET  /connections              admin: name, invitations, pending and active connections
 POST /connections/…            admin: settings · invites · redeem · confirm · decline · disconnect ·
                                 views · follow · purge · unfollow · progress-sharing · names-sharing ·
@@ -833,14 +837,14 @@ architecture change.
 ## 13. Backups & exit strategy
 
 - `npm run backup` → `wrangler d1 export --remote` writes a plain `.sql` dump to `backups/`
-  on your machine. Run it whenever; it's your library, keep copies.
+  on your machine, and fetches the covers and display fonts it names from R2 into `backups/objects/`, each
+  once (§16 #127). Run it whenever; it's your library, keep copies.
 - D1 Time Travel gives point-in-time restore as a safety net for oops-moments.
 - CSV export from the UI at any time covers the data in app-agnostic form.
 - Worst-case migration off Cloudflare: the dump is standard SQLite; Hono runs unchanged on
   Node/Bun/Deno; **Drizzle helps here** — it speaks `better-sqlite3` natively, so the port
   swaps the D1 driver for a file-backed one plus `src/lib/covers.ts` and `src/lib/fonts.ts`
-  for the filesystem. Covers are re-fetchable from providers even if you skip copying the
-  bucket; a household's display fonts (§16 #96) are not — keep the files you uploaded.
+  for the filesystem. `backups/objects/` holds the bucket's files, named as the database names them.
 
 ## 14. Scope
 
@@ -859,7 +863,7 @@ games ever matter · Cloudflare Access as an optional extra gate · custom domai
 
 **Non-goals:** multi-tenant SaaS, native mobile apps, offline sync (holding scans for review is not sync — §16 #48), public social features
 or fediverse interop, ebook file hosting (calibre-web's territory), background jobs of any
-kind. (Pairwise connections between two self-hosted instances are in scope — §16 #29.)
+kind but the hourly look for due dates (§16 #130). (Pairwise connections between two self-hosted instances are in scope — §16 #29.)
 
 ## 15. Risks
 
@@ -1014,6 +1018,12 @@ is a section of this document and "#N" another decision.
 | 124 | 2026-12-02 | [A Calibre catalogue (its CSV, or `calibredb list --for-machine`'s JSON flattened in the browser) imports as books held as e-books — audiobooks when every file is audio: recognised by its columns, a row accepted or left out with a reason in one place (`acceptCalibreRow()`); a book already here is matched as Goodreads matches and only ever gains (the format, a missing ISBN or the file's as an "also held as" edition, a series, tags, the importer's first rating) — never what was typed, never `copies`; new books owned unless the Import page's choice says "not owned"; no file path, Calibre id or library name stored; the Kindle ASIN and `#custom` columns as private custom fields (#119); the rating's scale read from the file's largest; one write batch; column names unverified against a real export and listed](docs/decisions/124-calibre-import.md) |
 | 125 | 2026-12-02 | [A Kindle file suggests a matched book's reading — "Start a read on <first clipping's day>" for a member with no read, "You reached at least page N on <day>" from the furthest clipping carrying a page (never a Location scaled) for one with none or an open read it moves forwards — as ticked boxes in the preview, written only when ticked and recomputed on the server; the importer's own reads, never a finish, one batch per book with its quotes inside the import marker, the page's feed entries taken back in the same batch (its triggers ignore the marker)](docs/decisions/125-progress-from-kindle-clippings.md) |
 | 126 | 2026-12-02 | [The progress field on Now and the item page takes a page or a percentage (`212`, `47%`, `47.5%`): one server parser, `parseProgressInput()`, turns a percentage into a page of the book's length (nearest, a half up, never below 1; 100% is the last page, never a finish) and refuses one for a book with no page count with a link to set it; the text keyboard, since no numeric one has %; the manifest's shortcuts open Reading now and Scan](docs/decisions/126-one-tap-progress.md) |
+| 127 | 2026-12-22 | [A backup holds the bucket's files too: covers and display fonts the database names, fetched once each into `backups/objects/` after the tables; `npm run restore:objects` puts them back, typed by their bytes](docs/decisions/127-backups-hold-covers-and-fonts.md) |
+| 128 | 2026-12-22 | [Covers first: line glyphs and title pages in place of emoji, cover checkboxes that wait for the pointer (or Select, on a touch screen), Save view only when there is something to save, one primary action for an unread book, and a cover that travels to its item page](docs/decisions/128-ui-polish-covers-first.md) |
+| 129 | 2026-12-22 | [“Do your connections have it?”: a button on something not owned asks every connected household for that one title; `GET /federation/find` matches the title column of owned items inside a connection view, never the search index; nothing is sent until it is pressed, and nothing stored](docs/decisions/129-ask-connections.md) |
+| 130 | 2026-12-22 | [Reminders of due dates: an hourly cron wakes each device that asked, at nine in its own morning, with an empty Web Push; the service worker asks the signed-in app what is due, so nothing passes through a push service; off until turned on, a secret of its own, never backed up](docs/decisions/130-reminders.md) |
+| 131 | 2026-12-22 | [Passkeys, beside the password: WebAuthn checked with WebCrypto alone, no package; added only with the password; bound to the account’s key and generation, so a new password or “Sign out other devices” ends them; a signed, unstored challenge that works once](docs/decisions/131-passkeys.md) |
+| 132 | 2026-12-22 | [The Overview leads with what you are reading, then the shelves; what isn’t there takes a line low down; in a list the usual answers are plain words and the exceptions keep their pills](docs/decisions/132-overview-leads-with-reading.md) |
 
 ## 17. Appendix: why SSR + htmx and not Next.js / Vite + React
 

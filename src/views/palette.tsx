@@ -9,7 +9,7 @@
 // Everything shown from data (a title, a shelf's name, a tag) is a JSX child or an attribute: escaped text, never markup.
 import type { FC } from 'hono/jsx';
 import type { PaletteMatches } from '../db/queries';
-import { MEDIA_ICON } from './components';
+import { MediaGlyph } from './components';
 import { mediaLabel, useI18n } from './i18n';
 
 /** One of the app's own pages, as the sidebar links it: `section` is the folding section it sits in, none for a pinned one. */
@@ -89,7 +89,7 @@ export const PaletteResults: FC<{ q: string; pages: PalettePage[]; matches?: Pal
           title: i.title,
           sub: i.creators,
           meta: [mediaLabel(i18n, i.mediaType), i.shelf].filter(Boolean).join(' · '),
-          icon: MEDIA_ICON[i.mediaType],
+          icon: i.mediaType,
         })),
       },
       { id: 'shelves', label: t('nav.shelves'), options: matches.shelves.map((s) => ({ href: `/libraries/${s.id}`, title: s.name })) },
@@ -109,7 +109,7 @@ export const PaletteResults: FC<{ q: string; pages: PalettePage[]; matches?: Pal
     <a role="option" id={`palette-o-${n++}`} aria-selected="false" tabindex={-1} href={option.href} class="palette-option">
       {option.icon ? (
         <span class="palette-icon" aria-hidden="true">
-          {option.icon}
+          <MediaGlyph type={option.icon} />
         </span>
       ) : null}
       <span class="palette-main">

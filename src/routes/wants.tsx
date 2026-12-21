@@ -4,7 +4,8 @@ import { Hono } from 'hono';
 import { getUserById, listItems, listPeople, listWantShares, wantListExtras } from '../db/queries';
 import type { AppEnv } from '../env';
 import { giftListStamp } from '../lib/auth';
-import { BuyLinks, Cover, MEDIA_LABEL, NotOwnedPill, Pagination, wantLabel } from '../views/components';
+import { BuyLinks, Cover, NotOwnedPill, Pagination } from '../views/components';
+import { Fill, mediaLabel } from '../views/i18n';
 import { page } from '../views/layout';
 import { ledgerDate } from '../lib/dates';
 
@@ -35,28 +36,30 @@ wants.get('/wants', async (c) => {
   const origin = new URL(c.req.url).origin;
   const here = (p: number) => `/wants?${new URLSearchParams({ ...(mine ? {} : { member: String(member.id) }), page: String(p) })}`;
 
+  const i18n = c.get('i18n');
+  const { t, n } = i18n;
+  const title = mine ? t('wants.yours') : t('share.someones_want_list', { name: member.username });
+
   return page(
     c,
-    mine ? 'Your want list' : `${member.username}’s want list`,
+    title,
     <>
       <div class="page-head">
         <div>
-          <h1>{mine ? 'Your want list' : `${member.username}’s want list`}</h1>
-          <span class="sub">
-            {list.total} {list.total === 1 ? 'ITEM' : 'ITEMS'} · NEWEST FIRST
-          </span>
+          <h1>{title}</h1>
+          <span class="sub">{n('wants.sub', list.total)}</span>
         </div>
         {people.length > 1 ? (
           <form method="get" action="/wants" class="inline-form">
-            <select name="member" aria-label="Whose want list">
+            <select name="member" aria-label={t('wants.whose')}>
               {people.map((p) => (
                 <option value={String(p.id)} selected={p.id === member.id}>
-                  {p.id === user.id ? `${p.username} (you)` : p.username}
+                  {p.id === user.id ? t('picker.you', { name: p.username }) : p.username}
                 </option>
               ))}
             </select>
             <button type="submit" class="btn">
-              Show
+              {t('picker.show')}
             </button>
           </form>
         ) : null}
@@ -75,9 +78,9 @@ wants.get('/wants', async (c) => {
                 </a>
                 {item.creators ? <small class="want-creators">{item.creators}</small> : null}
                 <span class="mline">
-                  <small class="muted">{MEDIA_LABEL[item.mediaType]}</small>
+                  <small class="muted">{mediaLabel(i18n, item.mediaType)}</small>
                   {item.copies === 0 ? <NotOwnedPill /> : null}
-                  {since.get(item.id) ? <small class="mono muted">since {ledgerDate(since.get(item.id)!)}</small> : null}
+                  {since.get(item.id) ? <small class="mono muted">{t('now.since', { date: ledgerDate(since.get(item.id)!) })}</small> : null}
                 </span>
                 <BuyLinks links={links.get(item.id) ?? []} />
                 {mine ? (
@@ -85,7 +88,7 @@ wants.get('/wants', async (c) => {
                     <input type="hidden" name="want" value="0" />
                     <input type="hidden" name="back" value="wants" />
                     <button type="submit" class="progress-delete">
-                      Take off my list
+                      {t('wants.take_off')}
                     </button>
                   </form>
                 ) : null}
@@ -96,12 +99,16 @@ wants.get('/wants', async (c) => {
       ) : (
         <p class="muted">
           {mine ? (
-            <>
-              Nothing here yet. Use <strong>{wantLabel('book')}</strong> on a book's page — <strong>{wantLabel('vinyl')}</strong> on a
-              record's or a game's — or on a result under <a href="/add">Add items</a>, which adds it as Not owned.
-            </>
+            <Fill
+              text={t('wants.empty')}
+              with={{
+                wantToRead: <strong>{t('wantbar.read')}</strong>,
+                want: <strong>{t('wantbar.want')}</strong>,
+                add: <a href="/add">{t('nav.add')}</a>,
+              }}
+            />
           ) : (
-            `Nothing on ${member.username}’s list.`
+            t('wants.empty_theirs', { name: member.username })
           )}
         </p>
       )}
@@ -109,7 +116,7 @@ wants.get('/wants', async (c) => {
 
       {admin ? (
         <section class="gift-lists" id="gift-lists">
-          <p class="eyebrow">Gift lists</p>
+          <p class="eyebrow">{t('wants.gift_lists')}</p>
           {shares.length ? (
             <div class="data-table cards">
               <table>
@@ -128,12 +135,12 @@ wants.get('/wants', async (c) => {
                             name="action"
                             value="rotate"
                             class="btn"
-                            data-confirm="Rotate this gift list's link? Its current URL stops working — anyone you gave it to needs the new one."
+                            data-confirm={t('wants.rotate_confirm')}
                           >
-                            Rotate
+                            {t('shelf.rotate')}
                           </button>
-                          <button name="action" value="delete" class="btn-danger" data-confirm="Remove this gift list's link? The URL stops working. The want list stays.">
-                            Remove
+                          <button name="action" value="delete" class="btn-danger" data-confirm={t('wants.remove_confirm')}>
+                            {t('shelf.remove')}
                           </button>
                         </form>
                       </td>
@@ -147,14 +154,17 @@ wants.get('/wants', async (c) => {
             <input type="hidden" name="wantUserId" value={String(member.id)} />
             {/* users.id can be reused once a member is removed: the publish names which account it meant, too */}
             <input type="hidden" name="wantStamp" value={stamp} />
-            <button type="submit">{shares.length ? 'Publish another link' : 'Publish as a gift list'}</button>
+            <button type="submit">{t(shares.length ? 'wants.publish_another' : 'wants.publish')}</button>
           </form>
           <p class="muted">
-            A gift list is a public, read-only page of everything on this want list as it stands — titles, covers and the
-            links under <strong>Where to buy</strong> — so whoever you send it to can choose a present. It follows the list:
-            what comes off it leaves the page. It shows no notes, loans, copies, reading or ratings, and is titled “A want
-            list” unless names are switched on for share pages under <a href="/shares#names-on-shares">Shared links</a>, when it
-            carries the member's display name — never their login. Every link is listed there too.
+            <Fill
+              text={t('wants.gift_note')}
+              with={{
+                whereToBuy: <strong>{t('share.where_to_buy')}</strong>,
+                aWantList: t('share.want_list'),
+                sharedLinks: <a href="/shares#names-on-shares">{t('nav.shares')}</a>,
+              }}
+            />
           </p>
         </section>
       ) : null}

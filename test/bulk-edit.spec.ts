@@ -663,3 +663,20 @@ describe('the form', () => {
     expect(res.headers.get('location')).toBe('/login');
   });
 });
+
+describe('in the reader’s language (§16 #93)', () => {
+  it('says what was done and what a delete does in Tamil, and never that a trashed item is gone for good', async () => {
+    const { admin, shelf, other } = await household();
+    const a = await item(shelf.id, { title: 'Ficciones' });
+    const english = await (await bulk(admin, 'delete', [a])).text();
+    expect(english).toContain('KEPT IN THE TRASH FOR 30 DAYS');
+    expect(english).not.toContain('CANNOT BE UNDONE');
+
+    await env.DB.prepare("UPDATE users SET locale = 'ta' WHERE id = ?1").bind(admin.id).run();
+    const page = await (await bulk(admin, 'delete', [a])).text();
+    expect(page).toContain('1 உருப்படியை நீக்கவா?');
+    expect(page).not.toMatch(/goes to the trash|Delete 1 item|>\s*Cancel\s*</);
+    const moved = await html(admin, `/libraries/${shelf.id}?bulk=move&n=2&same=1&to=${other.id}`);
+    expect(moved).toContain(`2 உருப்படிகள் இங்கே நகர்த்தப்பட்டன: <a href="/libraries/${other.id}">Attic</a>. 1 ஏற்கெனவே அங்கே இருந்தது.`);
+  });
+});

@@ -90,10 +90,13 @@ household's copy · [paper] On paper · [pair] Signing in a device · [kosync] K
   named; `details` takes only a mapper's `*_FACTS` (#119). [share]
 - **Connections** see only `toConnectionItem()`, inside a view: availability a boolean, reads a count; In
   progress = live reading (`readingInView()`); triggers only while a view exists; `import_in_progress`. [conn]
+- **`/federation/find`** (#129) matches titles only, never the search index; ask only on a member's press. [conn]
 - **Recommendations**: only `toRecommendedItem()` (no username, ISBN, barcode), inside a view, to a peer that
   `accepts` `Recommend` (`ACCEPTS`, `peerAccepts()`); want/dismiss never sent back; covers sandboxed. [rec]
 - **KOReader** (`/kosync`, #116): own username + key, never a cookie; Origin check skipped by path; writes only
   the owner's open read; devices private; fails in `kosync_attempts`; a GET counts nothing. [kosync]
+- **Reminders** (#130): the push is empty; `sw.js` asks `/reminders/due` with the session, stores nothing; the hourly
+  cron (`src/reminders.ts`) is the only background job, `pushEndpoint()` the only addresses. [covers]
 - Pairing's rough place (#122) stays on the pairing row as untrusted text. [pair]
 - Peer strings: escaped text only, never in an inline handler; a thread shows only to its two households. [conn]
 - `/covers/:key`, `/fonts/:key` (#96) public by design: random UUIDs, never enumerable or derived; a font
@@ -125,14 +128,16 @@ npm run wrangler:remote -- <args>  # any wrangler command against production D1 
 npm run deploy             # D1_DATABASE_ID from the env, never in the repo (a fork finds/creates `nalanda`
                            # by name); migrates, deploys
 npm run backup             # per-table data-only → backups/remote-<date>/ (D1 can't dump FTS5; schema from
-                           # migrations/ — backup runbook)
+                           # migrations/ — backup runbook), then new covers + fonts → backups/objects/ (#127)
 npm run backup:local       # same, for the local dev database
+npm run restore:objects    # those files back into the bucket; asks first (--local for dev)
 npm run backfill:remote -- <step>  # covers + descriptions: rehearse|export|enrich|upload|apply|status;
                                    # apply wants a backup < 12 h old (runbook)
 npm run record-covers:remote -- <step>  # one-off: Discogs-stored record covers → the Cover Art Archive's,
                                         # or dropped; same steps (runbooks/record-covers.md, #67)
 npm run vendor             # re-copy vendored assets after bumping htmx/zxing/font versions
 npm run federation:keygen  # Ed25519 identity → FEDERATION_PRIVATE_KEY, printed once, never on disk
+npm run push:keygen        # P-256 key for reminders → PUSH_PRIVATE_KEY, printed once, never on disk (#130)
 npm run reset-admin -- <admin> --url=https://…  # a locked-out admin's one-time reset link (#100);
                                                 # changes nothing until used; --local for the dev database
 ```
@@ -165,7 +170,7 @@ Long forms in [docs/conventions.md](docs/conventions.md): `#…` names the secti
   cookies `Secure` only on https. #requests-rendering-and-accessibility
 - A write and what depends on it are **one batch** (#39); nothing after may fail the request. #writes-…
 - Auth (ARCH.md §8): `admin`/`member`, no matrix; one-time links (#97); sessions bind `accountIdentity()` +
-  `session_generation` (#70, #98); pairing #99/#122; recovery #100; throttle #121. #writes-accounts-…
+  `session_generation` (#70, #98); pairing #99/#122; recovery #100; passkeys #131 (`src/lib/webauthn.ts`, no package, the generation ends them); throttle #121. #writes-accounts-…
 - **Migrations**: never hand-edit generated or applied ones; **additive only** from 0063 (#102,
   `test/migrations-additive.spec.ts`).
 - Barcodes routed in `src/metadata/index.ts` (978/979, ISBN-10 → books; else Discogs); tags lowercased at
@@ -187,7 +192,7 @@ Long forms in [docs/conventions.md](docs/conventions.md): `#…` names the secti
 - Develop against local D1; `--remote` only for deploy, migrate, backup, `backfill:`/`record-covers:remote`.
 - Any destructive remote operation (dropping data, hand-run `wrangler d1 execute --remote`) needs a fresh
   `npm run backup` first.
-- Secrets (`SESSION_SECRET`, `DISCOGS_TOKEN`, `BGG_TOKEN`, optional `GOOGLE_BOOKS_KEY`, `HOME_SHARE_TOKEN`
+- Secrets (`SESSION_SECRET`, `DISCOGS_TOKEN`, `BGG_TOKEN`, optional `GOOGLE_BOOKS_KEY`, `PUSH_PRIVATE_KEY`, `HOME_SHARE_TOKEN`
   #21) via `wrangler secret put` — never in code, `wrangler.jsonc` or git; locally `.dev.vars` (gitignored).
 - **`FEDERATION_PRIVATE_KEY`**: the instance's identity, never in git or D1 (lost = reconnect everyone);
   unset, connections 404. A **restored copy** sets `FEDERATION_OFFLINE=1` before its first page (#92).

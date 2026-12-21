@@ -11,6 +11,7 @@ import {
   type SharedActivity,
   applyConnectionMessage,
   availability,
+  findInViews,
   countConnections,
   countPush,
   describeViews,
@@ -28,7 +29,7 @@ import {
   stillShared,
 } from '../db/federation';
 import { getItem, getSiteSettings, namedReviews, tagsForItem, wantedAmong } from '../db/queries';
-import { isGoalKind, type ActivityKind, type Connection, type NotificationKind } from '../db/schema';
+import { isGoalKind, MEDIA_TYPES, type ActivityKind, type Connection, type NotificationKind } from '../db/schema';
 import type { AppEnv } from '../env';
 import { page } from '../views/layout';
 import {
@@ -52,6 +53,7 @@ import {
   PROTOCOL_VERSION,
   SHARED_VIEWS_CACHE_MS,
   VOLUME_WINDOW_DAYS,
+  MAX_FIND_TITLE,
 } from './config';
 import { fetchDescriptor, parseJson, readLimited, type Descriptor } from './http';
 import { receiveDirected } from './directed';
@@ -393,6 +395,26 @@ federation.get('/federation/shelf', async (c) => {
     pages: shelf.pages,
     items: shelf.items.map((item, i) => toShelfItem(item, free.get(item.id) ?? false, stamps[i]!, wanted.has(item.id))),
   });
+});
+
+/**
+ * Whether a title is on any shelf shared with connections (ARCH.md §16 #129): the owned items called that, each as its
+ * shelf shows it, with the view it is in. A household on an older version has no such path and answers 404.
+ */
+federation.get('/federation/find', async (c) => {
+  if (!(await loadIdentity(c.env.FEDERATION_PRIVATE_KEY))) return c.notFound();
+  const from = await fromActiveConnection(c, 0);
+  if (from instanceof Response) return from;
+  if (!(await getFederationSettings(c.env.DB))) return c.notFound();
+  const title = c.req.query('title')?.trim() ?? '';
+  const type = MEDIA_TYPES.find((t) => t === c.req.query('type'));
+  if (!title || title.length > MAX_FIND_TITLE || !type) return c.json({ error: 'malformed request' }, 400);
+  const found = await findInViews(c.env.DB, title, type);
+  const free = found.length ? await availability(c.env.DB, found.map((f) => f.item)) : new Map<number, boolean>();
+  const matches = await Promise.all(
+    found.map(async ({ viewId, item }) => ({ view: viewId, item: toShelfItem(item, free.get(item.id) ?? false, await itemStamp(item)) })),
+  );
+  return c.json({ matches });
 });
 
 /** One item of a connection view in full, for its page — only while it is inside that view. */

@@ -106,9 +106,12 @@ export function stringsFor(locale: Locale, overrides?: Overrides | null): String
   return out;
 }
 
-/** What one imported translation may weigh (bytes of JSON): the whole English table is under 30 KB. */
-export const MAX_TRANSLATION_BYTES = 200 * 1024;
-/** No one string is longer than this: the longest shipped one is a paragraph of about 400 characters. */
+/**
+ * What one imported translation may weigh (bytes of JSON). A file downloaded from /strings holds every key, so it has to
+ * come back whole: English is about 130 KB, Tamil, at three bytes a letter, 315 KB. test/i18n.spec.ts keeps the room.
+ */
+export const MAX_TRANSLATION_BYTES = 512 * 1024;
+/** No one string is longer than this: the longest shipped one is a paragraph of about 1,300 characters. */
 export const MAX_STRING_LENGTH = 2000;
 
 /**

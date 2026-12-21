@@ -21,6 +21,29 @@ export {
   updateSiteSettings,
 } from './queries/settings';
 export {
+  addPasskey,
+  MAX_PASSKEYS,
+  passkeyAccount,
+  type PasskeyRow,
+  passkeysOf,
+  passkeysStatement,
+  removePasskey,
+  usePasskey,
+} from './queries/passkeys';
+export {
+  carryPushDevice,
+  type DueThing,
+  daysWithDue,
+  dueOn,
+  livePushDevices,
+  type PushDevice,
+  pushDevice,
+  pushDeviceStatement,
+  removePushDevice,
+  savePushDevice,
+  settlePushDevices,
+} from './queries/reminders';
+export {
   countUsers,
   getUserByUsername,
   getUserById,
@@ -342,6 +365,8 @@ export {
   NOW_READING_LIMIT,
   NOW_PLAYED_LIMIT,
   nowReadingAndPlaying,
+  OVERVIEW_READING_LIMIT,
+  overviewReading,
   logPlay,
   getPlay,
   deletePlay,

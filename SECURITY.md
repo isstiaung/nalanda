@@ -46,6 +46,11 @@ password does and the response time says nothing about which usernames exist. Th
 current-password check under Account counts against the same limits, so a stolen session
 cookie can't be turned into the password by guessing.
 
+**Passkeys** (ARCH.md §16 #131) sign in beside the password. Adding one takes the password, under the same throttle; the
+database holds public keys only. An answer must name this instance's own address, come from an unlocked device, and match
+a challenge signed for that one use within five minutes, and it works once. Whatever ends every session (a new password,
+a reset, "Sign out other devices") ends every passkey.
+
 An IPv6 address counts by its /64, since one line has that many addresses to itself; an IPv4
 address by itself. And the instance as a whole takes **thirty failures in ten minutes**, from
 whatever addresses under whatever names, before every new attempt is answered 429 unchecked

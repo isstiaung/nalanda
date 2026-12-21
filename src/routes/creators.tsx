@@ -5,38 +5,62 @@ import { Hono, type Context } from 'hono';
 import type { FC } from 'hono/jsx';
 import { itemsByCreator, itemsByPublisher, listCreators, listPublishers, shelfFlags, type ByNameRow } from '../db/queries';
 import type { AppEnv } from '../env';
-import { CREATOR_ROLE, mainType, nameKey, PUBLISHER_ROLE, ROLE_ORDER, type NameCount } from '../lib/creators';
+import { mainType, nameKey, ROLE_ORDER, type NameCount } from '../lib/creators';
+import type { MediaType } from '../db/schema';
+import type { PluralKey, StringKey, Translator } from '../i18n';
 import { ItemGrid, Pagination } from '../views/components';
+import { useI18n } from '../views/i18n';
 import { page } from '../views/layout';
 
 const creators = new Hono<AppEnv>();
 
 const PER_PAGE = 60;
 
+/** CREATOR_ROLE and PUBLISHER_ROLE (src/lib/creators.ts) as strings-table keys: one person, and an index group of them. */
+type Roles = Record<MediaType, { one: StringKey; many: StringKey }>;
+const CREATOR_ROLES: Roles = {
+  book: { one: 'names.author', many: 'names.authors' },
+  boardgame: { one: 'names.designer', many: 'names.designers' },
+  vinyl: { one: 'names.artist', many: 'names.artists' },
+  music: { one: 'names.artist', many: 'names.artists' },
+  movie: { one: 'names.director', many: 'names.directors' },
+  videogame: { one: 'names.developer', many: 'names.developers' },
+  other: { one: 'names.creator', many: 'nav.creators' },
+};
+const PUBLISHER_ROLES: Roles = {
+  book: { one: 'item.publisher', many: 'nav.publishers' },
+  boardgame: { one: 'item.publisher', many: 'nav.publishers' },
+  vinyl: { one: 'names.label', many: 'names.labels' },
+  music: { one: 'names.label', many: 'names.labels' },
+  movie: { one: 'names.studio', many: 'names.studios' },
+  videogame: { one: 'item.publisher', many: 'nav.publishers' },
+  other: { one: 'item.publisher', many: 'nav.publishers' },
+};
+
 type Kind = {
   /** the path these pages live under */
   base: '/creators' | '/publishers';
-  title: string;
-  roles: typeof CREATOR_ROLE;
-  empty: string;
+  title: StringKey;
+  roles: Roles;
+  empty: StringKey;
   list: (d1: D1Database) => Promise<NameCount[]>;
   items: (d1: D1Database, name: string, viewer: number) => Promise<ByNameRow[]>;
 };
 
 const CREATORS: Kind = {
   base: '/creators',
-  title: 'Creators',
-  roles: CREATOR_ROLE,
-  empty: 'No creators yet: an item\u2019s author, designer or artist is read from its Creators field.',
+  title: 'nav.creators',
+  roles: CREATOR_ROLES,
+  empty: 'names.no_creators',
   list: listCreators,
   items: itemsByCreator,
 };
 
 const PUBLISHERS: Kind = {
   base: '/publishers',
-  title: 'Publishers',
-  roles: PUBLISHER_ROLE,
-  empty: 'No publishers yet: a book\u2019s publisher or a record\u2019s label is read from its Publisher field.',
+  title: 'nav.publishers',
+  roles: PUBLISHER_ROLES,
+  empty: 'names.no_publishers',
   list: listPublishers,
   items: itemsByPublisher,
 };
@@ -44,64 +68,66 @@ const PUBLISHERS: Kind = {
 const href = (kind: Kind, name: string) => `${kind.base}/${encodeURIComponent(name)}`;
 
 /** "12 books · 3 records" — what a name has, by kind, in ROLE_ORDER. */
-const kindsLine = (n: NameCount) =>
-  ROLE_ORDER.filter((t) => n.byType[t])
-    .map((t) => `${n.byType[t]} ${KIND_NOUN[t][n.byType[t] === 1 ? 0 : 1]}`)
+const kindsLine = (i18n: Translator, name: NameCount) =>
+  ROLE_ORDER.filter((type) => name.byType[type])
+    .map((type) => i18n.n(KIND_COUNT[type], name.byType[type]!))
     .join(' · ');
 
-const KIND_NOUN: Record<keyof typeof CREATOR_ROLE, [string, string]> = {
-  book: ['book', 'books'],
-  boardgame: ['game', 'games'],
-  vinyl: ['record', 'records'],
-  music: ['record', 'records'],
-  movie: ['movie', 'movies'],
-  videogame: ['video game', 'video games'],
-  other: ['item', 'items'],
+const KIND_COUNT: Record<MediaType, PluralKey> = {
+  book: 'media.book_count',
+  boardgame: 'names.games',
+  vinyl: 'names.records',
+  music: 'names.records',
+  movie: 'media.movie_count',
+  videogame: 'media.videogame_count',
+  other: 'share.items',
 };
 
 /** The index: every name, grouped by what it mostly is, with a box to narrow the list. */
 const Index: FC<{ kind: Kind; names: NameCount[]; q: string; total: number }> = ({ kind, names, q, total }) => {
-  const groups = ROLE_ORDER.map((t) => ({ type: t, names: names.filter((n) => mainType(n) === t) })).filter((g) => g.names.length);
+  const i18n = useI18n();
+  const { t } = i18n;
+  const groups = ROLE_ORDER.map((type) => ({ type, names: names.filter((n) => mainType(n) === type) })).filter((g) => g.names.length);
   return (
     <>
       <div class="page-head">
         <div>
-          <h1>{kind.title}</h1>
+          <h1>{t(kind.title)}</h1>
           <span class="sub">
-            {total} {total === 1 ? 'NAME' : 'NAMES'}
-            {q ? ` · ${names.length} MATCHING` : ''}
+            {i18n.n('names.sub', total)}
+            {q ? ` · ${t('names.matching', { count: names.length })}` : ''}
           </span>
         </div>
       </div>
       <form method="get" action={kind.base} class="inline-form names-filter" role="search">
-        <input type="search" name="q" value={q} placeholder="Narrow by name" aria-label="Narrow by name" />
+        <input type="search" name="q" value={q} placeholder={t('names.narrow_label')} aria-label={t('names.narrow_label')} />
         <button type="submit" class="btn">
-          Narrow
+          {t('names.narrow')}
         </button>
         {q ? (
           <a href={kind.base} class="btn">
-            Clear
+            {t('names.clear')}
           </a>
         ) : null}
       </form>
       {names.length ? (
         groups.map((g) => (
           <section class="names-group">
-            <p class="eyebrow">{kind.roles[g.type].many}</p>
+            <p class="eyebrow">{t(kind.roles[g.type].many)}</p>
             <ol class="series-list">
               {g.names.map((n) => (
                 <li>
                   <a href={href(kind, n.name)} class="series-name">
                     {n.name}
                   </a>
-                  <span class="mono muted">{kindsLine(n)}</span>
+                  <span class="mono muted">{kindsLine(i18n, n)}</span>
                 </li>
               ))}
             </ol>
           </section>
         ))
       ) : (
-        <p class="muted">{total ? 'Nothing matches that.' : kind.empty}</p>
+        <p class="muted">{t(total ? 'names.no_match' : kind.empty)}</p>
       )}
     </>
   );
@@ -112,7 +138,7 @@ async function indexPage(c: Context<AppEnv>, kind: Kind) {
   const all = await kind.list(c.env.DB);
   const needle = nameKey(q);
   const names = needle ? all.filter((n) => n.key.includes(needle)) : all;
-  return page(c, kind.title, <Index kind={kind} names={names} q={q} total={all.length} />);
+  return page(c, c.get('i18n').t(kind.title), <Index kind={kind} names={names} q={q} total={all.length} />);
 }
 
 /** One name's page: its items as a shelf shows them, headed by what the name mostly is, and what you've finished. */
@@ -123,7 +149,8 @@ async function namePage(c: Context<AppEnv>, kind: Kind, raw: string) {
   if (!all.length) return c.notFound(); // a name the catalog doesn't carry: as a tag nothing carries
   const counts: NameCount = { name: all[0]!.creators ?? name, key: nameKey(name), total: all.length, byType: {} };
   for (const i of all) counts.byType[i.mediaType] = (counts.byType[i.mediaType] ?? 0) + 1;
-  const role = kind.roles[mainType(counts)].one;
+  const i18n = c.get('i18n');
+  const role = i18n.t(kind.roles[mainType(counts)].one);
   const finished = all.filter((i) => i.finishedByMe).length;
   const pageNum = Math.max(1, Number.parseInt(c.req.query('page') ?? '1', 10) || 1);
   const pages = Math.max(1, Math.ceil(all.length / PER_PAGE));
@@ -138,8 +165,8 @@ async function namePage(c: Context<AppEnv>, kind: Kind, raw: string) {
         <div>
           <h1>{name}</h1>
           <span class="sub">
-            {role.toUpperCase()} · {kindsLine(counts).toUpperCase()}
-            {finished ? ` · ${finished} FINISHED BY YOU` : ''}
+            {role.toUpperCase()} · {kindsLine(i18n, counts).toUpperCase()}
+            {finished ? ` · ${i18n.t('names.finished_by_you', { count: finished })}` : ''}
           </span>
         </div>
       </div>

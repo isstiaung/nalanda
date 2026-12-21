@@ -58,7 +58,7 @@ export const JSON_BODY_BYTES = 8 * 1024 * 1024;
  * public POST added without its name here is found. Connections' own routes (`/federation/…`) read their bodies
  * through readLimited with their own ceilings (src/federation/config.ts) and are left to them.
  */
-const PUBLIC_POSTS: ReadonlySet<string> = new Set(['/auth/login', '/auth/logout', '/pair', '/pair/scan', '/pair/scan/status', '/recover', '/setup']);
+const PUBLIC_POSTS: ReadonlySet<string> = new Set(['/auth/login', '/auth/logout', '/pair', '/pair/scan', '/pair/scan/status', '/passkey/finish', '/passkey/start', '/recover', '/setup']);
 export const isPublicPost = (path: string): boolean => PUBLIC_POSTS.has(path) || path.startsWith('/join/');
 
 const hasBody = (method: string) => method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';

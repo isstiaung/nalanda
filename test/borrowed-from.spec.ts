@@ -24,6 +24,7 @@ import {
   tagsForItem,
   trashItems,
   updateItemWithTags,
+  updateSiteSettings,
 } from '../src/db/queries';
 import type { NewItem } from '../src/db/schema';
 import { formatLoansCell, parseLoansCell } from '../src/lib/loans';
@@ -358,5 +359,31 @@ describe('what leaves the app', () => {
     expect(before).toContain('Not owned');
     expect(before).not.toContain('Priya');
     expect(before).not.toContain('pill borrowed');
+  });
+});
+
+describe('Loans and Borrowed in the household’s language (§16 #93)', () => {
+  it('translates the pages and what a form is refused with — never an item, a person or a date', async () => {
+    const { item } = await shelf();
+    const ravi = await member('ravi');
+    const lent = await item({ title: 'Lent book' });
+    const loaned = await item({ title: 'Borrowed book', copies: 0 });
+    await as(ravi, `/items/${lent.id}/loan`, { body: { borrower: 'Priya', dueOn: '2020-01-01' } });
+    await as(ravi, `/items/${loaned.id}/borrow`, { body: { lender: 'Asha' } });
+    const long = 'x'.repeat(201);
+    expect(await (await as(ravi, `/items/${lent.id}/loan`, { body: { borrower: long } })).text()).toBe(
+      'Borrower’s name too long: 201 characters, and the most it takes is 200. Shorten it and save again.',
+    );
+
+    await updateSiteSettings(env.DB, { language: 'hi' });
+    const loans = await html(ravi, '/loans');
+    for (const text of ['<h1>उधार दिए गए</h1>', '1 बाहर · 0 वापस आए', 'Lent book', 'Priya', '2020-01-01', 'अतिदेय']) expect(loans).toContain(text);
+    for (const text of ['RETURNED', 'Borrower', 'Overdue', 'Mark returned', 'No returns']) expect(loans).not.toContain(text);
+    expect(await (await as(ravi, `/items/${loaned.id}/borrow`, { body: { lender: long } })).text()).toContain('उधार देने वाले का नाम बहुत लंबा है: 201');
+
+    await updateSiteSettings(env.DB, { language: 'ta' });
+    const page = await html(ravi, '/borrowed');
+    for (const text of ['<h1>இரவல் வாங்கியவை</h1>', 'நபர்களிடமிருந்து 1', 'Borrowed book', 'Asha']) expect(page).toContain(text);
+    for (const text of ['FROM PEOPLE', 'Due back', 'Mark returned']) expect(page).not.toContain(text);
   });
 });

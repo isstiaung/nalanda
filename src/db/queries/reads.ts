@@ -650,13 +650,13 @@ export async function goalsOf(d1: D1Database, userId: number): Promise<GoalProgr
   return results;
 }
 
-/** A member's goal for one year, with where it stands — the Overview's one call — or null. */
+/** A member's goal for one year, with where it stands, or null. */
 export async function goalOf(d1: D1Database, userId: number, year: number): Promise<GoalProgress | null> {
-  return d1
-    .prepare(`SELECT ${GOAL_COLUMNS} FROM reading_goals g WHERE g.user_id = ?1 AND g.year = ?2`)
-    .bind(userId, year)
-    .first<GoalProgress>();
+  return goalStatement(d1, userId, year).first<GoalProgress>();
 }
+
+export const goalStatement = (d1: D1Database, userId: number, year: number): D1PreparedStatement =>
+  d1.prepare(`SELECT ${GOAL_COLUMNS} FROM reading_goals g WHERE g.user_id = ?1 AND g.year = ?2`).bind(userId, year);
 
 /** One goal, or null — what a route checks the actor against before it says why a change was refused. */
 export async function getGoal(d1: D1Database, id: number): Promise<GoalProgress | null> {

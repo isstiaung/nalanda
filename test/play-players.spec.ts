@@ -619,7 +619,7 @@ describe('the trash', () => {
     const outcome = await restoreFromTrash(env.DB, trashed!.id, memberKeys(await listMembersWithKeys(env.DB)));
     if ('refused' in outcome) throw new Error(outcome.refused);
     expect(strip(await seatsOf(outcome.id))).toEqual(before);
-  });
+  }, 20_000); // 3,900 seats: about 2 s alone, past the default 5 s on a busy machine
 
   it('deletes a game at the app’s own caps: every play in the snapshot, the newest plays’ players while they fit', async () => {
     const { asha, game } = await household();

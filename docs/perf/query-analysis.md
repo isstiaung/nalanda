@@ -21,7 +21,7 @@ The free plan's scarce resources, in the order they bind for this app:
 - **Safety.** Every peer URL was set to `http://127.0.0.1:9` before the app ran, and outbound `fetch`
   was stubbed to answer peers with an empty page and refuse anything else. Nothing left the machine.
 - **Measuring.** Each page was requested through the real app (`app.fetch`) inside workerd
-  (`@cloudflare/vitest-pool-workers`), signed in as the household's admin. A D1 handle wrapped
+  (`@cloudflare/vitest-plugin`), signed in as the household's admin. A D1 handle wrapped
   around `env.DB` recorded every call and every statement, with D1's own `meta.rows_read`, which is
   what D1 bills. `first()` and `raw()` return no meta, so each of those reads was run again through
   `all()` to read its count; D1's `first()` runs the whole query, so the count is the same. Work

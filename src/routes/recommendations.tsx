@@ -49,7 +49,9 @@ import { pushNow } from '../federation/outbox';
 import { isRecord } from '../lib/condition';
 import { deleteCover, isLocalInstance, storeCover } from '../lib/covers';
 import { recordCover } from '../metadata';
-import { MEDIA_LABEL } from '../views/components';
+import type { StringKey } from '../i18n';
+import { AskConnections } from '../views/components';
+import { Fill, mediaLabel, useI18n } from '../views/i18n';
 import { cspAllowImages } from '../lib/csp';
 import { page, PullNews } from '../views/layout';
 import { TheirCover } from './borrowing';
@@ -76,36 +78,20 @@ const noteText = (raw: unknown) => (typeof raw === 'string' ? raw.replace(/\r\n?
  * What became of a send, by the code its redirect carries: the sentence, whether it's an error, and which field it's
  * about. Only these codes are ever shown, and the household's name comes from this instance's own list.
  */
-const OUTCOMES: Record<string, { error: boolean; field: 'to' | 'note'; text: (household: string) => string }> = {
-  sent: { error: false, field: 'to', text: (h) => `Recommended to ${h}.` },
-  queued: {
-    error: false,
-    field: 'to',
-    text: (h) => `Recommended to ${h}. Their library didn’t answer just now, so it waits here and reaches them when it’s back.`,
-  },
-  old: {
-    error: true,
-    field: 'to',
-    text: (h) => `${h} runs an older version of Nalanda that can’t take recommendations yet. Nothing was sent.`,
-  },
-  unreachable: { error: true, field: 'to', text: (h) => `Couldn’t reach ${h} just now. Nothing was sent — try again later.` },
-  refused: {
-    error: true,
-    field: 'to',
-    text: (h) => `${h} couldn’t take it: they may have too many recommendations waiting, or have had enough for today.`,
-  },
-  duplicate: { error: true, field: 'to', text: (h) => `You’ve already recommended this to ${h}.` },
-  limit: { error: true, field: 'to', text: (h) => `You’ve sent ${h} as many messages as one day allows. Try again tomorrow.` },
-  household: { error: true, field: 'to', text: () => 'Choose a connected household to recommend it to.' },
-  note: { error: true, field: 'note', text: () => `A note can be at most ${MAX_RECOMMEND_NOTE_CHARS} characters.` },
-  unshared: {
-    error: true,
-    field: 'to',
-    text: () => 'Only items on a shelf you share with connections can be recommended. Nothing was sent.',
-  },
+const OUTCOMES: Record<string, { error: boolean; field: 'to' | 'note'; text: StringKey }> = {
+  sent: { error: false, field: 'to', text: 'recommend.outcome_sent' },
+  queued: { error: false, field: 'to', text: 'recommend.outcome_queued' },
+  old: { error: true, field: 'to', text: 'recommend.outcome_old' },
+  unreachable: { error: true, field: 'to', text: 'recommend.outcome_unreachable' },
+  refused: { error: true, field: 'to', text: 'recommend.outcome_refused' },
+  duplicate: { error: true, field: 'to', text: 'recommend.outcome_duplicate' },
+  limit: { error: true, field: 'to', text: 'household.day_limit' },
+  household: { error: true, field: 'to', text: 'recommend.outcome_household' },
+  note: { error: true, field: 'note', text: 'recommend.outcome_note' },
+  unshared: { error: true, field: 'to', text: 'recommend.outcome_unshared' },
 };
 
-const SENT_STATE: Partial<Record<RecommendationStatus, string>> = { open: 'recommended', refused: 'refused' };
+const SENT_STATE: Partial<Record<RecommendationStatus, StringKey>> = { open: 'recommend.state_recommended', refused: 'recommend.state_refused' };
 
 /**
  * "Recommend to…" for an item's page, in two steps so it costs the page no D1 call: `statements` — none unless
@@ -131,68 +117,73 @@ function recommendSection(
   signedAs: string,
 ): Child | null {
   if (!households.length) return null;
+  const i18n = c.get('i18n');
+  const { t } = i18n;
+  const ask = item.copies === 0 ? <AskConnections title={item.title} mediaType={item.mediaType} /> : null;
   const code = c.req.query('recommend');
   const outcome = code && Object.hasOwn(OUTCOMES, code) ? OUTCOMES[code]! : null;
   const to = digits(c.req.query('to'));
-  const named = households.find((h) => h.id === to)?.householdName ?? 'them';
+  const named = households.find((h) => h.id === to)?.householdName ?? t(code === 'old' || code === 'refused' ? 'recommend.they' : 'recommend.them');
   const open = households.filter((h) => h.lastStatus !== 'open');
   const errorFor = (field: 'to' | 'note') => (outcome?.error && outcome.field === field ? 'recommend-status' : undefined);
 
   return (
-    <details class="recommend" id="recommend" open={outcome ? true : undefined}>
-      <summary>Recommend to…</summary>
-      {outcome ? (
-        <p id="recommend-status" class={outcome.error ? 'error' : 'notice'} role={outcome.error ? 'alert' : 'status'}>
-          {outcome.text(named)}
-        </p>
-      ) : null}
-      {!shared ? (
-        <p class="muted">
-          Only items on a shelf you share with connections can be recommended. An admin chooses what’s shared on Connections.
-        </p>
-      ) : open.length ? (
-        <form method="post" action={`/items/${item.id}/recommend`} class="recommend-form">
-          <label for="recommend-to">Household</label>
-          <select id="recommend-to" name="connectionId" required aria-invalid={errorFor('to') ? 'true' : undefined} aria-describedby={errorFor('to')}>
-            {open.map((h) => (
-              <option value={String(h.id)} selected={h.id === to}>
-                {h.householdName}
-              </option>
-            ))}
-          </select>
-          <label for="recommend-note">
-            Note <span class="muted">(optional)</span>
-          </label>
-          <textarea
-            id="recommend-note"
-            name="note"
-            rows={2}
-            maxlength={MAX_RECOMMEND_NOTE_CHARS}
-            aria-invalid={errorFor('note') ? 'true' : undefined}
-            aria-describedby={['recommend-hint', errorFor('note')].filter(Boolean).join(' ')}
-          ></textarea>
-          <p id="recommend-hint" class="muted">
-            They see this {MEDIA_LABEL[item.mediaType].toLowerCase()} as your shared shelves show it, and your note, signed “{signedAs}”.
+    <>
+      {ask}
+      <details class="recommend" id="recommend" open={outcome ? true : undefined}>
+        <summary>{t('recommend.to_summary')}</summary>
+        {outcome ? (
+          <p id="recommend-status" class={outcome.error ? 'error' : 'notice'} role={outcome.error ? 'alert' : 'status'}>
+            {t(outcome.text, { household: named, max: MAX_RECOMMEND_NOTE_CHARS })}
           </p>
-          <button type="submit">Send recommendation</button>
-        </form>
-      ) : (
-        <p class="muted">Recommended to every connected household.</p>
-      )}
-      <SentTo households={households} />
-    </details>
+        ) : null}
+        {!shared ? (
+          <p class="muted">{t('recommend.unshared')}</p>
+        ) : open.length ? (
+          <form method="post" action={`/items/${item.id}/recommend`} class="recommend-form">
+            <label for="recommend-to">{t('recommend.household')}</label>
+            <select id="recommend-to" name="connectionId" required aria-invalid={errorFor('to') ? 'true' : undefined} aria-describedby={errorFor('to')}>
+              {open.map((h) => (
+                <option value={String(h.id)} selected={h.id === to}>
+                  {h.householdName}
+                </option>
+              ))}
+            </select>
+            <label for="recommend-note">
+              {t('household.note')} <span class="muted">{t('recommend.optional')}</span>
+            </label>
+            <textarea
+              id="recommend-note"
+              name="note"
+              rows={2}
+              maxlength={MAX_RECOMMEND_NOTE_CHARS}
+              aria-invalid={errorFor('note') ? 'true' : undefined}
+              aria-describedby={['recommend-hint', errorFor('note')].filter(Boolean).join(' ')}
+            ></textarea>
+            <p id="recommend-hint" class="muted">
+              {t('recommend.hint', { type: mediaLabel(i18n, item.mediaType).toLowerCase(), name: signedAs })}
+            </p>
+            <button type="submit">{t('recommend.send')}</button>
+          </form>
+        ) : (
+          <p class="muted">{t('recommend.all_told')}</p>
+        )}
+        <SentTo households={households} />
+      </details>
+    </>
   );
 }
 
 /** The households this item has already gone to, and whether any turned it away. */
 const SentTo: FC<{ households: RecommendTarget[] }> = ({ households }) => {
+  const { t } = useI18n();
   const sent = households.filter((h) => h.lastStatus && SENT_STATE[h.lastStatus]);
   return sent.length ? (
     <ul class="recommend-sent">
       {sent.map((h) => (
         <li>
           {h.householdName}
-          <span class="muted"> · {SENT_STATE[h.lastStatus!]} </span>
+          <span class="muted"> · {t(SENT_STATE[h.lastStatus!]!)} </span>
           <span class="mono">{h.lastAt ? ledgerDate(h.lastAt) : null}</span>
         </li>
       ))}
@@ -268,23 +259,25 @@ recommendations.post('/items/:id/recommend', async (c) => {
 
 // ---------- the Recommended page ----------
 
-const DONE: Record<string, { error: boolean; text: string }> = {
-  dismissed: { error: false, text: 'Dismissed.' },
-  wanted: { error: false, text: 'Added to your want list.' },
-  shelf: { error: true, text: 'Choose a shelf for it first. Nothing was added.' },
-  gone: { error: true, text: 'That recommendation isn’t waiting any more — someone here may have answered it already.' },
+const DONE: Record<string, { error: boolean; text: StringKey }> = {
+  dismissed: { error: false, text: 'recommend.done_dismissed' },
+  wanted: { error: false, text: 'recommend.done_wanted' },
+  shelf: { error: true, text: 'recommend.done_shelf' },
+  gone: { error: true, text: 'recommend.done_gone' },
 };
 
-const SENT_PILL: Record<RecommendationStatus, [string, string]> = {
-  open: ['pill done', 'Sent'],
-  refused: ['pill dropped', 'Refused'],
-  dismissed: ['pill ghost', 'Sent'], // never on a sent one: their answer stays with them
-  wanted: ['pill ghost', 'Sent'],
+const SENT_PILL: Record<RecommendationStatus, [string, StringKey]> = {
+  open: ['pill done', 'recommend.status_sent'],
+  refused: ['pill dropped', 'recommend.status_refused'],
+  dismissed: ['pill ghost', 'recommend.status_sent'], // never on a sent one: their answer stays with them
+  wanted: ['pill ghost', 'recommend.status_sent'],
 };
 
 recommendations.get('/recommendations', async (c) => {
   const ctx = await enabled(c);
   if (!ctx) return c.notFound();
+  const i18n = c.get('i18n');
+  const { t } = i18n;
   const [received, sent, shelves] = await Promise.all([
     openRecommendations(c.env.DB, RECOMMENDATIONS_SHOWN),
     sentRecommendations(c.env.DB, RECOMMENDATIONS_SHOWN),
@@ -300,22 +293,22 @@ recommendations.get('/recommendations', async (c) => {
 
   return page(
     c,
-    'Recommended to you',
+    t('recommend.title'),
     <>
       {federationOffline(c.env) ? null : <PullNews back="/recommendations" />}
       <div class="page-head">
         <div>
-          <h1>Recommended to you</h1>
-          <span class="sub">{received.length} FROM CONNECTED HOUSEHOLDS</span>
+          <h1>{t('recommend.title')}</h1>
+          <span class="sub">{t('recommend.sub', { count: received.length })}</span>
         </div>
       </div>
       {done ? (
         <p class={done.error ? 'error' : 'notice'} role={done.error ? 'alert' : 'status'}>
-          {done.text}
+          {t(done.text)}
           {added ? (
             <>
               {' '}
-              <a href={`/items/${added}`}>Open it</a>
+              <a href={`/items/${added}`}>{t('trash.open_it')}</a>
             </>
           ) : null}
         </p>
@@ -329,7 +322,7 @@ recommendations.get('/recommendations', async (c) => {
                 <TheirCover baseUrl={r.baseUrl} coverKey={r.coverKey} title={r.title} mediaType={r.mediaType} />
               </div>
               <div class="feed-body">
-                <p class="eyebrow">{MEDIA_LABEL[r.mediaType]}</p>
+                <p class="eyebrow">{mediaLabel(i18n, r.mediaType)}</p>
                 <p class="feed-line">
                   <strong>
                     <bdi>{r.title}</bdi>
@@ -344,8 +337,14 @@ recommendations.get('/recommendations', async (c) => {
                   ) : null}
                 </p>
                 <p class="recommend-from">
-                  From <bdi class="reviewer">{r.recommender}</bdi> at <bdi>{r.householdName}</bdi> ·{' '}
-                  <span class="mono">{ledgerDate(r.createdAt)}</span>
+                  <Fill
+                    text={t('recommend.from')}
+                    with={{
+                      person: <bdi class="reviewer">{r.recommender}</bdi>,
+                      household: <bdi>{r.householdName}</bdi>,
+                      date: <span class="mono">{ledgerDate(r.createdAt)}</span>,
+                    }}
+                  />
                 </p>
                 {r.note ? <p class="feed-review prewrap recommend-note">{r.note}</p> : null}
                 <div class="recommend-actions">
@@ -354,7 +353,7 @@ recommendations.get('/recommendations', async (c) => {
                       {shelves.length > 1 ? (
                         <>
                           <label for={`want-shelf-${r.id}`} class="muted">
-                            Shelf<span class="sr-only"> for {r.title}</span>
+                            {t('item.shelf')}<span class="sr-only">{t('recommend.shelf_for', { title: r.title })}</span>
                           </label>
                           <select id={`want-shelf-${r.id}`} name="libraryId">
                             {shelves.map((l) => (
@@ -366,18 +365,18 @@ recommendations.get('/recommendations', async (c) => {
                         <input type="hidden" name="libraryId" value={String(shelves[0]!.id)} />
                       )}
                       <button type="submit">
-                        Add to my want list<span class="sr-only">: {r.title}</span>
+                        {t('recommend.want')}<span class="sr-only">: {r.title}</span>
                       </button>
                     </form>
                   ) : null}
                   <form method="post" action={`/recommendations/${r.id}/dismiss`} class="inline">
                     <button type="submit" class="btn">
-                      Dismiss<span class="sr-only">: {r.title}</span>
+                      {t('recommend.dismiss')}<span class="sr-only">: {r.title}</span>
                     </button>
                   </form>
                   {r.theirItemId && r.theirViewId ? (
                     <a href={`/households/${r.connectionId}/views/${r.theirViewId}/items/${r.theirItemId}`}>
-                      On their shelf<span class="sr-only">: {r.title}</span>
+                      {t('recommend.on_their_shelf')}<span class="sr-only">: {r.title}</span>
                     </a>
                   ) : null}
                 </div>
@@ -386,21 +385,21 @@ recommendations.get('/recommendations', async (c) => {
           ))}
         </ol>
       ) : (
-        <p class="muted">Nothing waiting. When a connected household recommends something to you, it shows up here.</p>
+        <p class="muted">{t('recommend.empty')}</p>
       )}
 
       <section class="recommend-sent-section">
-        <p class="eyebrow">Recommended from here</p>
+        <p class="eyebrow">{t('recommend.sent_from_here')}</p>
         {sent.length ? (
           <div class="data-table">
             <table>
               <thead>
                 <tr>
-                  <th>Item</th>
-                  <th>To</th>
-                  <th class="hide-sm">By</th>
-                  <th class="hide-sm">Sent</th>
-                  <th>Status</th>
+                  <th>{t('trash.item')}</th>
+                  <th>{t('recommend.to')}</th>
+                  <th class="hide-sm">{t('recommend.by')}</th>
+                  <th class="hide-sm">{t('recommend.sent_on')}</th>
+                  <th>{t('item.status')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -411,7 +410,7 @@ recommendations.get('/recommendations', async (c) => {
                     <td class="hide-sm">{r.senderName ?? '—'}</td>
                     <td class="date hide-sm">{ledgerDate(r.createdAt)}</td>
                     <td>
-                      <span class={SENT_PILL[r.status][0]}>{SENT_PILL[r.status][1]}</span>
+                      <span class={SENT_PILL[r.status][0]}>{t(SENT_PILL[r.status][1])}</span>
                     </td>
                   </tr>
                 ))}
@@ -419,16 +418,12 @@ recommendations.get('/recommendations', async (c) => {
             </table>
           </div>
         ) : (
-          <p class="muted">Nothing yet. Open an item on a shelf you share with connections and choose “Recommend to…”.</p>
+          <p class="muted">{t('recommend.sent_empty')}</p>
         )}
       </section>
       {/* what "Add to my want list" does: only while there's one to add, and a shelf to add it to (no shelf, no button) */}
       {received.length && shelves.length ? (
-        <p class="muted">
-          Adding one puts it on your want list as a Not owned item — or, when it’s already in your catalog, puts that on
-          your want list. The household that sent it is sent no reply either way — but an item on a shelf you share with
-          them shows there as any item does, Not owned and Wanted included.
-        </p>
+        <p class="muted">{t('recommend.want_note')}</p>
       ) : null}
     </>,
     shelves, // the sidebar's list too (§16 #68)

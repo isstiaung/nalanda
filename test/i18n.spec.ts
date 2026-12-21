@@ -10,8 +10,15 @@ import { budgeted } from '../src/federation/budget';
 import { en, type StringKey } from '../src/i18n/strings';
 import { hi } from '../src/i18n/hi';
 import { ta } from '../src/i18n/ta';
-import { DRAFT_LOCALES, KEYS, locales, MAX_TRANSLATION_BYTES, n, parseTranslation, resolveLocale, stringsFor, t } from '../src/i18n';
+import { DRAFT_LOCALES, KEYS, locales, MAX_TRANSLATION_BYTES, n, parseTranslation, resolveLocale, stringsFor, t, translator } from '../src/i18n';
+import { checkCustomValue, MAX_CUSTOM_TEXT } from '../src/lib/custom';
+import { checkPurchaseLink } from '../src/lib/links';
+import { parseMoney } from '../src/lib/money';
+import { playDateProblem } from '../src/lib/plays';
+import { readDateProblem } from '../src/lib/reads';
 import { newShareToken } from '../src/lib/share';
+import { refusalText } from '../src/routes/items';
+import { PHOTO_REFUSED } from '../src/views/cover-photo';
 import app from '../src/index';
 import { clearSharePageCache } from '../src/routes/share';
 import { as, book, html, member, rows, type Member } from './member-helpers';
@@ -251,6 +258,92 @@ describe('the interface language', () => {
     expect(shelf).not.toMatch(/Change selected items|Shelf to move to|Whole shelf|captures the filters/);
   });
 
+  it('every sentence a check in src/lib refuses with is said in the page’s language, what it names carried over', () => {
+    const read = (beganOn: string | null, endedOn: string | null, status: 'completed' | 'in_progress' = 'completed') => readDateProblem({ status, beganOn, endedOn });
+    const price = (raw: string, currency: string) => {
+      const parsed = parseMoney(raw, currency);
+      return parsed.ok ? null : parsed.problem;
+    };
+    const custom = (kind: 'bool' | 'date' | 'text', raw: string) => checkCustomValue({ name: 'Gift of (Ravi) $&', kind }, raw).problem;
+    const sentences = [
+      read('20', null),
+      read('2999-01-01', null),
+      read(null, '2020-01-01', 'in_progress'),
+      read('2020-02-01', '2020-01-01'),
+      playDateProblem('x'),
+      playDateProblem('2999-01-01'),
+      ...['', 'a b', 'foo', 'ftp://x.example', 'https://a:b@x.example', `https://x.example/${'a'.repeat(4000)}`].map((url) => checkPurchaseLink('', url)),
+      price('-1', 'INR'),
+      price('x', 'INR'),
+      price('1.5', 'JPY'),
+      price('1.234', 'INR'),
+      price('99999999999', 'INR'),
+      custom('bool', 'x'),
+      custom('date', 'x'),
+      custom('text', 'x'.repeat(MAX_CUSTOM_TEXT + 1)),
+      PHOTO_REFUSED,
+    ];
+    for (const sentence of sentences) {
+      if (typeof sentence !== 'string') throw new Error('expected a refusal');
+      expect(refusalText(translator('en'), sentence)).toBe(sentence);
+      for (const locale of ['hi', 'ta'] as const) {
+        const said = refusalText(translator(locale), sentence);
+        expect(said, sentence).not.toBe(sentence);
+        expect(said, sentence).not.toMatch(/\{\w+\}/);
+      }
+    }
+    expect(refusalText(translator('hi'), price('99999999999', 'INR')!)).toContain('999,999,999 INR');
+    expect(refusalText(translator('hi'), custom('date', 'x')!)).toContain('Gift of (Ravi) $& ');
+    expect(refusalText(translator('hi'), 'Something else.')).toBe('Something else.');
+  });
+
+  it('an item’s sections, its form and what they refuse are in the member’s language, swaps included', async () => {
+    const asha = await member('asha', 'admin');
+    const ravi = await member('ravi');
+    const shelf = await createLibrary(env.DB, 'Books');
+    await updateSiteSettings(env.DB, { currency: 'INR' });
+    const b = await book(asha, { libraryId: shelf.id, status: 'completed', beganOn: '2020-01-01', completedOn: '2020-02-01', rating: 7, review: 'Slow, then not.', formats: 'hardcover' });
+    const record = await book(asha, { libraryId: shelf.id, mediaType: 'vinyl', title: 'Blue', details: '{"label":"Reprise","tracklist":[{"title":"Carey"}]}' });
+    await as(ravi, `/items/${b.id}/reads/start`, { body: {} });
+    for (const [locale, words] of [['hi', hi.strings], ['ta', ta.strings]] as const) {
+      await as(asha, '/account/locale', { body: { locale } });
+      const page = await html(asha, `/items/${b.id}`);
+      expect(page).toContain(words['reading.finished_on'].replace('{date}', '2020-02-01'));
+      expect(page).toContain(`<summary>${words['reading.add_past']}</summary>`);
+      expect(page).toContain(`data-confirm="${words['reviews.delete_mine']}"`);
+      expect(page).toContain(words['history.title']);
+      expect(page).toContain(`<span class="pill format">${words['format.hardcover']}</span>`);
+      expect(page).toContain('Slow, then not.'); // the household's own words as they are
+      expect(page).not.toMatch(/Read again|Your reads|Not started\.|Ratings and reviews|Delete this read|Add a link|admins only|Borrowed from|Lent before/);
+
+      const pressing = await html(asha, `/items/${record.id}`);
+      expect(pressing).toContain(`<dt>${words['detail.label']}</dt><dd>Reprise</dd>`);
+      expect(pressing).toContain(words['pressing.tracklist']);
+      expect(pressing).not.toMatch(/Tracklist|Listening log|Not played yet/);
+
+      const form = await html(asha, `/items/${b.id}/edit`);
+      expect(form).toContain(`<h1>${words['itemform.edit_title']}</h1>`);
+      expect(form).toContain(words['itemform.finished_note']);
+      expect(form).toMatch(new RegExp(`<option value="boardgame">\\s*${words['media.boardgame']}`)); // the value stored, the word shown
+      expect(form).toContain(`value="1" checked=""/> ${words['format.hardcover']}`);
+      expect(form).not.toMatch(/Save changes|Private notes|Not graded|Held as|Purchase price|never shown on|Cover image URL|Your rating/);
+
+      // a swap comes back in it too, and so does what it refuses
+      const refused = await (await as(asha, `/items/${b.id}/progress`, { body: { page: 'x' }, htmx: true })).text();
+      expect(refused).not.toContain('<html');
+      expect(refused).toContain(words['reading.err_page']);
+      expect(refused).not.toMatch(/Give a page|Read again/);
+      const link = await (await as(asha, `/items/${b.id}/links`, { body: { label: '', url: 'foo' }, htmx: true })).text();
+      expect(link).toContain(words['problem.link_whole']);
+      expect(link).toContain(`<p class="eyebrow">${words['share.where_to_buy']}</p>`);
+      expect(link).not.toMatch(/Where to buy|whole web address/);
+      const saved = await as(asha, `/items/${b.id}`, { body: { title: 'x'.repeat(501), libraryId: String(shelf.id) } });
+      expect(await saved.text()).toContain(words['problem.too_long'].replace('{field}', words['column.title']).replace('{count}', '501').replace('{max}', '500'));
+      const theirs = await as(ravi, `/items/${b.id}/reads/1`, { body: { status: 'completed' }, htmx: true });
+      expect([theirs.status, await theirs.text()]).toEqual([403, en['reading.not_yours_read']]); // ravi reads the app in English
+    }
+  });
+
   it('share pages carry the household’s language, never a member’s, with their own strings translated', async () => {
     const asha = await member('asha', 'admin');
     const shelf = await createLibrary(env.DB, 'Books');
@@ -295,6 +388,13 @@ describe('the interface language', () => {
     expect(unknown['nav.overview']).toBe('Overview');
     expect((await as(ravi, '/strings/evil')).status).toBe(404);
     expect((await as(ravi, '/strings/../x.json')).status).not.toBe(200);
+  });
+
+  it('a file downloaded from /strings can be imported again, in every language, with room to grow', () => {
+    for (const locale of locales) {
+      const body = JSON.stringify({ locale, strings: stringsFor(locale) }, null, 2);
+      expect(new TextEncoder().encode(body).byteLength, locale).toBeLessThan(MAX_TRANSLATION_BYTES * 0.8);
+    }
   });
 
   it('an admin imports the household’s own translation, which wins over the shipped one key by key', async () => {

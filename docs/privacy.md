@@ -326,6 +326,11 @@ its routes 404; with it on, each page carries what its switch is for and nothing
   loan's borrower, and a name that is nothing but them rejects what carried it. A comment thread is only ever shown to the two households in it. Never put them inside an inline handler such as `onsubmit="confirm('…')"`:
   the browser decodes HTML escapes back into quotes before it runs the script.
 
+- **Asking for a title** (`GET /federation/find`, ARCH.md §16 #129) answers only with owned items inside a connection
+  view, as `toShelfItem()` shows them, and compares the title column alone — never `items_fts`, which indexes notes and
+  locations, so a "yes" would give away a word in them. This household asks only when a member presses the button:
+  the title goes to every connected household, so no page, job or prefetch may ask by itself.
+
 ## Recommendations
 
 - **Recommendations** (ARCH.md §16 #58) send `toRecommendedItem()` — built on `toConnectionItem()`: id, stamp,
@@ -429,6 +434,10 @@ its routes 404; with it on, each page carries what its switch is for and nothing
   nothing about anyone — twenty barcodes a request, made bare records, no covers (§16 #94); nothing new
   leaves the app. Bump `VERSION` in sw.js when `STATIC` or its
   behaviour changes.
+- **A reminder's push is empty** (ARCH.md §16 #130): `wake()` sends no payload, so a push service never carries a title,
+  a borrower or a date. The service worker asks `GET /reminders/due` with the device's session and stores nothing of the
+  answer. `push_devices` rows work only while their session does (`LIVE_DEVICE`), never pass to another member on the
+  same browser, are never shown or backed up, and take only the known push services' addresses (`pushEndpoint()`).
 - **A stocktake stores nothing on the server** (ARCH.md §16 #112): its walk is on the device — a
   barcode and a time per scan, in a database of its own, and a note of which shelf and location it
   is of — and is the signed-in account's exactly as held scans are: another account's pages and

@@ -37,8 +37,8 @@ strings change — never an item's data or a name
 ([#93](../decisions/093-interface-language.md)). To correct a draft or add a language, download the
 strings from Account (`/strings/hi.json`, `/strings/ta.json`), edit the file, and either import it
 under **Members → Interface translations** — this household's words, key by key, share pages
-included, with **Remove** to clear it — or open a pull request so everyone gets it. The pages
-not yet covered stay English and are translated page by page. An admin can also give a language a
+included, with **Remove** to clear it — or open a pull request so everyone gets it. Every
+page is covered; a few long explanations on Import / export and Discogs' required wording stay English. An admin can also give a language a
 display font of the household's own under **Members → Display font** — a `.woff2`, `.woff`, `.ttf`
 or `.otf` file up to 2 MB that every page in that language, share pages included, sets its titles
 in, falling back to Eczar for any letter it lacks; the file is public like a cover, and its licence
@@ -51,7 +51,9 @@ A session is a signed cookie naming the account by its id and a random key that 
 ([#56](../decisions/056-session-names-account-id-random.md)), and the device it was made on: **Account →
 Devices** lists each signed-in device by its browser and system, with when it signed in and was last
 used, and signs any other one out; Log out ends this one. A session lasts 30 days from its last use
-([#98](../decisions/098-device-sessions.md)). A new device can sign in without a password: **Sign in
+([#98](../decisions/098-device-sessions.md)). A **passkey** — a fingerprint, a face or a screen lock — signs in from the
+log in page once added under Account, for your password; a new password or *Sign out other devices* removes them all
+([#131](../decisions/131-passkeys.md)). A new device can sign in without a password: **Sign in
 another device** on Account shows a code to type on it (or scan), or the new device's log in page
 shows a QR for a signed-in phone, which approves it by typing the number the new device shows
 ([#99](../decisions/099-device-pairing.md)). An admin who forgets their password uses the

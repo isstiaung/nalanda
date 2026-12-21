@@ -109,6 +109,11 @@ src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's devi
                    custom.ts (the household's custom fields: what a value may be by kind, the item form's
                    values, what a share page may show, the export's `custom` cell by name — ARCH.md §16 #95;
                    the panel is in routes/settings.tsx, the queries in db/queries.ts)
+src/reminders.ts   the hourly cron: wakes each device that asked, in its own morning (ARCH.md §16 #130). With
+                   lib/push.ts (the key, the allowed push services, one empty push), db/queries/reminders.ts,
+                   routes/reminders.tsx (Account's panel, /reminders/due) and public/reminders.js
+src/lib/webauthn.ts  passkeys' checks (ARCH.md §16 #131); routes/passkeys.tsx (the login button, Account's panel),
+                   db/queries/passkeys.ts, public/passkeys.js
 src/federation/    connections between instances (docs/proposals/connections.md): keys,
                    RFC 9421 signing profile, peer HTTP, messages, item whitelist (items.ts),
                    feed pulls (feed.ts), receiving comments, borrowing and recommendations
@@ -164,6 +169,7 @@ test/              auth, csv/libib mapping, barcode routing, share whitelist, FT
 scripts/           demo-build.mjs + demo-static.mjs (+ its .d.mts, for the test under tsc) (the static demo: a seeded scratch instance crawled into
                    demo/ for GitHub Pages — ARCH.md §16 #89; the pure parts tested), vendor.mjs (postinstall), deploy.mjs (D1_DATABASE_ID → temp config),
                    backup.mjs + backup-dir.mjs (a same-day backup never overwrites),
+                   backup-objects.mjs + object-keys.mjs (the bucket's covers and fonts, and putting them back),
                    wrangler-remote.mjs + remote-config.mjs (real db id → temp config), database-id.mjs (+ its
                    .d.mts) (which id: D1_DATABASE_ID, the config's own, or a fork's database found by name; the
                    library's branch — §16 #101), workers-build.mjs (wrangler.jsonc's custom build: a fork's build

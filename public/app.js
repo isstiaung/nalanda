@@ -232,6 +232,37 @@ document.addEventListener('DOMContentLoaded', () => {
     window.addEventListener('load', sync);
   }
 
+  // Select, over a shelf's covers on a touch screen: brings out the checkboxes a mouse finds by hovering (app.css), and
+  // pressed again puts them away — and what was ticked with them, or they would come straight back.
+  const pickMode = document.querySelector('[data-pick-mode]');
+  const pickGrid = document.querySelector('.pick-grid');
+  if (pickMode && pickGrid) {
+    pickMode.hidden = false;
+    pickMode.addEventListener('click', () => {
+      const on = pickMode.getAttribute('aria-pressed') !== 'true';
+      pickMode.setAttribute('aria-pressed', String(on));
+      pickGrid.toggleAttribute('data-selecting', on);
+      if (!on) bulk?.querySelector('[data-bulk-clear]')?.click();
+    });
+  }
+
+  // The cover that travels to its item's page (app.css, @view-transition). Every same-origin navigation starts a
+  // transition; only one that follows a press on a cover keeps it.
+  let pressed = null;
+  document.addEventListener('click', (e) => {
+    const card = e.target.closest?.('a.item-card');
+    pressed = card ? { path: new URL(card.href).pathname, cover: card.querySelector('.item-cover') } : null;
+  });
+  window.addEventListener('pageswap', (e) => {
+    if (!e.viewTransition) return;
+    const to = e.activation?.entry?.url;
+    if (pressed?.cover && to && new URL(to).pathname === pressed.path) {
+      const { cover } = pressed;
+      cover.style.viewTransitionName = 'cover';
+      e.viewTransition.finished.finally(() => (cover.style.viewTransitionName = '')); // Back may bring this page as it was
+    } else e.viewTransition.skipTransition();
+  });
+
   // The sidebar's sections (ARCH.md §16 #62) open and close natively — they're <details>. This only remembers
   // which ones the member opened, in a small `nav` cookie the server reads to render them open: the first paint is
   // already right, with nothing to restore after load. A section open only because it holds the current page is

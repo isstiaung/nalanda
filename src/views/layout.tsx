@@ -205,14 +205,10 @@ export const ShownPost: FC<{ action: string; fields?: Record<string, string | nu
  * On the pages that used to pull connections' news as they were opened — Loans, Borrowed, Recommended (§16 #120): the
  * form that asks for the pull once the page is shown (POST /feed/pull). `back` is where its button returns to.
  */
-export const PullNews: FC<{ back: '/loans' | '/borrowed' | '/recommendations' }> = ({ back }) => (
-  <ShownPost
-    action="/feed/pull"
-    fields={{ back }}
-    button="Check connected households for news"
-    note="Without JavaScript this page doesn’t fetch what connected households have sent by itself."
-  />
-);
+export const PullNews: FC<{ back: '/loans' | '/borrowed' | '/recommendations' }> = ({ back }) => {
+  const { t } = useI18n();
+  return <ShownPost action="/feed/pull" fields={{ back }} button={t('news.check')} note={t('news.note')} />;
+};
 const NONE_UNREAD: Unread = { notifications: 0, feed: 0 };
 
 /**

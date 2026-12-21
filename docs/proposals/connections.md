@@ -591,6 +591,7 @@ POST /federation/feed/check         which of the caller's stored entry ids are n
 GET  /federation/outbox?since=      comments, requests, responses and return notices addressed to the caller
 GET  /federation/shelf?view=&page=  one page of a shared shelf, with availability — never stored
 GET  /federation/item?view=&id=     one item of a shared shelf in full, with availability
+GET  /federation/find?type=&title=  the owned items of one title on any shared shelf (ARCH.md §16 #129)
 POST /federation/inbox              comments, deletes, borrow requests and responses, returns, disconnect
 
 session — rendered only when enabled

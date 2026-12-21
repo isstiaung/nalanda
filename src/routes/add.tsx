@@ -5,10 +5,11 @@ import type { Item, MediaType, NewItem } from '../db/schema';
 import type { AppEnv } from '../env';
 import { classifyBarcode, isbn13Of, lookupByBarcode, searchByName, type Candidate, type SearchType } from '../metadata';
 import { BggAttribution, DiscogsNotice } from '../views/attribution';
+import { hasActiveConnection } from '../db/federation';
 import { scanQueueOwner } from '../lib/auth';
 import { isRecord } from '../lib/condition';
 import { formatsFromPressing, normalizeFormats } from '../lib/formats';
-import { CandidateCard, ItemForm, MEDIA_ICON, ReviewEntry, SCANNED_AT } from '../views/components';
+import { CandidateCard, ItemForm, ReviewEntry, SCANNED_AT } from '../views/components';
 import { Fill, mediaLabel, useI18n } from '../views/i18n';
 import { cspAllowImages, cspAllowWasm } from '../lib/csp';
 import { PREVIEW_IMAGE_SOURCES } from '../metadata/provider';
@@ -108,13 +109,13 @@ add.get('/add', async (c) => {
       {/* toggle buttons: aria-pressed says which panel is showing (app.js keeps it in step) */}
       <div class="tab-bar">
         <button type="button" class={tab('scan').class} data-tab="scan" aria-pressed={tab('scan').pressed}>
-          <span aria-hidden="true">📷</span> {t('add.tab_scan')}
+          <span class="glyph glyph-scan" aria-hidden="true"></span> {t('add.tab_scan')}
         </button>
         <button type="button" class={tab('search').class} data-tab="search" aria-pressed={tab('search').pressed}>
-          <span aria-hidden="true">🔎</span> {t('add.tab_search')}
+          <span class="glyph glyph-search" aria-hidden="true"></span> {t('add.tab_search')}
         </button>
         <button type="button" class={tab('manual').class} data-tab="manual" aria-pressed={tab('manual').pressed}>
-          <span aria-hidden="true">✍️</span> {t('add.tab_manual')}
+          <span class="glyph glyph-manual" aria-hidden="true"></span> {t('add.tab_manual')}
         </button>
       </div>
 
@@ -155,9 +156,9 @@ add.get('/add', async (c) => {
         <form hx-get="/add/results" hx-target="#search-results" hx-swap="innerHTML" class="inline-form">
           <input type="search" name="q" placeholder={t('add.search_placeholder')} aria-label={t('add.search_label')} required />
           <select name="type" aria-label={t('add.what_is_it')}>
-            <option value="book">{MEDIA_ICON.book} {mediaLabel(i18n, 'book')}</option>
-            <option value="boardgame">{MEDIA_ICON.boardgame} {mediaLabel(i18n, 'boardgame')}</option>
-            <option value="vinyl">{MEDIA_ICON.vinyl} {mediaLabel(i18n, 'vinyl')}</option>
+            <option value="book">{mediaLabel(i18n, 'book')}</option>
+            <option value="boardgame">{mediaLabel(i18n, 'boardgame')}</option>
+            <option value="vinyl">{mediaLabel(i18n, 'vinyl')}</option>
           </select>
           <button type="submit">{t('add.search')}</button>
         </form>
@@ -220,11 +221,12 @@ add.get('/add/results', async (c) => {
       : { candidates: [], notices: ['Enter a barcode or search term.'] };
 
   // the shelves, which shelf each type starts on, and which results the catalog already has ("In your catalog"):
-  // three calls, whatever the list's length
-  const [libs, shelfFor, held] = await Promise.all([
+  // three calls, whatever the list's length — and one more, with connections on, for whether there is anyone to ask (§16 #129)
+  const [libs, shelfFor, held, connected] = await Promise.all([
     listLibraries(c.env.DB),
     shelfForType(c.env.DB),
     catalogMatches(c.env.DB, result.candidates),
+    result.candidates.length && c.env.FEDERATION_PRIVATE_KEY ? hasActiveConnection(c.env.DB) : false,
   ]);
   const cards = (
     <>
@@ -232,7 +234,7 @@ add.get('/add/results', async (c) => {
         <p class="notice">{n}</p>
       ))}
       {result.candidates.map((candidate, i) => (
-        <CandidateCard candidate={candidate} libraries={libs} inCatalog={held[i]} shelfFor={shelfFor} />
+        <CandidateCard candidate={candidate} libraries={libs} inCatalog={held[i]} shelfFor={shelfFor} connected={connected} />
       ))}
       {q && !barcode && result.more && pageNo < LAST_PAGE ? <MoreResults q={q} type={type} page={pageNo + 1} /> : null}
     </>
@@ -273,7 +275,8 @@ add.get('/add/review', async (c) => {
     scanQueueOwner(c.env.SESSION_SECRET ?? '', c.get('user')),
   ]);
   const [held] = result.candidates[0] ? await catalogMatches(c.env.DB, [result.candidates[0]]) : [null];
-  return c.html(
+  return partial(
+    c,
     <ReviewEntry
       barcode={barcode}
       scannedAt={SCANNED_AT.test(scanned) ? scanned : null}

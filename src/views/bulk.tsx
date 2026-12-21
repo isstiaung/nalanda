@@ -2,11 +2,11 @@
 // finished action leaves, and a delete's confirmation. The checkboxes sit in the table and the grid, outside the bar's
 // form, and join it through their form attribute — so the table is never inside a form (its Holding toggles post on
 // their own), and without JavaScript the boxes and the bar still submit as a plain form.
-import type { FC } from 'hono/jsx';
-import { BULK_MAX, type BulkAction } from '../db/queries';
+import type { Child, FC } from 'hono/jsx';
+import { BULK_MAX, type BulkAction, TRASH_DAYS } from '../db/queries';
 import type { StringKey } from '../i18n';
 import { accNo, BULK_FORM } from './components';
-import { useI18n } from './i18n';
+import { Fill, useI18n } from './i18n';
 import { MAX_TAG, MAX_TAGS_PER_ITEM } from '../lib/limits';
 
 /** How many titles a delete's confirmation lists before "and M more". */
@@ -81,7 +81,6 @@ export const BulkBar: FC<{
   );
 };
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const count = (q: Record<string, string | undefined>, k: string) => {
   const n = Number.parseInt(q[k] ?? '', 10);
   return Number.isFinite(n) && n > 0 && n <= BULK_MAX ? n : 0;
@@ -99,40 +98,36 @@ export const BulkNotice: FC<{ query: Record<string, string | undefined>; librari
   const n = count(query, 'n');
   const same = count(query, 'same');
   const skipped = count(query, 'skipped');
-  const items = plural(n, 'item', 'items');
-  let text: string;
+  const i18n = useI18n();
+  const { t } = i18n;
+  let text: Child;
   let extra = '';
   switch (done) {
     case 'tag-add':
-      text = `Tagged ${items}.`;
-      if (same) extra = ` ${same} already had it.`;
+      text = i18n.n('bulk.done_tagged', n);
+      if (same) extra = t('bulk.same_tagged', { count: same });
       break;
     case 'tag-remove':
-      text = `Untagged ${items}.`;
-      if (same) extra = ` ${same} didn’t have it.`;
+      text = i18n.n('bulk.done_untagged', n);
+      if (same) extra = t('bulk.same_untagged', { count: same });
       break;
     case 'move': {
       const to = libraries.find((l) => String(l.id) === query['to']);
-      return (
-        <output class="notice">
-          Moved {items}
-          {to ? (
-            <>
-              {' '}
-              to <a href={`/libraries/${to.id}`}>{to.name}</a>
-            </>
-          ) : null}
-          .{same ? ` ${same} ${same === 1 ? 'was' : 'were'} there already.` : ''}
-        </output>
+      text = to ? (
+        <Fill text={i18n.n('bulk.done_moved_to', n)} with={{ shelf: <a href={`/libraries/${to.id}`}>{to.name}</a> }} />
+      ) : (
+        i18n.n('bulk.done_moved', n)
       );
+      if (same) extra = i18n.n('bulk.same_moved', same);
+      break;
     }
     case 'owned':
     case 'not-owned':
-      text = `Marked ${items} ${done === 'owned' ? 'owned' : 'not owned'}.`;
-      if (same) extra = ` ${same} already ${same === 1 ? 'was' : 'were'}.`;
+      text = i18n.n(done === 'owned' ? 'bulk.done_owned' : 'bulk.done_not_owned', n);
+      if (same) extra = i18n.n('bulk.same_marked', same);
       break;
     case 'delete':
-      text = `Deleted ${items}.`;
+      text = i18n.n('bulk.done_deleted', n);
       break;
     default:
       return null;
@@ -140,22 +135,16 @@ export const BulkNotice: FC<{ query: Record<string, string | undefined>; librari
   return (
     <output class="notice">
       {text}
-      {extra}
+      {extra ? ` ${extra}` : ''}
       {skipped && done === 'tag-add' ? (
         <>
           {' '}
-          <strong>
-            Skipped {plural(skipped, 'item', 'items')} that would have more than {MAX_TAGS_PER_ITEM} tags.
-          </strong>{' '}
-          Remove some of their tags on each item’s edit form first.
+          <strong>{i18n.n('bulk.skipped_tags', skipped, { max: MAX_TAGS_PER_ITEM })}</strong> {t('bulk.skipped_tags_fix')}
         </>
-      ) : skipped ? (
+      ) : skipped && (done === 'owned' || done === 'not-owned') ? (
         <>
           {' '}
-          <strong>
-            Skipped {plural(skipped, 'item', 'items')} held in 2 or more copies:
-          </strong>{' '}
-          owned and not owned set 0 or 1 copies, and would lose the count. Change it on each item’s edit form.
+          <strong>{i18n.n('bulk.skipped_copies', skipped)}</strong> {t('bulk.skipped_copies_fix')}
         </>
       ) : null}
     </output>
@@ -166,20 +155,18 @@ export const BulkNotice: FC<{ query: Record<string, string | undefined>; librari
 export const DeleteConfirmation: FC<{ items: Array<{ id: number; title: string }>; back: string }> = ({ items, back }) => {
   const shown = items.slice(0, CONFIRM_TITLES);
   const more = items.length - shown.length;
-  const what = plural(items.length, 'item', 'items');
+  const { t, n } = useI18n();
   return (
     <>
       <div class="page-head">
         <div>
-          <h1>Delete {what}?</h1>
-          <span class="sub">THIS CANNOT BE UNDONE</span>
+          <h1>{n('bulk.delete_ask', items.length)}</h1>
+          <span class="sub">{t('bulk.delete_sub', { days: TRASH_DAYS })}</span>
         </div>
       </div>
       <div class="panel bulk-confirm">
         <p>
-          {items.length === 1
-            ? 'This item goes to the trash, with its tags, reads, reviews, loans and cover, where an admin can restore it for 30 days:'
-            : `These ${items.length} items go to the trash, with their tags, reads, reviews, loans and covers, where an admin can restore them for 30 days:`}
+          {n('bulk.delete_note', items.length, { days: TRASH_DAYS })}
         </p>
         <ol class="bulk-titles">
           {shown.map((i) => (
@@ -188,7 +175,7 @@ export const DeleteConfirmation: FC<{ items: Array<{ id: number; title: string }
             </li>
           ))}
         </ol>
-        {more ? <p class="muted">and {plural(more, 'more', 'more')}.</p> : null}
+        {more ? <p class="muted">{t('bulk.delete_more', { count: more })}</p> : null}
         <form method="post" action="/bulk" class="inline-form">
           <input type="hidden" name="action" value="delete" />
           <input type="hidden" name="confirm" value="1" />
@@ -197,10 +184,10 @@ export const DeleteConfirmation: FC<{ items: Array<{ id: number; title: string }
             <input type="hidden" name="id" value={String(i.id)} />
           ))}
           <button type="submit" class="btn-danger">
-            Delete {what}
+            {n('bulk.delete_do', items.length)}
           </button>
           <a href={back} class="btn">
-            Cancel
+            {t('plays.cancel')}
           </a>
         </form>
       </div>

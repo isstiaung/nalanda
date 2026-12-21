@@ -111,7 +111,7 @@ describe('POST /libraries/:id/stocktake/report', () => {
 
     const here = group(page, 'here')!;
     expect(here.count).toBe('6');
-    expect(here.rows.map((r) => r.replace(/^\S+ /, ''))).toEqual([
+    expect(here.rows).toEqual([
       `By its EAN ${EAN}`,
       'Held as an ISBN-10 9780441478125',
       'Typed as an ISBN-10 080442957X',
@@ -123,7 +123,7 @@ describe('POST /libraries/:id/stocktake/report', () => {
 
     const missing = group(page, 'missing')!;
     expect(missing.count).toBe('2');
-    expect(missing.rows.map((r) => r.replace(/^\S+ /, ''))).toEqual(['Missing, lent out Lent to Asha', 'Missing, no reason Hall']);
+    expect(missing.rows).toEqual(['Missing, lent out Lent to Asha', 'Missing, no reason Hall']);
 
     const elsewhere = group(page, 'elsewhere')!;
     expect(elsewhere.count).toBe('1');
@@ -143,7 +143,7 @@ describe('POST /libraries/:id/stocktake/report', () => {
 
     const unscannable = group(page, 'unscannable')!;
     expect(unscannable.count).toBe('2');
-    expect(unscannable.rows.map((r) => r.replace(/^\S+ /, ''))).toEqual(['A Game', 'Old Book, No Number']);
+    expect(unscannable.rows).toEqual(['A Game', 'Old Book, No Number']);
     expect(unscannable.html).toContain('aria-label="Seen: A Game"');
 
     // nothing was written, nothing was stored
@@ -220,13 +220,13 @@ describe('POST /libraries/:id/stocktake/report', () => {
     const page = await (await report(ravi, shelf.id, { codes: ['9780000000002', '9780000000026', '9780000000033'], location: 'Hall' })).text();
     expect(group(page, 'here')!.rows).toHaveLength(1);
     expect(page).toContain(`data-seen="${hall.id}"`);
-    expect(group(page, 'missing')!.rows.map((r) => r.replace(/^\S+ /, ''))).toEqual(['Hall, unscanned']); // the study's unscanned book is not this walk's
+    expect(group(page, 'missing')!.rows).toEqual(['Hall, unscanned']); // the study's unscanned book is not this walk's
     const elsewhere = group(page, 'elsewhere')!;
-    expect(elsewhere.rows.map((r) => r.replace(/^\S+ /, '').replace(/ Move here$/, ''))).toEqual(['From the study — this shelf, at Study', 'No location — this shelf, no location']);
+    expect(elsewhere.rows.map((r) => r.replace(/ Move here$/, ''))).toEqual(['From the study — this shelf, at Study', 'No location — this shelf, no location']);
     expect(elsewhere.html).toContain('<input type="hidden" name="location" value="Hall"/>');
     expect(elsewhere.html).toContain(`name="back" value="/libraries/${shelf.id}/stocktake?location=Hall"/>`);
     expect(elsewhere.html).toContain('data-move-all'); // two of them: one button for both
-    expect(group(page, 'unscannable')!.rows.map((r) => r.replace(/^\S+ /, ''))).toEqual(['Hall game']);
+    expect(group(page, 'unscannable')!.rows).toEqual(['Hall game']);
 
     // the form's own fields, posted as the browser would: the bulk move, with the location
     const moved = await as(ravi, '/bulk', {
@@ -276,11 +276,11 @@ describe('POST /libraries/:id/stocktake/report', () => {
     const page = await (
       await report(ravi, shelf.id, { codes: ['9780306406157', '9780441013593', '9780441172719', '9780000000002', '074643591326', '9780804429573'] })
     ).text();
-    expect(group(page, 'here')!.rows.map((r) => r.replace(/^\S+ /, '').replace(/ \d+$/, '')).sort()).toEqual(
+    expect(group(page, 'here')!.rows.map((r) => r.replace(/ \d+$/, '')).sort()).toEqual(
       ['A line break', 'A non-breaking space', 'A small x, hyphens', 'A tab after', 'Dots', 'Hyphens'].sort(),
     );
     expect(group(page, 'unknown')!.count).toBe('0');
-    expect(group(page, 'missing')!.rows.map((r) => r.replace(/^\S+ /, ''))).toEqual(['Not a number at all']);
+    expect(group(page, 'missing')!.rows).toEqual(['Not a number at all']);
   });
 
   it('is told by the last part what earlier parts found, and calls none of it missing', async () => {
@@ -294,7 +294,7 @@ describe('POST /libraries/:id/stocktake/report', () => {
     expect(group(first, 'missing')).toBeNull(); // only the last part can say
     expect(group(first, 'unscannable')).toBeNull();
     const last = await (await report(ravi, shelf.id, { codes: ['9780000000019'], seen: [a.id], last: true })).text();
-    expect(group(last, 'missing')!.rows.map((r) => r.replace(/^\S+ /, ''))).toEqual(['Never scanned']);
+    expect(group(last, 'missing')!.rows).toEqual(['Never scanned']);
     // and a walk of nothing is the whole shelf, missing
     const none = await (await report(ravi, shelf.id, { codes: [] })).text();
     expect(group(none, 'missing')!.count).toBe('3');

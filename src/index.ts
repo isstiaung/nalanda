@@ -2,7 +2,7 @@ import { type Context, Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { secureHeaders } from 'hono/secure-headers';
 import { countUsers, getShareByToken, sessionAccount } from './db/queries';
-import type { AppEnv } from './env';
+import type { AppEnv, Bindings } from './env';
 import { resolveLocale, translator } from './i18n';
 import federationRoutes from './federation/routes';
 import { hasSessionSecret, SESSION_COOKIE, sessionMatches, verifySessionToken } from './lib/auth';
@@ -24,6 +24,8 @@ import nowRoutes from './routes/now';
 import importExportRoutes from './routes/importexport';
 import itemRoutes from './routes/items';
 import koreaderRoutes from './routes/koreader';
+import passkeysRoutes, { passkeySignIn } from './routes/passkeys';
+import remindersRoutes from './routes/reminders';
 import kosyncRoutes, { isKosyncPath } from './routes/kosync';
 import printRoutes from './routes/print';
 import libraryRoutes from './routes/libraries';
@@ -48,6 +50,7 @@ import quoteRoutes from './routes/quotes';
 import tagRoutes from './routes/tags';
 import wantRoutes from './routes/wants';
 import yearReviewRoutes from './routes/yearreview';
+import { sendReminders } from './reminders';
 import { displayFaceSheet } from './views/layout';
 import { publicBodyLimit, signedInBodyLimit } from './lib/body';
 
@@ -138,6 +141,7 @@ app.use(publicBodyLimit);
 
 // ---- public: setup/login/logout, share links, cover images, the household's display fonts ----
 app.route('/', authRoutes);
+app.route('/', passkeySignIn); // the login page's passkey button (§16 #131)
 app.route('/share', shareRoutes);
 app.get('/covers/:key', (c) => serveCover(c.env.COVERS, c.req.param('key')));
 // a random key like a cover's, and public like one (§16 #96): the login page and share pages set their titles in it
@@ -268,6 +272,8 @@ app.route('/', searchRoutes);
 app.route('/', paletteRoutes); // the command palette's answers, in the app only (§16 #111): the index matches notes and locations
 app.route('/', importExportRoutes);
 app.route('/', accountRoutes);
+app.route('/', passkeysRoutes); // a member's passkeys, under /account (§16 #131)
+app.route('/', remindersRoutes); // reminders of due dates on a member's own device (§16 #130)
 app.route('/', koreaderRoutes); // a member's KOReader devices and the books they report, under /account (§16 #116)
 app.route('/', stringsRoutes); // the interface strings as JSON, for translators (§16 #93): signed in, any member
 app.route('/', settingsRoutes);
@@ -284,4 +290,7 @@ app.onError((err, c) => {
   return c.text('Something went wrong.', 500);
 });
 
-export default app;
+/** The hourly cron (wrangler.jsonc) sends reminders of due dates (ARCH.md §16 #130), and does nothing else. */
+const scheduled = async (_: ScheduledController, env: Bindings) => sendReminders(env);
+
+export default Object.assign(app, { scheduled });

@@ -63,40 +63,42 @@ const one = (raw: unknown): string => (typeof raw === 'string' ? raw.trim() : Ar
 /** A refusal as a page: what was wrong, and the way back to the selection. */
 async function refuse(c: Context<AppEnv>, status: 400 | 403, message: string, back: string) {
   c.status(status);
+  const { t } = c.get('i18n');
   return page(
     c,
-    'Bulk edit',
+    t('bulk.title'),
     <>
       <div class="page-head">
         <div>
-          <h1>Nothing changed</h1>
+          <h1>{t('bulk.nothing_changed')}</h1>
         </div>
       </div>
       <p class="error" role="alert">{message}</p>
       <p>
-        <a href={back}>← Back</a>
+        <a href={back}>{t('bulk.back')}</a>
       </p>
     </>,
   );
 }
 
 bulk.post('/bulk', async (c) => {
+  const { t } = c.get('i18n');
   const body = await c.req.parseBody({ all: true });
   const back = safeBack(one(body['back']));
   const action = one(body['action']);
-  if (!(BULK_ACTIONS as readonly string[]).includes(action)) return refuse(c, 400, 'Choose an action for the selected items.', back);
+  if (!(BULK_ACTIONS as readonly string[]).includes(action)) return refuse(c, 400, t('bulk.error_action'), back);
   const act = action as BulkAction;
 
   // The owner's call: deleting in bulk is an admin's, though any member can delete one item from its page. Refused
   // before anything is read, confirmation page included — a member never sees the titles it would have listed.
   if (act === 'delete' && c.get('user').role !== 'admin') {
-    return c.text('Only an admin can delete items in bulk. A member can delete an item from its own page.', 403);
+    return c.text(t('bulk.error_delete'), 403);
   }
 
   const ids = parseIds(body['id']);
-  if (!ids.length) return refuse(c, 400, 'Select at least one item first.', back);
+  if (!ids.length) return refuse(c, 400, t('bulk.error_none'), back);
   if (ids.length > BULK_MAX) {
-    return refuse(c, 400, `One action takes up to ${BULK_MAX} items, and ${ids.length} were selected. Select fewer and try again.`, back);
+    return refuse(c, 400, t('bulk.error_many', { max: BULK_MAX, count: ids.length }), back);
   }
 
   let result: BulkResult;
@@ -105,19 +107,19 @@ bulk.post('/bulk', async (c) => {
     case 'tag-add':
     case 'tag-remove': {
       const names = normalizeTags(one(body['tag']).split(','));
-      if (!names.length) return refuse(c, 400, 'Type the tag to add or remove.', back);
-      if (names.length > 20 || names.some((n) => longerThan(n, MAX_TAG))) return refuse(c, 400, 'That is too many tags, or too long a tag, for one action.', back);
+      if (!names.length) return refuse(c, 400, t('bulk.error_tag'), back);
+      if (names.length > 20 || names.some((n) => longerThan(n, MAX_TAG))) return refuse(c, 400, t('bulk.error_tags'), back);
       result = act === 'tag-add' ? await bulkAddTags(c.env.DB, ids, names) : await bulkRemoveTags(c.env.DB, ids, names);
       break;
     }
     case 'move': {
       const raw = one(body['libraryId']);
       const lib = /^\d{1,15}$/.test(raw) ? await getLibrary(c.env.DB, Number(raw)) : null;
-      if (!lib) return refuse(c, 400, 'Choose the shelf to move them to.', back);
+      if (!lib) return refuse(c, 400, t('bulk.error_shelf'), back);
       // a stocktake narrowed to one location (§16 #112) also puts them there: the location as that shelf already
       // spells it, taken as sent — tidied, it would no longer be the one the stocktake is of
       const location = typeof body['location'] === 'string' ? body['location'] : '';
-      if (longerThan(location, ITEM_TEXT_LIMITS.location)) return refuse(c, 400, 'That location is too long.', back);
+      if (longerThan(location, ITEM_TEXT_LIMITS.location)) return refuse(c, 400, t('bulk.error_location'), back);
       result = await bulkMove(c.env.DB, ids, lib.id, writerOf(c), location || undefined);
       to = lib.id;
       break;
@@ -129,8 +131,8 @@ bulk.post('/bulk', async (c) => {
     case 'delete': {
       if (one(body['confirm']) !== '1') {
         const found = await itemsForConfirmation(c.env.DB, ids);
-        if (!found.length) return refuse(c, 400, 'None of the selected items exist any more.', back);
-        return page(c, 'Delete items', <DeleteConfirmation items={found} back={back} />);
+        if (!found.length) return refuse(c, 400, t('bulk.error_gone'), back);
+        return page(c, t('bulk.delete_title'), <DeleteConfirmation items={found} back={back} />);
       }
       result = await bulkDelete(c.env.DB, ids, { id: c.get('user').id, sessionKey: c.get('user').sessionKey }); // into the trash (§16 #74)
       // not these items' covers — those stay until their rows are purged — but the covers of rows purged on the way
