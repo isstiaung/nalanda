@@ -21,3 +21,4 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   development tools: nothing in the running app was affected.
 - The test suite runs on Vitest 5 and `@cloudflare/vitest-plugin`, the new name of Cloudflare's test integration, which
   clears every high-severity advisory left in the development tools.
+- Hono 5, the web framework's new major version. Nothing changes for a host.
