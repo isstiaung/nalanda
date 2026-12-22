@@ -28,7 +28,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { chooseDatabaseId, configuredDatabase, withDatabaseId } from './database-id.mjs';
-import { checkResult, deployProblem, publishable, remoteRefs, repositoryOf } from './deploy-guard.mjs';
+import { checkResult, deployProblem, publishable, remoteRefs, repositoryOf, settledCheck } from './deploy-guard.mjs';
 import { branchProblem, findOrCreate, Refusal } from './fork-database.mjs';
 
 const SOURCE = 'wrangler.jsonc';
@@ -46,22 +46,34 @@ function stop(message) {
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
 
+/** How a commit's checks went, as GitHub tells anyone. */
+async function checkOf(repository, sha) {
+  try {
+    const res = await fetch(`https://api.github.com/repos/${repository}/commits/${sha}/check-runs?check_name=check&per_page=100`, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'nalanda-deploy' },
+      signal: AbortSignal.timeout(20_000),
+    });
+    return res.ok ? checkResult(await res.json()) : 'missing';
+  } catch {
+    return 'missing'; // no answer: said as such, and nothing goes live
+  }
+}
+
+/** The pull request's last commit, when HEAD merged it and holds exactly the same files; else ''. */
+function mergedUnchanged() {
+  const [, , merged, ...more] = git('rev-list', '--parents', '-n', '1', 'HEAD').trim().split(' ');
+  return merged && !more.length && git('rev-parse', `${merged}^{tree}`) === git('rev-parse', 'HEAD^{tree}') ? merged : '';
+}
+
 /** Stops unless this checkout is merged or released code whose checks passed. */
 async function guard() {
   const head = git('rev-parse', 'HEAD').trim();
   const repository = repositoryOf(git('remote', 'get-url', 'origin'));
   if (!repository) stop('`origin` is not a GitHub repository, so there are no checks to go by.');
   const refs = remoteRefs(git('ls-remote', 'origin', 'refs/heads/main', 'refs/tags/v*'));
-  let check = 'missing';
-  try {
-    const res = await fetch(`https://api.github.com/repos/${repository}/commits/${head}/check-runs?check_name=check&per_page=100`, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'nalanda-deploy' },
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (res.ok) check = checkResult(await res.json());
-  } catch {
-    // no answer: said as such, and nothing goes live
-  }
+  const own = await checkOf(repository, head);
+  const same = own === 'passed' ? '' : mergedUnchanged();
+  const check = settledCheck(own, same ? await checkOf(repository, same) : undefined);
   const problem = deployProblem({ changes: git('status', '--porcelain'), head, refs, check });
   if (problem) stop(`Not deploying. ${problem}`);
   console.log(`${publishable(head, refs)} (${head.slice(0, 7)}): nothing uncommitted, checks passed.`);

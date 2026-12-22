@@ -16,7 +16,8 @@ id in the address**, for anyone to read. The id opens nothing by itself, but thi
   - the checkout is the latest `main` on GitHub, asked at that moment, or a release tag, so an earlier release can be put
     back;
   - the newest run of the `check` job on that very commit passed. `main` is checked again every week, so a commit can have
-    several; one that was cancelled says nothing. No answer from GitHub is a no.
+    several; one that was cancelled says nothing. While a merge's own checks are still running, the pull request's
+    answer stands if the merge holds exactly the same files. No answer from GitHub is a no.
 - **It then runs `npm ci`**, so what goes up is the locked packages, as a build service would have it.
 - **`npm run deploy -- --check`** asks all of that and stops.
 - **`deploy-site` still moves with each release**, to the commit that was deployed: it is what forks sync (#101).

@@ -34,6 +34,14 @@ export function checkResult(answer) {
   return runs[0].conclusion === 'success' ? 'passed' : 'failed';
 }
 
+/**
+ * The answer for a commit, given its own and, when it merged a pull request without changing a byte of it, the pull
+ * request's. The same files need no second wait: the merge's own checks may still be running. A failure of its own stands.
+ */
+export function settledCheck(own, merged) {
+  return (own === 'running' || own === 'missing') && merged === 'passed' ? 'passed' : own;
+}
+
 /** What this checkout is, for the deploy to say: `v1.14.0`, `main`, or '' when it is neither. */
 export function publishable(head, { main, tags }) {
   return Object.keys(tags).find((tag) => tags[tag] === head) ?? (head && head === main ? 'main' : '');

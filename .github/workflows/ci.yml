@@ -29,7 +29,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  types:
     # this repository's checks, not a household's fork, which carries this file too (§16 #101). A pull request from a
     # fork still runs: for pull_request, github.repository is this one.
     if: github.repository == 'isstiaung/nalanda'
@@ -55,12 +55,52 @@ jobs:
       # eslint-plugin-jsx-a11y only: the static half of the accessibility audit (ARCH.md §18)
       - run: npm run lint
 
+  # The whole suite, in three parts side by side: in one piece it took over five minutes.
+  tests:
+    name: tests (${{ matrix.part }} of 3)
+    if: github.repository == 'isstiaung/nalanda'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      # every part reports, even when one fails
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          # Node 24 ships npm 11, which writes package-lock.json; see the types job
+          node-version: 24
+          cache: npm
+
+      # postinstall vendors htmx, the ZXing WASM and the fonts into public/vendor/; retried, as in a11y
+      - name: npm ci
+        run: for i in 1 2 3; do timeout 180 npm ci && exit 0; echo "npm ci attempt $i didn't finish; retrying"; done; exit 1
+
       # @cloudflare/vitest-plugin boots workerd and applies migrations/ to a fresh D1
-      - run: npm test
+      - run: npm test -- --shard=${{ matrix.part }}/3
+
+  # One answer for the jobs above, under the name the branch rules and a deploy go by (scripts/deploy-guard.mjs). It runs
+  # whatever they did: a skipped required check would count as passed.
+  check:
+    needs: [types, tests]
+    if: always() && github.repository == 'isstiaung/nalanda'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: every part passed
+        env:
+          TYPES: ${{ needs.types.result }}
+          TESTS: ${{ needs.tests.result }}
+        run: |
+          echo "types and lint: $TYPES, tests: $TESTS"
+          [ "$TYPES" = success ] && [ "$TESTS" = success ]
 
   # The suite as it will run a month and a year from now (vitest.config.ts moves both clocks): a test that fails only
   # because the calendar moved is found before its day. On the weekly run and by hand. Its own job, one runner a shift:
-  # in the check job the three runs together took 13 to 20 minutes, and on 2026-12-14 the timeout cancelled them.
+  # in one job the three runs together took 13 to 20 minutes, and on 2026-12-14 the timeout cancelled them.
   ahead:
     name: ahead (${{ matrix.days }} days)
     if: github.repository == 'isstiaung/nalanda' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
@@ -76,7 +116,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
-          # Node 24 ships npm 11, which writes package-lock.json; see the check job
+          # Node 24 ships npm 11, which writes package-lock.json; see the types job
           node-version: 24
           cache: npm
 
@@ -109,7 +149,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
-          # Node 24 ships npm 11, which writes package-lock.json; see the check job
+          # Node 24 ships npm 11, which writes package-lock.json; see the types job
           node-version: 24
           cache: npm
 
