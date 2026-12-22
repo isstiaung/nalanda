@@ -3,7 +3,7 @@
 // wrangler.jsonc carries no `database_id` (only the all-zero `preview_database_id` local dev keys by), so this
 // repository names no specific Cloudflare resource. The id comes from, in order (scripts/database-id.mjs):
 //   - D1_DATABASE_ID in the environment — how this repository's own deploys get it:
-//       locally:                    D1_DATABASE_ID=<id> npm run deploy
+//       locally:                    D1_DATABASE_ID=<id> npm run deploy, or the same line in a gitignored .deploy.env
 //       Cloudflare Workers Builds:  a build variable on the Worker
 //   - a real `database_id` in wrangler.jsonc, if one was ever written in;
 //   - otherwise, in Cloudflare's Workers Builds only, the database the config names (`nalanda`) in the account this
@@ -20,13 +20,21 @@
 // `nalanda` — so wrangler finds that entry, and the id written into it. They run before the code, every time, the
 // first deploy included: a new database is made and migrated before the Worker that needs it goes live.
 
+// A machine with a .deploy.env is one the library is deployed from (§16 #133), as this repository's own is. Nothing else
+// stands between it and the live library, so there the deploy first refuses anything but the latest main or a release, with
+// nothing uncommitted and its checks passed on GitHub (scripts/deploy-guard.mjs), and installs exactly the locked packages.
+// `npm run deploy -- --check` does the asking and stops: it installs, migrates and publishes nothing.
+
 import { execFileSync } from 'node:child_process';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { chooseDatabaseId, configuredDatabase, withDatabaseId } from './database-id.mjs';
+import { checkResult, deployProblem, publishable, remoteRefs, repositoryOf } from './deploy-guard.mjs';
 import { branchProblem, findOrCreate, Refusal } from './fork-database.mjs';
 
 const SOURCE = 'wrangler.jsonc';
 const RESOLVED = '.wrangler-deploy.jsonc';
+const SETTINGS = '.deploy.env';
+const checkOnly = process.argv.includes('--check');
 
 const source = readFileSync(SOURCE, 'utf8');
 const name = configuredDatabase(source).name || 'nalanda';
@@ -36,17 +44,47 @@ function stop(message) {
   process.exit(1);
 }
 
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
+
+/** Stops unless this checkout is merged or released code whose checks passed. */
+async function guard() {
+  const head = git('rev-parse', 'HEAD').trim();
+  const repository = repositoryOf(git('remote', 'get-url', 'origin'));
+  if (!repository) stop('`origin` is not a GitHub repository, so there are no checks to go by.');
+  const refs = remoteRefs(git('ls-remote', 'origin', 'refs/heads/main', 'refs/tags/v*'));
+  let check = 'missing';
+  try {
+    const res = await fetch(`https://api.github.com/repos/${repository}/commits/${head}/check-runs?check_name=check&per_page=100`, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'nalanda-deploy' },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (res.ok) check = checkResult(await res.json());
+  } catch {
+    // no answer: said as such, and nothing goes live
+  }
+  const problem = deployProblem({ changes: git('status', '--porcelain'), head, refs, check });
+  if (problem) stop(`Not deploying. ${problem}`);
+  console.log(`${publishable(head, refs)} (${head.slice(0, 7)}): nothing uncommitted, checks passed.`);
+}
+
+const guarded = process.env.WORKERS_CI !== '1' && existsSync(SETTINGS);
+if (guarded) {
+  process.loadEnvFile(SETTINGS); // never over a value already in the environment
+  await guard();
+}
+
 const chosen = chooseDatabaseId(process.env.D1_DATABASE_ID, source);
 if (chosen.error && chosen.error !== 'no-id') stop(chosen.error);
 let id = chosen.id;
 if (id) {
-  console.log(`Deploying with D1 database ${id} (${chosen.from === 'env' ? 'from D1_DATABASE_ID' : 'from wrangler.jsonc'}).`);
+  console.log(`${checkOnly ? 'Would deploy' : 'Deploying'} with D1 database ${id} (${chosen.from === 'env' ? 'from D1_DATABASE_ID' : 'from wrangler.jsonc'}).`);
 } else if (process.env.WORKERS_CI !== '1') {
   stop(
     'D1_DATABASE_ID is not set, and wrangler.jsonc names no database id.\n\n' +
       'The D1 database id is deliberately not stored in this repository. Supply it at\n' +
       'deploy time — `wrangler d1 list` will show it:\n\n' +
       '  D1_DATABASE_ID=<id> npm run deploy\n\n' +
+      'or keep that D1_DATABASE_ID=<id> line in a .deploy.env file here, which git ignores.\n\n' +
       'On Cloudflare Workers Builds, add it as a build variable instead — or, for a household\n' +
       "running a fork, leave it out: the build finds or creates the account's database itself.",
   );
@@ -61,6 +99,15 @@ if (id) {
     stop(err instanceof Refusal ? err.message : String(err));
   }
 }
+
+if (checkOnly) {
+  console.log('Only checking: nothing was installed, migrated or deployed.');
+  process.exit(0);
+}
+
+// A clean install, as a build service would do: what goes up is the locked versions and the files vendored from them
+// (public/vendor), not whatever this machine last had.
+if (guarded) execFileSync('npm', ['ci', '--no-audit', '--no-fund'], { stdio: 'inherit' });
 
 const resolved = withDatabaseId(source, id);
 if (resolved === null) {

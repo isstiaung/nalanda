@@ -800,6 +800,8 @@ Every authenticated page route returns a full document normally and a partial wh
      config, applies remote migrations, deploys, prints your
      `https://nalanda.<account>.workers.dev` URL. Visit `/setup`, paste the session secret,
      create the admin account, start scanning.
+- **This repository's own library** deploys with `npm run deploy` from its owner's machine (§16 #133): the id in a gitignored
+  `.deploy.env`, and only merged or released code whose checks passed.
 - **Or from a fork, in the browser** (§16 #101): a household forks the repository (default branch
   `deploy-site`) and imports the fork in Cloudflare (Workers Builds), keeping Cloudflare's own
   deploy command. `wrangler.jsonc`'s custom build, `scripts/workers-build.mjs`, runs before the
@@ -1024,6 +1026,7 @@ is a section of this document and "#N" another decision.
 | 130 | 2026-12-22 | [Reminders of due dates: an hourly cron wakes each device that asked, at nine in its own morning, with an empty Web Push; the service worker asks the signed-in app what is due, so nothing passes through a push service; off until turned on, a secret of its own, never backed up](docs/decisions/130-reminders.md) |
 | 131 | 2026-12-22 | [Passkeys, beside the password: WebAuthn checked with WebCrypto alone, no package; added only with the password; bound to the account’s key and generation, so a new password or “Sign out other devices” ends them; a signed, unstored challenge that works once](docs/decisions/131-passkeys.md) |
 | 132 | 2026-12-22 | [The Overview leads with what you are reading, then the shelves; what isn’t there takes a line low down; in a list the usual answers are plain words and the exceptions keep their pills](docs/decisions/132-overview-leads-with-reading.md) |
+| 133 | 2026-12-22 | [This repository's own library deploys from its owner's machine, not Cloudflare's builds, whose public checks link to the account by id; a machine with a `.deploy.env` publishes only the latest main or a release, with nothing uncommitted and its checks passed](docs/decisions/133-deploys-from-the-owners-machine.md) |
 
 ## 17. Appendix: why SSR + htmx and not Next.js / Vite + React
 

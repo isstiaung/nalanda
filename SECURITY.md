@@ -167,7 +167,7 @@ Please don't file these:
   burst shield with a known, accepted lag.
 - **No `database_id` in `wrangler.jsonc`**, and an all-zero `preview_database_id` that only keys
   local dev: this repo names no Cloudflare database, bucket, or account. Deploys take the real id from
-  `D1_DATABASE_ID` in the environment (`scripts/deploy.mjs`); a household's fork, building in
+  `D1_DATABASE_ID` in the environment or a gitignored `.deploy.env` (`scripts/deploy.mjs`); a household's fork, building in
   Cloudflare, uses its own account's `nalanda` database by name. Even a real D1 id would be
   inert without credentials for the account that owns it — keeping it out is hygiene.
 - **Sessions are listed, and slide.** Every sign-in is a server-side row the signed cookie names,
