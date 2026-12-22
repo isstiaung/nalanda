@@ -125,8 +125,9 @@ npm run db:generate        # drizzle-kit generate: schema.ts → migrations/*.sq
 npm run db:migrate         # wrangler d1 migrations apply DB --local (the binding, whatever the db's name)
 npm run db:migrate:remote  # same, against production (via wrangler:remote)
 npm run wrangler:remote -- <args>  # any wrangler command against production D1 (real id → temp config)
-npm run deploy             # D1_DATABASE_ID from the env, never in the repo (a fork finds/creates `nalanda`
-                           # by name); migrates, deploys
+npm run deploy             # D1_DATABASE_ID from the env or gitignored .deploy.env, never in the repo (a fork finds/
+                           # creates `nalanda` by name); migrates, deploys. With .deploy.env: only main's tip or a
+                           # release, clean, checks passed (#133); `-- --check` asks that and stops
 npm run backup             # per-table data-only → backups/remote-<date>/ (D1 can't dump FTS5; schema from
                            # migrations/ — backup runbook), then new covers + fonts → backups/objects/ (#127)
 npm run backup:local       # same, for the local dev database
@@ -198,6 +199,8 @@ Long forms in [docs/conventions.md](docs/conventions.md): `#…` names the secti
   unset, connections 404. A **restored copy** sets `FEDERATION_OFFLINE=1` before its first page (#92).
 - **No Cloudflare resource ids in the repo** (#24): no `database_id`, deploys supply `D1_DATABASE_ID`;
   never change the all-zero `preview_database_id` (#20).
+- **This repository's own library deploys from the owner's machine** (#133), never Workers Builds: its public checks link to the
+  account by id. `deploy-site` still moves with each release, after the deploy: forks sync it.
 - A fork (#101) builds via `scripts/workers-build.mjs`; any publish but `npm run deploy` is refused —
   never a plain `wrangler deploy`. `SESSION_SECRET` starts empty; the old sample value is refused.
 - Keep this file, docs/ and ARCH.md current as commands and decisions evolve.

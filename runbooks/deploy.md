@@ -39,7 +39,8 @@ fork keeps this repository's history, so each new release reaches you with one c
      it, Cloudflare places the database near its build machine, and it stays there.
 
    The first deploy creates your database (`nalanda`) and your cover bucket (`nalanda-covers`), and
-   gives you an address like `https://nalanda.<you>.workers.dev`. Its log says *This account has
+   gives you an address like `https://nalanda.<you>.workers.dev`. (On a public fork, each build's check on GitHub links to
+   your Cloudflare dashboard, with your account id in the address: [more](#deploying-from-your-own-machine).) Its log says *This account has
    no D1 database "nalanda" yet: creating it*, then the migrations. You set no database id: every
    deploy finds your account's `nalanda` database by name. (Running a branch of your own instead of
    `deploy-site`? Name it in a build variable `NALANDA_BRANCH`.) If the first build says it couldn't
@@ -124,8 +125,8 @@ CI, release and demo workflows run only in `isstiaung/nalanda` anyway.
    `https://nalanda.<account>.workers.dev` URL. Deploying from a laptop without
    `D1_DATABASE_ID` stops with instructions rather than failing halfway.
 
-   Export it in your shell profile if you deploy from a laptop often. If you deploy
-   through Cloudflare's dashboard git integration instead, set `D1_DATABASE_ID` as a
+   Deploy from this machine often? Keep the id in a `.deploy.env` file
+   ([below](#deploying-from-your-own-machine)). If you deploy through Cloudflare's dashboard git integration instead, set `D1_DATABASE_ID` as a
    **build variable or build secret** on the Worker. A Workers Build without it takes the
    fork path (above): it uses the account's database named `nalanda`, or creates one.
 
@@ -149,6 +150,28 @@ CI, release and demo workflows run only in `isstiaung/nalanda` anyway.
    step 2 didn't take: set it and reload. Nothing is saved until then. The next page shows
    your **recovery code**, once: keep it apart from this device (written down, or in a password
    manager). It is how you get back in if you forget your password ([accounts](accounts-and-access.md#admin-lockout-you-forgot-the-admin-password)).
+
+## Deploying from your own machine
+
+How this repository's own library is deployed (ARCH.md §16 #133), and a good way to run any copy whose GitHub repository runs
+these checks. Put one line in a file named `.deploy.env` in the project folder; git ignores it:
+
+```sh
+D1_DATABASE_ID=<your database id>
+```
+
+From then on `npm run deploy` needs nothing else, and is careful. It goes ahead only from the latest `main` on GitHub or a
+release tag, with nothing uncommitted, once the `check` job has passed on that commit. Then it installs the locked packages
+afresh, migrates and deploys. To ask without deploying:
+
+```sh
+npm run deploy -- --check
+```
+
+**Cloudflare's builds and your account id.** If a public GitHub repository is connected to Workers Builds, each build leaves a
+check on the commit whose link has your Cloudflare account id in it. It isn't a password, but anyone can read it. To stop that,
+deploy from your machine and disconnect the repository: the Worker → **Settings** → **Build** → **Disconnect**. Checks
+already on old commits stay.
 
 ## Every subsequent deploy
 

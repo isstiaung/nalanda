@@ -97,7 +97,10 @@ time and reports "N added, M already here, P maybe already here, K not found" ([
   are bound into the Worker at request time and are invisible to the build container, which then
   takes a fork's path (ARCH.md §16 #101). Move it to the Worker's Build variables/secrets.
 - **`D1_DATABASE_ID is not set`** from `npm run deploy` on a laptop:
-  `D1_DATABASE_ID=<id> npm run deploy` (`npx wrangler d1 list` shows the id).
+  `D1_DATABASE_ID=<id> npm run deploy` (`npx wrangler d1 list` shows the id), or keep that line in `.deploy.env`.
+- **"Not deploying. …"** from `npm run deploy`: this machine has a `.deploy.env`, so only the latest `main` or a release goes
+  live, with nothing uncommitted and its checks passed ([deploy.md](deploy.md#deploying-from-your-own-machine)). The message
+  says which of these it wasn't.
 - **A fork's build: "Couldn't list this account's D1 databases"**: the build's API token can't reach
   D1. The Worker → **Settings** → **Build** → **API token**: give it **D1 Edit** (or make a new
   token with Workers Scripts, R2 and D1 edit), then build again.

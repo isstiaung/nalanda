@@ -167,7 +167,8 @@ test/              auth, csv/libib mapping, barcode routing, share whitelist, FT
                    and fetch-mock.ts stubs outbound fetch (see §16 #25); public/ is bound
                    as ASSETS for tests only, to read static files as served (§16 #48)
 scripts/           demo-build.mjs + demo-static.mjs (+ its .d.mts, for the test under tsc) (the static demo: a seeded scratch instance crawled into
-                   demo/ for GitHub Pages — ARCH.md §16 #89; the pure parts tested), vendor.mjs (postinstall), deploy.mjs (D1_DATABASE_ID → temp config),
+                   demo/ for GitHub Pages — ARCH.md §16 #89; the pure parts tested), vendor.mjs (postinstall), deploy.mjs (D1_DATABASE_ID → temp config) + deploy-guard.mjs
+                   (+ its .d.mts) (what a machine with a .deploy.env may publish — §16 #133),
                    backup.mjs + backup-dir.mjs (a same-day backup never overwrites),
                    backup-objects.mjs + object-keys.mjs (the bucket's covers and fonts, and putting them back),
                    wrangler-remote.mjs + remote-config.mjs (real db id → temp config), database-id.mjs (+ its

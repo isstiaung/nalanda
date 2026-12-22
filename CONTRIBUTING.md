@@ -95,8 +95,8 @@ updates that page in the same PR. Keep PRs focused enough to review in one sitti
 audit on every one. A new page or htmx interaction joins the audit's list in
 `scripts/a11y.mjs` (ARCH.md §18).
 
-**Target `main`.** The `deploy-site` branch is not a development branch — pushing to it
-deploys the maintainer's own instance, so it only ever moves by fast-forward from `main`
-when there's a reason to ship. A PR aimed at it will just be redirected.
+**Target `main`.** The `deploy-site` branch is not a development branch — it is the latest
+release, which people's own forks sync and deploy, so it only ever moves by fast-forward from
+`main` when there's a release. A PR aimed at it will just be redirected.
 
 Suspected vulnerabilities go through [SECURITY.md](SECURITY.md), not a public issue or PR.
