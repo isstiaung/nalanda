@@ -15,6 +15,8 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   Cloudflare account by its id. Forks still do; [the runbook](../runbooks/deploy.md#deploying-from-your-own-machine) says what
   that shows and how to stop it.
 
+- The checks on a pull request run the test suite in three parts side by side, so they finish sooner. Every test still runs.
+
 ### Upgrading
 
 - Nothing to do. Without a `.deploy.env`, deploys work as they did.

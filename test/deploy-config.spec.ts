@@ -2,7 +2,7 @@
 // household's fork, whose database is found by name, on its library's branch — and the one secret the example asks for.
 import { describe, expect, it } from 'vitest';
 import { branchProblem, chooseDatabaseId, configuredDatabase, findDatabase, PLACEHOLDER_ID, withDatabaseId } from '../scripts/database-id.mjs';
-import { checkResult, deployProblem, publishable, remoteRefs, repositoryOf } from '../scripts/deploy-guard.mjs';
+import { checkResult, deployProblem, publishable, remoteRefs, repositoryOf, settledCheck } from '../scripts/deploy-guard.mjs';
 import wrangler from '../wrangler.jsonc?raw';
 import devVarsExample from '../.dev.vars.example?raw';
 
@@ -118,6 +118,11 @@ describe('what may go live from a machine set up to deploy (§16 #133)', () => {
     expect(deployProblem({ ...ready, check: 'failed' })).toContain('failed');
     expect(deployProblem({ ...ready, check: 'running' })).toContain('still running');
     expect(deployProblem({ ...ready, check: 'missing' })).toContain('GitHub didn');
+  });
+
+  it('takes the pull request’s answer for an identical merge still being checked, never over a failure', () => {
+    expect([settledCheck('running', 'passed'), settledCheck('missing', 'passed'), settledCheck('passed', undefined)]).toEqual(['passed', 'passed', 'passed']);
+    expect([settledCheck('failed', 'passed'), settledCheck('running', 'failed'), settledCheck('running', undefined), settledCheck('missing', 'missing')]).toEqual(['failed', 'running', 'running', 'missing']);
   });
 
   it('goes by the newest run of `check` by GitHub Actions; one cancelled or skipped says nothing', () => {
