@@ -37,7 +37,7 @@ only from a terminal. A side agent raised this, and **the owner decided: migrati
 - **A guard against accidents, not a boundary.** The test runs in this repository's CI, never in a
   fork's build. A fork that syncs runs whatever the synced commit holds — its build script, its
   dependencies' install scripts, then the Worker itself — with the household's Cloudflare token and its
-  data. Syncing is trusting this repository's `deploy-site` branch in full (SECURITY.md).
+  data. Syncing is trusting this repository's `main` in full (SECURITY.md).
 
 **What it rules out:**
 - Schema "cleanups": dropping a column no code reads any more costs nothing to leave.

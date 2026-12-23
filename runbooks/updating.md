@@ -39,8 +39,8 @@ If you've never changed the code, `git checkout v1.2.0` works just as well.
 
 **Running from a fork in the browser?** ([deploy.md](deploy.md#run-your-own-from-a-fork)) Before every
 sync, download **Import / export** → **Export** (your catalogue as a CSV, from the browser), and take
-the backup too if the notes ask for one (step 3). Then on GitHub, open your fork, switch to the
-`deploy-site` branch and press **Sync fork** → **Update branch**. That is the whole update: Cloudflare
+the backup too if the notes ask for one (step 3). Then on GitHub, open your fork
+and press **Sync fork** → **Update branch**. That is the whole update: Cloudflare
 builds it and deploys, migrations first (step 4 happens by itself). A sync gone wrong can be undone
 for 7 days with D1 [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/), from a laptop (see [Going back](#going-back)).
 

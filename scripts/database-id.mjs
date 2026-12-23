@@ -49,17 +49,17 @@ export function findDatabase(listed, name) {
 export const LOCATIONS = ['wnam', 'enam', 'weur', 'eeur', 'apac', 'oc'];
 
 /**
- * The branch a fork's library runs: `deploy-site`, the latest release — or NALANDA_BRANCH, a build variable, when a
- * household (or a test) runs another. A build of any other branch is refused: a hook can't tell a preview build from a
- * production one, and code going live on a database it didn't migrate is worse than a failed build.
+ * The branch a fork's library runs: `main`, which takes only checked pull requests (ARCH.md §16 #133) — or
+ * NALANDA_BRANCH, a build variable, when a household (or a test) runs another. A build of any other branch is refused: a
+ * hook can't tell a preview build from a production one, and code going live on a database it didn't migrate is worse
+ * than a failed build.
  */
 export function branchProblem(env = process.env) {
   const branch = (env.WORKERS_CI_BRANCH ?? '').trim();
-  const library = (env.NALANDA_BRANCH ?? '').trim() || 'deploy-site';
+  const library = (env.NALANDA_BRANCH ?? '').trim() || 'main';
   if (branch === library) return '';
   return (
     `This build is of \`${branch || 'an unknown branch'}\`, and a library runs \`${library}\`` +
-    (branch === 'main' ? ' — `main` is work in progress' : '') +
     `. Set the Worker's production branch to ${library} (Settings → Build → Branch control), and your fork's default ` +
     'branch too; turn off builds for other branches.'
   );

@@ -84,8 +84,7 @@ works on localhost. Local secrets live in `.dev.vars`: copy `.dev.vars.example` 
 [five steps](runbooks/deploy.md#run-your-own-from-a-fork):
 1. Switch on [R2](https://dash.cloudflare.com/?to=/:account/r2/overview) in Cloudflare (free, but it
    asks for a card).
-2. [Fork this repository](https://github.com/isstiaung/nalanda/fork) with all its branches, and make
-   `deploy-site` your fork's default branch.
+2. [Fork this repository](https://github.com/isstiaung/nalanda/fork).
 3. In [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) →
    **Create application** → **Import a repository**, pick your fork, and name it `nalanda`. Leave the
    rest as it is. The first deploy creates the database and the cover bucket, and migrates them.

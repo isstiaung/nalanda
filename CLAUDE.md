@@ -200,7 +200,7 @@ Long forms in [docs/conventions.md](docs/conventions.md): `#…` names the secti
 - **No Cloudflare resource ids in the repo** (#24): no `database_id`, deploys supply `D1_DATABASE_ID`;
   never change the all-zero `preview_database_id` (#20).
 - **This repository's own library deploys from the owner's machine** (#133), never Workers Builds: its public checks link to the
-  account by id. `deploy-site` still moves with each release, after the deploy: forks sync it.
+  account by id. `main` is the only long-lived branch: forks sync and deploy it, so it takes checked pull requests only.
 - A fork (#101) builds via `scripts/workers-build.mjs`; any publish but `npm run deploy` is refused —
   never a plain `wrangler deploy`. `SESSION_SECRET` starts empty; the old sample value is refused.
 - Keep this file, docs/ and ARCH.md current as commands and decisions evolve.
