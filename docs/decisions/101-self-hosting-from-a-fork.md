@@ -26,10 +26,8 @@ arrive. **The owner chose to build the fork flow before releasing** (2026-10-03)
   application → Import a repository (Workers Builds), **keeping Cloudflare's defaults**.
   - **Name `nalanda`**, the config's `name`. With another name, Workers Builds fails or overrides it
     and offers to change the fork's config.
-  - **`deploy-site` is the fork's default branch**, set before importing (untick "Copy the `main`
-    branch only" when forking). Cloudflare builds the default branch the moment a repository is
-    imported, and makes it the production branch. A household runs releases, as this repository's own
-    instance does.
+  - **A library runs `main`**, the fork's default branch as GitHub makes it (amended below). Cloudflare builds
+    the default branch the moment a repository is imported, and makes it the production branch.
   - **The deploy command stays Cloudflare's own**, a plain `npx wrangler deploy`. The owner asked for
     "as automated as possible" after the first fork test failed on exactly this setting.
     `npm run deploy` works too.
@@ -43,7 +41,7 @@ arrive. **The owner chose to build the fork flow before releasing** (2026-10-03)
   (`scripts/workers-build.mjs`) runs before every deploy, version upload and `wrangler dev`, after
   the config is read and before wrangler connects the bindings. It returns at once except in a fork's
   build (`WORKERS_CI=1`, no `D1_DATABASE_ID`, not under `npm run deploy`).
-  - On the library's branch (`deploy-site`, or a `NALANDA_BRANCH` build variable) it finds the
+  - On the library's branch (`main`, or a `NALANDA_BRANCH` build variable) it finds the
     account's `nalanda` database with `wrangler d1 list`. If there is none, it **creates** it
     (`wrangler d1 create nalanda`, near `D1_LOCATION`, never rewriting the config). Then it applies
     the migrations, before the code goes up. Wrangler's deploy then connects to that database by name,
@@ -87,9 +85,9 @@ arrive. **The owner chose to build the fork flow before releasing** (2026-10-03)
     own), and is never filled back in.
   - The error says how to replace a lost secret: a value can't be read back, only replaced.
   - This applies to every instance not yet set up.
-- **Updates are GitHub's Sync fork** on `deploy-site`: Workers Builds deploys it, migrations first.
+- **Updates are GitHub's Sync fork**: Workers Builds deploys it, migrations first.
   A release whose notes ask for a backup is still backed up first, from a laptop: a clone of
-  `deploy-site`, pulled before each backup so its backup script matches the running release, finds
+  the fork, pulled before each backup so its backup script matches the running code, finds
   the household's `nalanda` database by name, as the deploys do. That is the one step that needs a
   terminal.
 - **A secret saved in the dashboard** may only upload a version. If the library still says *Not
@@ -103,9 +101,14 @@ arrive. **The owner chose to build the fork flow before releasing** (2026-10-03)
 - **Generating the session secret in the app**, stored in D1: a backup would then hold what forges
   every session.
 - **A real id in this repository's config.** #24 stands.
-- **Deploying `main`**: a household runs releases.
 - **Creating a database anywhere but the deploy**: a backup or a hand-run command
   (`scripts/remote-config.mjs`) needs a database that's already there, and says so.
+
+**Amended 2026-12-24: forks run `main`; `deploy-site` is gone.** Until then a fork ran `deploy-site`, which held the latest
+release, and a build of `main` was refused as work in progress. That branch existed because pushing to it deployed this
+repository's own library, which stopped with #133. The owner removed it. `main` now takes only pull requests whose checks
+passed, with no exception for the owner, and migrations only add (#102), so it is fit to run, and forking needs no branch
+to choose. The cost: a sync can bring changes between releases, listed in `changelog/unreleased.md`.
 
 **Upgrading.** Nothing for an instance already set up: `/setup` is gone once an admin exists, and
 this repository's own deploys still take `D1_DATABASE_ID`. An instance whose `SESSION_SECRET` is the
@@ -131,7 +134,7 @@ local development, set `SESSION_SECRET` in `.dev.vars`; `npm run seed:demo` read
   - the id chosen from the environment, the config or neither, and a malformed or placeholder one
     refused;
   - the id written in after `database_name`;
-  - the library's branch, with `NALANDA_BRANCH`, and `main` and other branches refused;
+  - the library's branch, `main` or the one `NALANDA_BRANCH` names, and other branches refused;
   - finding the account's database by name in `wrangler d1 list`'s answer;
   - `.dev.vars.example` carrying no value for `SESSION_SECRET`.
 - `test/setup.spec.ts` covers:

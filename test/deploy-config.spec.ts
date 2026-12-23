@@ -46,11 +46,11 @@ describe('the database a deploy means', () => {
 });
 
 describe('the branch a fork’s library runs', () => {
-  it('is deploy-site, or NALANDA_BRANCH — any other build, main above all, is refused with what to set', () => {
-    expect(branchProblem({ WORKERS_CI_BRANCH: 'deploy-site' })).toBe('');
+  it('is main, or NALANDA_BRANCH — any other build is refused with what to set', () => {
+    expect(branchProblem({ WORKERS_CI_BRANCH: 'main' })).toBe('');
     expect(branchProblem({ WORKERS_CI_BRANCH: 'feat/x', NALANDA_BRANCH: 'feat/x' })).toBe('');
-    expect(branchProblem({ WORKERS_CI_BRANCH: 'main' })).toContain('`main` is work in progress');
-    expect(branchProblem({ WORKERS_CI_BRANCH: 'some-feature' })).toContain('a library runs `deploy-site`');
+    expect(branchProblem({ WORKERS_CI_BRANCH: 'main', NALANDA_BRANCH: 'feat/x' })).toContain('a library runs `feat/x`');
+    expect(branchProblem({ WORKERS_CI_BRANCH: 'some-feature' })).toContain('a library runs `main`');
     expect(branchProblem({})).toContain('an unknown branch');
   });
 });

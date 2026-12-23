@@ -20,7 +20,8 @@ id in the address**, for anyone to read. The id opens nothing by itself, but thi
     answer stands if the merge holds exactly the same files. No answer from GitHub is a no.
 - **It then runs `npm ci`**, so what goes up is the locked packages, as a build service would have it.
 - **`npm run deploy -- --check`** asks all of that and stops.
-- **`deploy-site` still moves with each release**, to the commit that was deployed: it is what forks sync (#101).
+- **`deploy-site` is gone** (2026-12-24, the owner): nothing deploys from it any more, and forks run `main` (#101, amended).
+  `main` has no bypass, for the owner either.
 
 **What it rules out:**
 - **Deploying from GitHub Actions**: it would put a Cloudflare token in a public repository's secrets, and CI has none.

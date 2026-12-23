@@ -14,9 +14,13 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 - This project's own library no longer deploys through Cloudflare's builds, whose public checks on GitHub link to the
   Cloudflare account by its id. Forks still do; [the runbook](../runbooks/deploy.md#deploying-from-your-own-machine) says what
   that shows and how to stop it.
-
+- **Running your own from a fork is a step shorter: it runs `main`.** The `deploy-site` branch is gone, so there is no branch to
+  choose. Every change on `main` has passed the tests before it lands (ARCH.md §16 #101).
 - The checks on a pull request run the test suite in three parts side by side, so they finish sooner. Every test still runs.
 
 ### Upgrading
 
-- Nothing to do. Without a `.deploy.env`, deploys work as they did.
+- **A fork that runs `deploy-site`** needs to move to `main`: on GitHub, switch your fork's default branch to `main` and press
+  **Sync fork**; in Cloudflare, set the Worker's production branch to `main` (**Settings** → **Build** → **Branch control**).
+  Your database stays as it is.
+- Otherwise nothing to do. Without a `.deploy.env`, deploys work as they did.

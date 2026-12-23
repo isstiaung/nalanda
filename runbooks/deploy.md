@@ -13,24 +13,19 @@ fork keeps this repository's history, so each new release reaches you with one c
    in the Cloudflare dashboard and enable it ([how](https://developers.cloudflare.com/r2/get-started/)).
    It's free (10 GB of covers a month cost nothing), but Cloudflare asks for a card or PayPal account
    to switch it on, and a new account has it off.
-2. **[Fork isstiaung/nalanda](https://github.com/isstiaung/nalanda/fork)**, and *untick* "Copy the
-   `main` branch only". Then, in your fork on GitHub, **Settings** → **General** → **Default branch**:
-   switch it to **`deploy-site`**
-   ([how](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-branches-in-your-repository/changing-the-default-branch)).
-   Your library runs `deploy-site`, the latest release; `main` is work in progress, and Cloudflare
-   builds the default branch the moment you import. (A build of `main` stops before touching
-   anything, and says so.)
+2. **[Fork isstiaung/nalanda](https://github.com/isstiaung/nalanda/fork)**, leaving the form as it is. Your library
+   runs `main`, where every change has passed the tests before it lands.
 3. **Import it**: open [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) → **Create application** → **Import a repository** →
    your fork ([Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/)).
    - **Name: `nalanda`**, the name in `wrangler.jsonc`. With another name, builds fail or try to
      change your fork's config.
-   - **Production branch:** `deploy-site`, your fork's default branch now, which the form picks
+   - **Production branch:** `main`, which the form picks
      for you ([build branches](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/)).
    - **Build and deploy commands:** leave Cloudflare's defaults. Before each deploy, Nalanda's own
      build step finds or creates your database and runs its migrations. (`npm run deploy` works
      too.)
    - **Builds for non-production branches:** turn them off, if the form offers it. Only
-     `deploy-site` is a library; a build of any other branch stops and says so.
+     `main` is a library; a build of any other branch stops and says so.
    - **Where your database lives** (optional, but only settable now): add a
      [build variable](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)
      `D1_LOCATION` — `apac` for South Asia and the rest of Asia, `weur`/`eeur` for Europe,
@@ -43,7 +38,7 @@ fork keeps this repository's history, so each new release reaches you with one c
    your Cloudflare dashboard, with your account id in the address: [more](#deploying-from-your-own-machine).) Its log says *This account has
    no D1 database "nalanda" yet: creating it*, then the migrations. You set no database id: every
    deploy finds your account's `nalanda` database by name. (Running a branch of your own instead of
-   `deploy-site`? Name it in a build variable `NALANDA_BRANCH`.) If the first build says it couldn't
+   `main`? Name it in a build variable `NALANDA_BRANCH`.) If the first build says it couldn't
    list your D1 databases, give the build's API token D1 access
    ([troubleshooting](troubleshooting.md#deploys--database)).
 4. **Set `SESSION_SECRET`**: [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) → **nalanda** → **Settings** → **Variables and
@@ -67,11 +62,10 @@ fork keeps this repository's history, so each new release reaches you with one c
      [connections.md](connections.md);
    - `PUSH_PRIVATE_KEY`: reminders of due dates, [below](#reminders).
 
-**Updating:** on GitHub, open your fork, switch to the `deploy-site` branch, and press **Sync fork**
-→ **Update branch**
+**Updating:** on GitHub, open your fork and press **Sync fork** → **Update branch**
 ([how](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/syncing-a-fork)).
 Cloudflare builds it and deploys, migrations first: a release's database changes apply the moment
-you sync. They only ever add (ARCH.md §16 #102): no release removes or rewrites what you have. So read the release's notes first, and before every sync, keep a copy from the browser:
+you sync. They only ever add (ARCH.md §16 #102): no release removes or rewrites what you have. So read the notes first — the release's, and [what has landed since](../changelog/unreleased.md), which a sync brings too — and before every sync, keep a copy from the browser:
 **Import / export** → **Export**, which downloads your whole catalogue as a CSV
 ([updating.md](updating.md)).
 
@@ -80,8 +74,8 @@ last **7 days** on its own ([Time Travel](https://developers.cloudflare.com/d1/r
 `npx wrangler d1 time-travel restore nalanda --timestamp=<a time before the sync>`. It overwrites
 the database in place, and prints a bookmark that undoes the restore.
 
-**Backups** come from a laptop, the one thing here that needs a terminal: `git clone -b deploy-site
-<your fork>` (and `git pull` before each later backup, so the backup script matches the release you
+**Backups** come from a laptop, the one thing here that needs a terminal: `git clone
+<your fork>` (and `git pull` before each later backup, so the backup script matches the code you
 run), `npm install`, `npx wrangler login`, then `npm run backup`
 ([backup-and-restore.md](backup-and-restore.md)). The scripts find your `nalanda` database by name,
 as the deploys do.

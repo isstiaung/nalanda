@@ -4,7 +4,7 @@
 // without its migrations — so this decides who may publish:
 //   - `npm run deploy` (scripts/deploy.mjs), which has migrated already: on its way;
 //   - a household's fork building in Cloudflare (Workers Builds, no D1_DATABASE_ID) with Cloudflare's own deploy
-//     command: on the library's branch (deploy-site, or NALANDA_BRANCH) this finds the account's `nalanda` database by
+//     command: on the library's branch (main, or NALANDA_BRANCH) this finds the account's `nalanda` database by
 //     name, or creates it near D1_LOCATION, and applies the migrations before the code goes up — wrangler's deploy then
 //     connects the DB binding to it by name, and creates the cover bucket when it's missing. Any other branch: stopped;
 //   - any other publish — a plain `wrangler deploy` from a laptop, or a build of this repository's own instance whose

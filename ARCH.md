@@ -802,8 +802,8 @@ Every authenticated page route returns a full document normally and a partial wh
      create the admin account, start scanning.
 - **This repository's own library** deploys with `npm run deploy` from its owner's machine (§16 #133): the id in a gitignored
   `.deploy.env`, and only merged or released code whose checks passed.
-- **Or from a fork, in the browser** (§16 #101): a household forks the repository (default branch
-  `deploy-site`) and imports the fork in Cloudflare (Workers Builds), keeping Cloudflare's own
+- **Or from a fork, in the browser** (§16 #101): a household forks the repository and
+  imports the fork in Cloudflare (Workers Builds), keeping Cloudflare's own
   deploy command. `wrangler.jsonc`'s custom build, `scripts/workers-build.mjs`, runs before the
   deploy: in a fork's build on its library's branch (no `D1_DATABASE_ID`), it finds the account's
   `nalanda` database by name, or creates it near `D1_LOCATION`, and migrates it; any other branch's

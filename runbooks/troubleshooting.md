@@ -104,7 +104,7 @@ time and reports "N added, M already here, P maybe already here, K not found" ([
 - **A fork's build: "Couldn't list this account's D1 databases"**: the build's API token can't reach
   D1. The Worker → **Settings** → **Build** → **API token**: give it **D1 Edit** (or make a new
   token with Workers Scripts, R2 and D1 edit), then build again.
-- **A fork's build: "This build is of `main`"**: set the Worker's production branch to `deploy-site`
+- **A fork's build: "This build is of … and a library runs `main`"**: set the Worker's production branch to `main`
   (**Settings** → **Build** → **Branch control**), and your fork's default branch on GitHub too.
 - **`D1 binding 'DB' references database '00000000-0000-0000-0000-000000000000'`**: the config
   is from before 1.10.0, when `wrangler.jsonc` carried that placeholder as its `database_id`, and the
