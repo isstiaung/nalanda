@@ -1629,6 +1629,9 @@ export const en = {
   'credit.bgg': 'Board game data from BoardGameGeek',
   'credit.discogs_home': 'Discogs home page',
   'credit.discogs_release': 'This release on discogs.com',
+  'credit.book_details': 'Book details:',
+  'credit.google': 'Book data from Google Books',
+  'credit.google_page': 'This book on Google Books',
 
   // ---- the Trash (admins) ----
   'trash.title': 'Trash',
@@ -1888,6 +1891,7 @@ export const en = {
   'problem.rereading': 'This book is being read again: its reads are started, finished and corrected on its page, not here.',
   'problem.tags_many': 'An item takes up to {max} tags.',
   'problem.discogs_cover': 'Discogs’ images can’t be kept as a cover: its API terms restrict them. Use another image’s URL, or leave the cover blank.',
+  'problem.apple_cover': 'Apple’s images can’t be kept as a cover: its terms allow them only beside its store’s badge. Use another image’s URL, or leave the cover blank.',
   'problem.series_number': 'A number in a series is like 3, or 2.5 for a book between two others.',
   'problem.series_name': 'A number in a series needs the series’ name too.',
   'problem.media_grade': 'Choose the media grade from the list — Mint to Poor, or Not graded.',
@@ -1948,6 +1952,7 @@ export const en = {
   'detail.playtime_max': 'Max playtime (minutes)',
   'detail.weight': 'Weight (1–5)',
   'detail.discogs_id': 'Discogs ID',
+  'detail.google_books_id': 'Google Books ID',
   'detail.label': 'Label',
   'detail.catno': 'Catalog #',
   'detail.country': 'Country',

@@ -12,3 +12,6 @@ fuzzy-matches unknown ISBNs): a cover is stored only if the source's title match
 item (`titlesMatch`) or its identifiers echo the query, and title-pass candidates must
 also pass `creatorsMatch`. iTunes/MusicBrainz are cover-art-only helpers, not full
 metadata providers.
+
+**Amended 2026-12-24 (#134).** iTunes Search is no longer asked: Apple licenses its artwork only to promote its store,
+beside its badge. Pass 1 ends at Google Books.

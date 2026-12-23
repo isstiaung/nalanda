@@ -4,6 +4,9 @@ import lock from '../package-lock.json';
 import notices from '../THIRD-PARTY.md?raw';
 import licence from '../LICENSE?raw';
 
+/** The lookup code, as text: the only place that names an outside address to ask (docs/layout.md). */
+const providers = import.meta.glob('../src/metadata/*.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+
 type Locked = { dev?: boolean; devOptional?: boolean; license?: string };
 /** Every package the Worker's bundle can hold: in the lockfile, and not there for development alone. */
 const shipped = Object.entries(lock.packages as Record<string, Locked>)
@@ -20,6 +23,20 @@ describe('third-party notices', () => {
     // a new licence family is a decision, not a version bump: read it, then add it here and to THIRD-PARTY.md
     const accepted = ['MIT', 'Apache-2.0'];
     expect(shipped.filter((p) => !accepted.includes(p.license)).map((p) => `${p.name}: ${p.license || 'none stated'}`)).toEqual([]);
+  });
+});
+
+describe('data sources', () => {
+  const hosts = [...new Set(Object.values(providers).flatMap((source) => [...source.matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/g)].map((m) => m[1]!)))].sort();
+
+  it('are all named: every address the lookup code asks is listed in THIRD-PARTY.md', () => {
+    expect(hosts.length).toBeGreaterThanOrEqual(8);
+    expect(hosts.filter((host) => !notices.includes(`\`${host}\``))).toEqual([]);
+  });
+
+  it('never include Apple, whose artwork is licensed only to promote its store (ARCH.md §16 #134)', () => {
+    expect(hosts.filter((host) => /(^|\.)(apple|mzstatic)\.com$/.test(host))).toEqual([]);
+    expect(Object.keys(providers).filter((path) => /itunes|apple/i.test(path))).toEqual([]);
   });
 });
 

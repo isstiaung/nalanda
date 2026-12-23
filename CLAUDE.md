@@ -21,7 +21,9 @@ Long form: docs/conventions.md#stack-and-platform, #styling, #tests.
 - R2 for covers. Providers behind `src/metadata/provider.ts`: Open Library + Google Books, BGG (name search
   only, `BGG_TOKEN`), Discogs (barcodes, `DISCOGS_TOKEN`).
 - A record's cover comes only from the Cover Art Archive (`recordCover()`) — **never a Discogs image**;
-  `fetchCover()` refuses discogs.com on every path (§16 #67).
+  `fetchCover()` refuses discogs.com on every path (§16 #67), and Apple's (#134: never ask iTunes).
+- Books carry `<BookCredit>` (Google Books + Open Library, `bookCredit()`); Google's logo only beside Add's book
+  results, never on a page with another provider's logo; a share page's link never uses the ISBN (#134).
 - Styling: `public/app.css`, "the manuscript ledger" (§16 #16), no framework; extend `.pill`, `.data-table`,
   `.props`, `.eyebrow`. Vermilion only for danger/circulation + `.brand-rule`; mono data; Eczar titles/brand.
 - htmx, ZXing-WASM: pinned devDeps → `public/vendor/` by `scripts/vendor.mjs`; never a CDN, never bundled.

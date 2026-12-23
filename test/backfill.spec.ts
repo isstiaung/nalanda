@@ -174,11 +174,6 @@ describe('POST /api/backfill-covers', () => {
         ],
       }),
     );
-    intercept(
-      'https://itunes.apple.com',
-      (p) => p.startsWith('/lookup') && p.includes('9780000000002'),
-      json({ resultCount: 0, results: [] }),
-    );
     intercept('https://openlibrary.org', olSearch('Unfindable'), json({ docs: [] }));
     intercept('https://www.googleapis.com', gbSearch('Unfindable'), json({ items: [] }));
 
@@ -369,7 +364,7 @@ describe('an item that only wants a description', () => {
     );
 
     expect(result?.candidate?.description).toContain('worth keeping');
-    // two requests: Open Library's search, then Google Books — no edition record, iTunes or title passes
+    // two requests: Open Library's search, then Google Books — no edition record or title passes
     expect(asked).toEqual(['openlibrary.org/search.json', 'www.googleapis.com/books/v1/volumes']);
   });
 });

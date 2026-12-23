@@ -11,6 +11,12 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Changed
 
+- **Books now credit where their details come from.** A book's page, a shared book's page and a share's footer say "Book
+  details: Open Library · Google Books", linked to the book on Google Books, and the Add page shows Google's "powered by
+  Google" logo beside the results Google Books answered for. Google Books' terms ask for this credit (ARCH.md §16 #134).
+- **Apple is no longer asked for book covers,** and an image from an Apple address is refused as a cover: Apple licenses its
+  artwork only to promote its store. Covers you already have stay. `THIRD-PARTY.md` now sets out each source's terms,
+  including the one the credit does not settle: Google's terms on keeping copies.
 - This project's own library no longer deploys through Cloudflare's builds, whose public checks on GitHub link to the
   Cloudflare account by its id. Forks still do; [the runbook](../runbooks/deploy.md#deploying-from-your-own-machine) says what
   that shows and how to stop it.

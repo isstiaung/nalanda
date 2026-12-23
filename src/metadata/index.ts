@@ -4,7 +4,6 @@ import type { MediaType } from '../db/schema';
 import { bgg, BggAuthError, BggBusyError, bggGame, type BggGameResult } from './bgg';
 import { discogs } from './discogs';
 import { googleBooks } from './googlebooks';
-import { itunesCoverByIsbn } from './itunes';
 import { recordCover } from './musicbrainz';
 import { olEditionCover, olSearchLean, olWorkDescription, openLibrary, openLibrarySearchPage } from './openlibrary';
 import { creatorsMatch, searchableTitle, titlesMatch, type Candidate, type LookupResult } from './provider';
@@ -61,6 +60,8 @@ export function mergeBookCandidates(ol: Candidate | null, gb: Candidate | null):
     isbn10Upc: ol.isbn10Upc || gb.isbn10Upc,
     // Open Library's alone in practice — Google Books never names a series (§16 #52) — but kept symmetric
     series: ol.series ?? gb.series,
+    // Google's volume id beside Open Library's details: the page its credit links to (§16 #134)
+    details: { ...ol.details, ...gb.details },
     provider: 'openlibrary+googlebooks',
   };
 }
@@ -128,8 +129,8 @@ export type CoverResult = {
 
 /**
  * Cover backfill: try providers lazily until one yields a storable image.
- * Pass 1 (exact, by barcode): Open Library search → OL edition record → Google Books
- *   → iTunes for ISBNs.
+ * Pass 1 (exact, by barcode): Open Library search → OL edition record → Google Books. Never Apple's iTunes search,
+ *   whose artwork is licensed only to promote its store, beside its badge (ARCH.md §16 #134).
  * Pass 2 (by title + author, guarded by titlesMatch): OL/Google Books for books,
  *   BGG for board games — a different edition's cover may be used.
  * A record has a pass of its own (findRecord): its cover only ever from the Cover Art Archive, its details from Discogs.
@@ -176,7 +177,6 @@ export async function findCover(
         key ??= await tryStore(gb.coverUrl);
       }
     }
-    if (!key && wantCover) key = await tryStore(await itunesCoverByIsbn(isbn, title).catch(() => null));
     if (satisfied()) return { key, method: key ? 'barcode' : 'title', candidate: details };
   }
   const method: CoverResult['method'] = key ? 'barcode' : 'title';

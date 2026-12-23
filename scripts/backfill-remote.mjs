@@ -255,7 +255,7 @@ const FAILURES_BEFORE_STOPPING = 15;
  *    for a slot inside that window made queued requests abort, and providers report an abort as "not found".
  *  - a breaker for Google Books' daily quota (1,000 queries): once it answers 429, retrying is pure delay.
  *  - a stop when one host fails repeatedly, rather than recording false misses. Counted per host, so a
- *    healthy iTunes can't mask a failing Open Library.
+ *    healthy Google Books can't mask a failing Open Library.
  */
 function instrumentFetch({ rps }) {
   const realFetch = globalThis.fetch;
@@ -385,7 +385,7 @@ async function enrich(target, flags) {
     if (requireGoogleBooks) {
       fail('Google Books has no quota left today (it resets at midnight Pacific), and --require-google-books was given. Nothing was looked up.');
     }
-    console.log('  Continuing with Open Library and iTunes only. Covers mostly come from Google Books, so expect few.');
+    console.log('  Continuing with Open Library only. Covers mostly come from Google Books, so expect few.');
   }
   if (googleBooks === 'no key') console.log('  No GOOGLE_BOOKS_KEY in the environment or .dev.vars — the keyless quota is shared and small.');
 

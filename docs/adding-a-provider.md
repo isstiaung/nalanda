@@ -2,7 +2,7 @@
 
 Nalanda fills in a book, game or record from outside sources: Open Library and Google Books
 (books), BoardGameGeek (games, by name), Discogs (records, by barcode), the Cover Art Archive
-through MusicBrainz (record covers), iTunes (book covers). A new one — a national library, a
+through MusicBrainz (record covers). A new one — a national library, a
 comics database, a different games site — goes in the same way. This is the walking order; the
 rules exist already (ARCH.md, [docs/conventions.md](conventions.md), the decision files), this
 page only sequences them.
@@ -32,7 +32,8 @@ page only sequences them.
   `src/env.ts`; a provider that hangs must not hang the page.
 - Implement `MetadataProvider` from `src/metadata/provider.ts` — `id`, `mediaTypes`,
   `lookupByBarcode()` (null when the source has no barcodes), `search()` — or, for a cover-only
-  source, one function the cover chain can call (`itunes.ts` is thirty lines).
+  source, one function the cover chain can call (`olEditionCover()` in `openlibrary.ts` is one). **Read the source's terms first**: what it lets you store and show, and the
+  credit it asks for, decide whether it can be used at all (ARCH.md §16 #67, #134).
 - Return `Candidate`s: the normalised shape the Add page's confirm form takes. Map what the
   source names to our fields — title, creators ("A, B" for several), publisher, published,
   description, length, ISBNs, `coverUrl` (fetched into R2 only on save, raster only),

@@ -5,6 +5,7 @@ import { languageFromProvider } from '../lib/language';
 import { cleanDescription, fitCandidate, type Candidate, type MetadataProvider } from './provider';
 
 type Volume = {
+  id?: string;
   volumeInfo?: {
     title?: string;
     authors?: string[];
@@ -22,6 +23,9 @@ type Volume = {
     seriesInfo?: unknown;
   };
 };
+
+/** A Google Books volume id as the API writes one: letters, digits, `-` and `_`. Anything else is not kept. */
+export const GOOGLE_VOLUME_ID = /^[A-Za-z0-9_-]{1,40}$/;
 
 export function googleBooks(apiKey?: string): MetadataProvider {
   async function query(q: string, limit: number): Promise<Candidate[]> {
@@ -48,7 +52,8 @@ export function googleBooks(apiKey?: string): MetadataProvider {
           isbn10Upc: isbn10,
           coverUrl: info.imageLinks?.thumbnail?.replace(/^http:/, 'https:'),
           ...(languageFromProvider(info.language) ? { language: languageFromProvider(info.language)! } : {}),
-          details: {},
+          // the volume's own id: what the credit beside its data links to (ARCH.md §16 #134)
+          details: typeof v.id === 'string' && GOOGLE_VOLUME_ID.test(v.id) ? { google_books_id: v.id } : {},
           provider: 'googlebooks',
         };
         return fitCandidate(candidate);
