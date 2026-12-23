@@ -47,7 +47,6 @@ or localhost. It keeps working without a signal: [on-your-phone.md](on-your-phon
 | BoardGameGeek XML API2 | board games by name: players, playing time, weight, description; **Refresh from BGG** | `BGG_TOKEN` — registration-only since 2025, each application approved by BGG |
 | Discogs | records by barcode or name: the pressing; **Refresh from Discogs** | `DISCOGS_TOKEN`, free |
 | MusicBrainz + Cover Art Archive | a record's cover, by barcode or a confident artist-and-title match | nothing; one request a second |
-| iTunes Search | book covers, in the backfill's exact pass | nothing |
 
 Without a token the lookup shows a notice and the manual form still works.
 [runbooks/deploy.md → API tokens](../../runbooks/deploy.md#api-tokens) says how to get each;

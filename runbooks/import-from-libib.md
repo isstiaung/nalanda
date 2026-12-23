@@ -73,8 +73,8 @@ without descriptions. Fix both in one click: **/import → Cover backfill**. It 
 item short of a cover or a description, in small batches with live progress, trying two
 passes per item:
 
-1. **Exact, by ISBN/UPC** — Open Library (search + raw edition record), Google Books,
-   iTunes. A record's cover comes only from the MusicBrainz Cover Art Archive (by barcode,
+1. **Exact, by ISBN/UPC** — Open Library (search + raw edition record), Google Books.
+   A record's cover comes only from the MusicBrainz Cover Art Archive (by barcode,
    or a confident artist-and-title match), and its details from Discogs. All keyless
    except Discogs.
 2. **By title + author** — catches items whose ISBN no provider knows (and items with no

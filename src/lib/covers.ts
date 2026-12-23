@@ -44,6 +44,19 @@ export function isDiscogsUrl(url: string | null | undefined): boolean {
   return !!host && (host === 'discogs.com' || host.endsWith('.discogs.com'));
 }
 
+/**
+ * Apple's artwork — the iTunes Search API's, served from mzstatic.com — is licensed only "to promote store content",
+ * "proximate to" a store badge that links to the store (ARCH.md §16 #134). A catalogue's cover is neither, so none is
+ * fetched into storage from an Apple host either, whichever path asks.
+ */
+export function isAppleUrl(url: string | null | undefined): boolean {
+  const host = url ? hostOf(url) : null;
+  return !!host && ['apple.com', 'mzstatic.com'].some((d) => host === d || host.endsWith(`.${d}`));
+}
+
+/** A host whose terms keep its images out of storage: Discogs' and Apple's. */
+export const isRestrictedCoverUrl = (url: string | null | undefined): boolean => isDiscogsUrl(url) || isAppleUrl(url);
+
 /** The Cover Art Archive and the Internet Archive, where its images live: the only hosts its redirects may lead to. */
 const isArchiveHost = (host: string | null) =>
   !!host && (host === 'coverartarchive.org' || host === 'archive.org' || host.endsWith('.archive.org'));
@@ -118,7 +131,7 @@ async function fetchPublic(url: string, opts: { follow: boolean; local: boolean 
   for (let hop = 0; hop <= COVER_HOPS; hop++) {
     const at = new URL(next);
     if (at.protocol !== 'https:' && at.protocol !== 'http:') return null;
-    if (isRefusedCoverHost(at.hostname, opts.local) || isDiscogsUrl(at.href)) return null; // a redirect to Discogs is still Discogs' image
+    if (isRefusedCoverHost(at.hostname, opts.local) || isRestrictedCoverUrl(at.href)) return null; // a redirect to Discogs is still Discogs' image
     const res = await fetchWithTimeout(at.href, { headers: { 'User-Agent': USER_AGENT }, redirect: 'manual' });
     if (res.status < 300 || res.status > 399) return res;
     await res.body?.cancel();
@@ -143,13 +156,13 @@ export async function fetchCover(
   url: string | null | undefined,
   opts: { followRedirects?: boolean; local?: boolean } = {},
 ): Promise<{ body: ArrayBuffer; contentType: string } | null> {
-  if (!url || !/^https?:\/\//.test(url) || isDiscogsUrl(url)) return null;
+  if (!url || !/^https?:\/\//.test(url) || isRestrictedCoverUrl(url)) return null;
   try {
     const res =
       isArchiveHost(hostOf(url)) && opts.followRedirects !== false
         ? await fetchFromArchive(url)
         : await fetchPublic(url, { follow: opts.followRedirects !== false, local: opts.local === true });
-    if (!res?.ok || isDiscogsUrl(res.url)) return null;
+    if (!res?.ok || isRestrictedCoverUrl(res.url)) return null;
     // What the host declares decides nothing that is kept, but it can still say no: a declared type that isn't a
     // raster image is refused unread, and another instance must declare one at all, as it always had to.
     const declared = res.headers.get('content-type');

@@ -151,8 +151,10 @@ Metadata and covers come from Open Library, Google Books, BoardGameGeek, Discogs
 records' covers, MusicBrainz's Cover Art Archive, each under its own terms; if you run an
 instance, you are the one using their APIs ([THIRD-PARTY.md](THIRD-PARTY.md)). Their terms ask
 for credit beside their data, so a board game's page carries BoardGameGeek's "Powered by BGG"
-logo, and a record whose pressing came from Discogs says "Data provided by Discogs.", linked to
-that release on discogs.com. Discogs' images are never stored: its terms restrict them.
+logo, a record whose pressing came from Discogs says "Data provided by Discogs.", linked to
+that release on discogs.com, and a book's page links to Open Library and to the book on Google
+Books, whose "powered by Google" logo sits beside the Add page's book results. Discogs' images
+are never stored, and Apple's are never asked for: their terms restrict them.
 
 This application uses Discogs’ API but is not affiliated with, sponsored or endorsed by Discogs. ‘Discogs’ is a trademark of Zink Media, LLC.
 

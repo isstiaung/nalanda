@@ -44,7 +44,7 @@ src/db/            schema.ts (Drizzle) + queries.ts — the ONLY code touching D
                    module and, if the app calls it, in queries.ts's list; a constant read at load time lives
                    in core.ts. src/db/federation.ts holds the connections' queries
 src/metadata/      provider.ts + index.ts (chain/merge) + openlibrary, googlebooks, bgg,
-                   discogs, itunes, musicbrainz — nothing else calls external APIs
+                   discogs, musicbrainz — nothing else calls external APIs
 src/lib/           auth.ts (pbkdf2, signed cookie), devices.ts (a session's device name from its User-Agent —
                    ARCH.md §16 #98), codes.ts (codes read off one screen and typed on another: the alphabet,
                    making one, reading it back — §16 #99, #100), pairing.ts (signing in from another device:
@@ -154,6 +154,8 @@ public/            app.css, boot.js (what runs before the first paint — <html 
                    + bgg/ (BGG's "Powered by BGG" logos, committed unmodified — its API terms
                    require them beside its data; src/views/attribution.tsx, ARCH.md §16 #44 —
                    Discogs' credit, text only, lives there too, §16 #63)
+                   + google/ (Google's "powered by Google" logo, unmodified: beside the Add page's book
+                   results only; a book's own credit is words, `bookCredit()` in attribution.tsx — §16 #134)
                    + _headers (Cloudflare serves these files before the Worker runs, so
                    secureHeaders() never sees them: X-Frame-Options and nosniff for every one, and for
                    offline.html — the one page among them — the Content-Security-Policy and

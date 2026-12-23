@@ -762,7 +762,7 @@ Every authenticated page route returns a full document normally and a partial wh
 │   ├── views/                        # hono/jsx layout + components
 │   ├── db/                           # schema.ts (Drizzle) + queries — only code touching D1
 │   ├── metadata/                     # provider.ts + index.ts (chain/merge) + openlibrary.ts,
-│   │                                 # googlebooks.ts, bgg.ts, discogs.ts, itunes.ts,
+│   │                                 # googlebooks.ts, bgg.ts, discogs.ts,
 │   │                                 # musicbrainz.ts (a record's cover, §16 #67)
 │   ├── federation/                   # connections between instances (§16 #29)
 │   └── lib/                          # auth.ts (pbkdf2, cookie), share.ts (public-field
@@ -1027,6 +1027,7 @@ is a section of this document and "#N" another decision.
 | 131 | 2026-12-22 | [Passkeys, beside the password: WebAuthn checked with WebCrypto alone, no package; added only with the password; bound to the account’s key and generation, so a new password or “Sign out other devices” ends them; a signed, unstored challenge that works once](docs/decisions/131-passkeys.md) |
 | 132 | 2026-12-22 | [The Overview leads with what you are reading, then the shelves; what isn’t there takes a line low down; in a list the usual answers are plain words and the exceptions keep their pills](docs/decisions/132-overview-leads-with-reading.md) |
 | 133 | 2026-12-22 | [This repository's own library deploys from its owner's machine, not Cloudflare's builds, whose public checks link to the account by id; a machine with a `.deploy.env` publishes only the latest main or a release, with nothing uncommitted and its checks passed](docs/decisions/133-deploys-from-the-owners-machine.md) |
+| 134 | 2026-12-24 | [Apple's artwork is never asked for or kept; a book's details carry a credit and a link to Google Books and Open Library, and Google's logo sits beside the Add page's book results](docs/decisions/134-apple-out-google-books-credited.md) |
 
 ## 17. Appendix: why SSR + htmx and not Next.js / Vite + React
 

@@ -202,7 +202,7 @@ importexport.get('/import', async (c) => {
               <span class="mono">{backfill.noDescription}</span> {items(backfill.noDescription)} missing a description
             </p>
             <p class="muted">
-              Backfill matches by ISBN/UPC first (Open Library, Google Books, iTunes), then by title and
+              Backfill matches by ISBN/UPC first (Open Library, Google Books), then by title and
               author — a different edition's cover may be used, but never a different book's: covers are
               stored only when the source's title or identifiers agree with the item. A record's cover
               comes only from the Cover Art Archive, by barcode or by artist and title, and its details

@@ -16,7 +16,7 @@ import { ITEM_TEXT_LIMITS, MAX_DETAILS_JSON, MAX_LOAN_CONTACT, MAX_LOAN_NAME, MA
 import { parseDetails } from '../lib/share';
 import { CUSTOM_FORM_MARKER, customInputName, describeCustomHistory, MAX_CUSTOM_TEXT, type CustomValue, type CustomValues } from '../lib/custom';
 import type { Candidate } from '../metadata';
-import { DiscogsAttribution, DiscogsCredit, discogsLink, discogsUrl } from './attribution';
+import { DiscogsAttribution, DiscogsCredit, discogsLink, discogsUrl, googleResultLink } from './attribution';
 import { ledgerDate, ledgerDateTime } from '../lib/dates';
 import { CoverPhotoField } from './cover-photo';
 import { ALL_FORMATS, FORMATS, formatLabel, formatsOf, MAX_EDITIONS_PER_ITEM, type EditionDraft } from '../lib/formats';
@@ -2039,6 +2039,14 @@ const CandidateSummary: FC<{ candidate: Candidate }> = ({ candidate }) => {
         <DiscogsCredit href={discogsUrl(releaseIdOf(candidate.details))} />
       </small>
     ) : null}
+    {/* §16 #134: a result Google Books answered for links to its page there */}
+    {googleResultLink(candidate) ? (
+      <small class="candidate-credit">
+        <a href={googleResultLink(candidate)!} class="google-link" rel="noreferrer">
+          {i18n.t('credit.google_page')}
+        </a>
+      </small>
+    ) : null}
     {candidate.series ? (
       <small class="muted candidate-series">
         {candidate.series.name}
@@ -2246,6 +2254,7 @@ const DETAIL_LABELS: Record<string, StringKey> = {
   playtime_max: 'detail.playtime_max',
   weight: 'detail.weight', // BGG's complexity rating (§16 #60)
   discogs_id: 'detail.discogs_id',
+  google_books_id: 'detail.google_books_id',
   format: 'filter.format',
   label: 'detail.label',
   catno: 'detail.catno',

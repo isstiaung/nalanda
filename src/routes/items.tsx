@@ -68,7 +68,7 @@ import {
 import type { AppEnv } from '../env';
 import { scanQueueOwner } from '../lib/auth';
 import { isRecord, parseGrade } from '../lib/condition';
-import { deleteCover, isDiscogsUrl, isLocalInstance, isUploadableCover, storeCover, storeUploadedCover } from '../lib/covers';
+import { deleteCover, isAppleUrl, isDiscogsUrl, isLocalInstance, isUploadableCover, storeCover, storeUploadedCover } from '../lib/covers';
 import { bggIdOf, fillGame, type GameFill } from '../lib/games';
 import { hasPlayers, isPlayable, MAX_PLAYS_PER_ITEM, playDateProblem, playersFromForm, RECENT_PLAYS } from '../lib/plays';
 import { fillPressing, recordBarcode, releaseIdOf, type Filled } from '../lib/pressing';
@@ -131,7 +131,7 @@ import { cleanEdition, FORMATS, formatsFromPressing, formatsOf, MAX_EDITIONS_PER
 import { isLanguageCode } from '../lib/language';
 import { QuotesSection } from '../views/quotes';
 import { cleanQuote, MAX_QUOTES_PER_ITEM, type QuoteDraft } from '../lib/quotes';
-import { BggAttribution, fromBgg } from '../views/attribution';
+import { BggAttribution, BookCredit, bookCredit, fromBgg } from '../views/attribution';
 import { itemComments } from './comments';
 import { recommendOnItemPage } from './recommendations';
 import { SeriesSection } from '../views/series';
@@ -483,7 +483,11 @@ function parseItemForm(i18n: Translator, body: Record<string, string | File>): P
     // save (POST /items): only a URL someone typed is refused with the reason, and only Discogs' image. A URL on a
     // host no cover is fetched from (an address by number, this machine — fetchCover) saves the item without a cover.
     coverProblem:
-      body['source'] !== 'discogs' && isDiscogsUrl(str('coverUrl')) ? i18n.t('problem.discogs_cover') : null,
+      body['source'] !== 'discogs' && isDiscogsUrl(str('coverUrl'))
+        ? i18n.t('problem.discogs_cover')
+        : isAppleUrl(str('coverUrl'))
+          ? i18n.t('problem.apple_cover') // §16 #134
+          : null,
   };
 }
 
@@ -1116,6 +1120,8 @@ async function itemPage(
           </div>
         ) : null}
         {fromBgg(item) ? <BggAttribution /> : null}
+        {/* §16 #134: a book's details and cover, credited to where they are looked up */}
+        {bookCredit(item, details, item.isbn13 ?? item.isbn10Upc) ? <BookCredit credit={bookCredit(item, details, item.isbn13 ?? item.isbn10Upc)!} /> : null}
 
         {/* a game's or record's plays (§16 #54) — and any item's that has some, from before its type changed */}
         {isPlayable(item.mediaType) || plays.count ? (

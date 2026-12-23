@@ -137,7 +137,7 @@ page shows the same live counts.
 ## A second pass, when Google Books was out of quota
 
 Google Books allows 1,000 requests a day, and the quota resets at midnight US Pacific time. If a run
-reports `Google Books: exhausted`, it carries on with Open Library and iTunes. Descriptions still
+reports `Google Books: exhausted`, it carries on with Open Library alone. Descriptions still
 come through, but few covers do.
 
 Once the quota has reset, run a second pass:

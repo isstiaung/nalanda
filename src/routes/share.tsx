@@ -45,7 +45,7 @@ import {
   type LinkPreview,
   type PublicItem,
 } from '../lib/share';
-import { BggCredit, fromBgg } from '../views/attribution';
+import { BggCredit, BOOK_SOURCES, BookCredit, bookCredit, fromBgg, type BookCreditLinks } from '../views/attribution';
 import { languageName } from '../lib/language';
 import { BuyLinks, CoverFallback, CustomProps, DetailsList, FormatPills, NotOwnedPill, Pagination, ProgressFill, RecordDetails, stars, WantedPill } from '../views/components';
 import { I18n, lengthUnit, mediaCount, mediaLabel, useI18n } from '../views/i18n';
@@ -231,8 +231,8 @@ share.use('*', async (c, next) => {
  * #93): its own few strings translated, the item's data as it is, never a member's choice.
  */
 const ShareLayout: FC<
-  PropsWithChildren<{ title: string; shelf: string; bgg?: boolean; mark?: string; preview?: LinkPreview; feeds?: string; reviewFeeds?: string }>
-> = ({ title, shelf, bgg, mark, preview, feeds, reviewFeeds, children }) => {
+  PropsWithChildren<{ title: string; shelf: string; bgg?: boolean; books?: BookCreditLinks | null; mark?: string; preview?: LinkPreview; feeds?: string; reviewFeeds?: string }>
+> = ({ title, shelf, bgg, books, mark, preview, feeds, reviewFeeds, children }) => {
   const i18n = useI18n();
   const { t } = i18n;
   return (
@@ -293,6 +293,8 @@ const ShareLayout: FC<
             {t('share.footer')} ·{' '}
             <span lang="sa">नालन्दा</span>
           </span>
+          {/* §16 #134: a page showing a book credits where its details and cover are looked up, in words */}
+          {books ? <BookCredit credit={books} /> : null}
           {bgg ? <BggCredit /> : null}
         </footer>
       </main>
@@ -340,13 +342,13 @@ async function renderShare(
   title: string,
   shelf: string,
   body: Child,
-  opts: { bgg?: boolean; mark?: string; preview?: LinkPreview; feeds?: string; reviewFeeds?: string } = {},
+  opts: { bgg?: boolean; books?: BookCreditLinks | null; mark?: string; preview?: LinkPreview; feeds?: string; reviewFeeds?: string } = {},
 ) {
   const i18n = await i18nOf(c);
   return c.html(
     `<!doctype html>${(
       <I18n.Provider value={i18n}>
-        <ShareLayout title={title} shelf={shelf} bgg={opts.bgg} mark={opts.mark} preview={opts.preview} feeds={opts.feeds} reviewFeeds={opts.reviewFeeds}>
+        <ShareLayout title={title} shelf={shelf} bgg={opts.bgg} books={opts.books} mark={opts.mark} preview={opts.preview} feeds={opts.feeds} reviewFeeds={opts.reviewFeeds}>
           {body}
         </ShareLayout>
       </I18n.Provider>
@@ -452,7 +454,7 @@ async function giftListPage(c: Context<AppEnv>, view: Share & { wantUserId: numb
       )}
       <Pagination page={current} pages={pages} makeHref={(p) => `/share/${token}?page=${p}`} />
     </>,
-    { bgg: gifts.some(fromBgg), mark: t('share.mark_want'), preview, feeds: `/share/${token}` },
+    { bgg: gifts.some(fromBgg), books: gifts.some((g) => bookCredit(g, {})) ? BOOK_SOURCES : null, mark: t('share.mark_want'), preview, feeds: `/share/${token}` },
   );
 }
 
@@ -536,7 +538,7 @@ async function giftItemPage(c: Context<AppEnv>, view: Share & { wantUserId: numb
         </p>
       </div>
     </article>,
-    { bgg: fromBgg(gift), mark: t('share.mark_want'), preview },
+    { bgg: fromBgg(gift), books: bookCredit(gift, {}), mark: t('share.mark_want'), preview },
   );
 }
 
@@ -607,7 +609,7 @@ share.get('/:token', async (c) => {
       </div>
       <Pagination page={current} pages={pages} makeHref={(p) => `/share/${token}?page=${p}`} />
     </>,
-    { bgg: publicItems.some(fromBgg), mark: shareMark(i18n, view), preview, feeds: `/share/${token}`, reviewFeeds: extras.reviews ? `/share/${token}` : undefined },
+    { bgg: publicItems.some(fromBgg), books: publicItems.some((p) => bookCredit(p, p.details)) ? BOOK_SOURCES : null, mark: shareMark(i18n, view), preview, feeds: `/share/${token}`, reviewFeeds: extras.reviews ? `/share/${token}` : undefined },
   );
 });
 
@@ -740,7 +742,7 @@ share.get('/:token/reviews', async (c) => {
         <a href={`/share/${token}`}>{t('share.back_to', { name: view.name })}</a>
       </p>
     </>,
-    { bgg: entries.some((e) => fromBgg(e.item)), mark: shareMark(i18n, view), preview, reviewFeeds: `/share/${token}` },
+    { bgg: entries.some((e) => fromBgg(e.item)), books: entries.some((e) => bookCredit(e.item, {})) ? BOOK_SOURCES : null, mark: shareMark(i18n, view), preview, reviewFeeds: `/share/${token}` },
   );
 });
 
@@ -1198,7 +1200,7 @@ share.get('/:token/items/:id', async (c) => {
         </p>
       </div>
     </article>,
-    { bgg: fromBgg(pub), mark: shareMark(i18n, view), preview },
+    { bgg: fromBgg(pub), books: bookCredit(pub, pub.details), mark: shareMark(i18n, view), preview },
   );
 });
 

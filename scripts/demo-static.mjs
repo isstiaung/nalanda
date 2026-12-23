@@ -46,7 +46,7 @@ export function safeQuery(query) {
 
 /** Whether an address is a file the app serves as it is (a stylesheet, a script, a cover, a font, a feed) rather than a page. */
 export function isAsset(path) {
-  return /^\/(app\.css|app\.js|covers\.js|qr\.js|scan-queue\.js|scan-review\.js|scanner\.js|import\.js|kindle\.js|logo\.svg|vendor\/|icons\/|bgg\/|fonts\/|covers\/)/.test(path) || /\.(atom|rss|png|jpg|jpeg|webp|gif|svg|woff2?|css|js|wasm|json|xml)$/.test(path);
+  return /^\/(app\.css|app\.js|covers\.js|qr\.js|scan-queue\.js|scan-review\.js|scanner\.js|import\.js|kindle\.js|logo\.svg|vendor\/|icons\/|bgg\/|google\/|fonts\/|covers\/)/.test(path) || /\.(atom|rss|png|jpg|jpeg|webp|gif|svg|woff2?|css|js|wasm|json|xml)$/.test(path);
 }
 
 /**

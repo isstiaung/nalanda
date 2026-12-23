@@ -3,8 +3,8 @@
 Nalanda is MIT-licensed (see [LICENSE](LICENSE)). It depends on the following, all under
 licenses compatible with it. No package is vendored into git — `npm install` fetches the
 packages, and `scripts/vendor.mjs` copies the browser-facing ones into `public/vendor/`
-along with their license texts. The one third-party file in git is BoardGameGeek's logo,
-below: it comes from no package.
+along with their license texts. The third-party files in git are two providers' logos,
+BoardGameGeek's and Google's, below: they come from no package.
 
 ## Served to browsers
 
@@ -42,6 +42,18 @@ public-facing uses of the our XML API"*, displayed *"at a size such that the tex
 legible."* Where Nalanda shows it: ARCH.md §16 #44. A fork that drops BoardGameGeek may delete
 the folder; one that keeps BoardGameGeek keeps the logo.
 
+### Google's "powered by Google" logo
+
+`public/google/poweredby.png` is Google's own file, committed unmodified from
+<https://books.google.com/googlebooks/images/poweredby.png>, the image Google Books'
+[branding guidelines](https://developers.google.com/books/branding) give (fetched 2026-12-24).
+
+It is **not** under Nalanda's MIT license. Google and the Google logo are trademarks of Google LLC,
+shown because those guidelines require it: *"When rendering one or more book results from the
+Google Books API Family, the 'powered by Google' logo must appear adjacent to these results."*
+Where Nalanda shows it: ARCH.md §16 #134. A fork that drops Google Books may delete the folder;
+one that keeps Google Books keeps the logo.
+
 ## Bundled into the Worker
 
 | Package | License | Used for |
@@ -49,6 +61,10 @@ the folder; one that keeps BoardGameGeek keeps the logo.
 | [`hono`](https://hono.dev) | MIT | HTTP routing and server-rendered JSX |
 | [`drizzle-orm`](https://orm.drizzle.team) | Apache-2.0 | D1 schema and queries |
 | [`fast-xml-parser`](https://github.com/NaturalIntelligence/fast-xml-parser) | MIT | BoardGameGeek's XML API (Workers has no `DOMParser`) |
+
+`fast-xml-parser` brings seven small packages of its own into the bundle, all MIT: `@nodable/entities`, `anynum`,
+`fast-xml-builder`, `is-unsafe`, `path-expression-matcher`, `strnum` and `xml-naming`. A test holds this list to the lockfile
+(`test/notices.spec.ts`): a package that reaches the Worker is named here, with a licence this file already accepts.
 
 ## Build and test only
 
@@ -113,3 +129,47 @@ not to be transferred to any third party. A stored cover is served on share page
 connected households, so Nalanda never stores a Discogs image: a record's cover comes from the
 Cover Art Archive, or the record has none (ARCH.md §16 #67). The Add page still shows a Discogs
 result's image while you choose, loaded by your browser straight from Discogs and never kept.
+
+### Google Books
+
+Google Books' [branding guidelines](https://developers.google.com/books/branding) say: *"Whenever
+you display such information, you must include attribution to Google and link prominently to Google
+Books features"*, and *"Every book result displayed in your application must have a prominent link
+to either (1) a page on your site featuring Google Preview capabilities, or (2) the Google Books
+page for that book."* So a book's page, a shared book's page and a share's footer say **Book
+details: Open Library · Google Books**, linked to the book on Google Books, and the Add page shows
+Google's logo beside the results Google Books answered for, each with its own link. Words rather
+than the logo on those other pages, because the guidelines keep Google's logo off any page that
+carries another search service's. Where and why: ARCH.md §16 #134.
+
+**One thing the credit does not settle.** Google's
+[APIs Terms of Service](https://developers.google.com/terms) (section 5.e) say content obtained
+through its APIs may not be kept in permanent copies beyond what a response's cache header allows.
+Nalanda stores a book's description and cover in your database and bucket for as long as the book
+is there. If you run an instance, that use is yours to weigh. To run without Google Books, take it
+out of `src/metadata/index.ts`; leaving `GOOGLE_BOOKS_KEY` unset only lowers the quota.
+
+### Open Library
+
+Open Library asserts no rights over its data and requires no credit; its
+[API page](https://openlibrary.org/developers/api) says *"a courtesy link back to Open Library is
+appreciated"*, and the line above gives one. It also asks that covers not be crawled in bulk
+(its limit is 100 cover requests by ISBN in five minutes from one address), which is why the
+backfill runs a few books at a time.
+
+### Apple
+
+Nalanda asks Apple for nothing. It once asked the iTunes Search API for book covers, as a last
+resort; Apple licenses that artwork only *"to promote store content"*, beside a badge linking to
+its store, which a catalogue's stored cover is not. So the lookup is gone and no image is fetched
+from an Apple address, whoever asks (ARCH.md §16 #134).
+
+### Where requests go
+
+Every outside address the lookup code names, each under its owner's terms: `openlibrary.org` and
+`covers.openlibrary.org` (Open Library), `archive.org` (the Internet Archive, where Open Library's
+and the Cover Art Archive's images live), `www.googleapis.com`, `books.google.com` and
+`books.googleusercontent.com` (Google Books), `boardgamegeek.com` and `cf.geekdo-images.com`
+(BoardGameGeek), `api.discogs.com`, `i.discogs.com` and `st.discogs.com` (Discogs; the last two
+only as previews in your browser), `musicbrainz.org` and `coverartarchive.org` (MusicBrainz and its
+Cover Art Archive). `test/notices.spec.ts` holds this list to the code.

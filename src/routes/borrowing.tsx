@@ -35,7 +35,7 @@ import { loadIdentity, type Identity } from '../federation/keys';
 import { borrowAccept, borrowDecline, borrowRequest, borrowWithdraw, type DirectedMessage } from '../federation/messages';
 import { federationOffline } from '../federation/offline';
 import { pushNow, pushQueued } from '../federation/outbox';
-import { DiscogsAttribution, discogsLink } from '../views/attribution';
+import { BookCredit, bookCredit, DiscogsAttribution, discogsLink } from '../views/attribution';
 import type { StringKey } from '../i18n';
 import { CoverFallback, DetailsList, Pagination, stars } from '../views/components';
 import { mediaLabel, useI18n } from '../views/i18n';
@@ -330,6 +330,7 @@ borrowing.get('/households/:id/views/:viewId/items/:itemId', async (c) => {
   const asked = await hasPendingOutgoing(c.env.DB, connection.id, item.id, item.stamp);
   // §16 #63: their record's pressing came from Discogs; the credit links by the release id alone, digits only
   const discogs = discogsLink(item);
+  const books = bookCredit(item, item.details);
   cspAllowImages(c, [connection.baseUrl]); // their cover is on their instance: this page's policy names it (§16 #118)
   return page(
     c,
@@ -390,6 +391,8 @@ borrowing.get('/households/:id/views/:viewId/items/:itemId', async (c) => {
           </div>
         ) : null}
         {discogs ? <DiscogsAttribution href={discogs} /> : null}
+        {/* §16 #134: their book's details, credited as this household's are; `coverUrl`/`coverKey` aside, by its description */}
+        {books ? <BookCredit credit={books} /> : null}
         {item.reviews?.length ? (
           // §16 #45: their household shares names — everyone's rating and review, names as escaped text
           <div class="detail-section">

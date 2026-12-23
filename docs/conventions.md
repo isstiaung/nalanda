@@ -19,7 +19,8 @@ Settled — don't re-litigate without updating ARCH.md.
   lookup, needs `BGG_TOKEN` — registration-only since 2025), Discogs (vinyl, **has** barcode
   search, needs `DISCOGS_TOKEN`). A record's stored cover comes only from the Cover Art Archive via
   MusicBrainz (`recordCover()`, keyless, one request a second) — **never a Discogs image**
-  (Restricted Data); `fetchCover()` refuses discogs.com hosts on every path (ARCH.md §16 #67).
+  (Restricted Data); `fetchCover()` refuses discogs.com hosts on every path (ARCH.md §16 #67). Apple's hosts are refused the same way, and iTunes
+  is never asked (§16 #134); books carry Google Books' and Open Library's credit (`bookCredit()`, `<BookCredit>`).
 - htmx and ZXing-WASM are pinned devDependencies copied to `public/vendor/` by
   `scripts/vendor.mjs` (postinstall) — never hotlinked from a CDN, never imported into the
   Worker bundle.

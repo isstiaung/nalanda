@@ -4,7 +4,7 @@ import { addScannedItems, catalogMatches, getLibraryAndSettings, getSiteSettings
 import type { Item, MediaType, NewItem } from '../db/schema';
 import type { AppEnv } from '../env';
 import { classifyBarcode, isbn13Of, lookupByBarcode, searchByName, type Candidate, type SearchType } from '../metadata';
-import { BggAttribution, DiscogsNotice } from '../views/attribution';
+import { BggAttribution, DiscogsNotice, GoogleBooksAttribution } from '../views/attribution';
 import { hasActiveConnection } from '../db/federation';
 import { scanQueueOwner } from '../lib/auth';
 import { isRecord } from '../lib/condition';
@@ -255,6 +255,8 @@ add.get('/add/results', async (c) => {
       {result.candidates.some((candidate) => candidate.provider === 'bgg') ? <BggAttribution /> : null}
       {/* §16 #63: each Discogs result carries its own credit; the terms' notice goes once, below them */}
       {result.candidates.some((candidate) => candidate.provider === 'discogs') ? <DiscogsNotice /> : null}
+      {/* §16 #134: Google's logo beside the results it answered for — books only, so never beside another's logo */}
+      {result.candidates.some((candidate) => candidate.provider.split('+').includes('googlebooks')) ? <GoogleBooksAttribution /> : null}
     </>,
   );
 });
