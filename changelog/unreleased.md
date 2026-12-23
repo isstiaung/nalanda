@@ -16,6 +16,9 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
   that shows and how to stop it.
 - **Running your own from a fork is a step shorter: it runs `main`.** The `deploy-site` branch is gone, so there is no branch to
   choose. Every change on `main` has passed the tests before it lands (ARCH.md §16 #101).
+- The licence's copyright line now reads "Sainath (@isstiaung) and contributors": contributors keep the copyright in their own
+  work. `THIRD-PARTY.md` names the seven small packages the XML parser brings into the bundle, and a test holds the list to
+  what ships.
 - The checks on a pull request run the test suite in three parts side by side, so they finish sooner. Every test still runs.
 
 ### Upgrading

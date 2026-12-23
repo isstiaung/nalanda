@@ -267,17 +267,17 @@ describe('bookplates', () => {
 
   it('carries the household’s name as its connections know it, unless a line is typed for this sheet', async () => {
     const ravi = await member('ravi');
-    await saveFederationSettings(env.DB, { householdName: 'The Rajagopals & co', baseUrl: 'https://a.example' });
+    await saveFederationSettings(env.DB, { householdName: 'The Readers & co', baseUrl: 'https://a.example' });
     const named = await html(ravi, '/bookplates?per=4');
     expect(plates(named)).toHaveLength(4);
-    for (const p of plates(named)) expect(p.inner).toContain('<span class="plate-name">The Rajagopals &amp; co</span>');
-    expect(named).toContain('value="The Rajagopals &amp; co"');
+    for (const p of plates(named)) expect(p.inner).toContain('<span class="plate-name">The Readers &amp; co</span>');
+    expect(named).toContain('value="The Readers &amp; co"');
     expect(named).toContain('class="print-sheet plate-sheet plates-4"');
 
     const typed = await html(ravi, `/bookplates?per=12&text=${encodeURIComponent('From the shelves of Asha')}`);
     expect(plates(typed)).toHaveLength(12);
     for (const p of plates(typed)) expect(p.inner).toContain('<span class="plate-name">From the shelves of Asha</span>');
-    expect(typed).not.toContain('Rajagopals');
+    expect(typed).not.toContain('Readers');
     // cleared on purpose: a line to sign, not the household's name back
     expect(plates(await html(ravi, '/bookplates?text='))[0]!.inner).toContain('plate-line');
   });
@@ -313,7 +313,7 @@ describe('bookplates', () => {
     for (const odd of [undefined, null, '', '5', '1000000', '6; drop', '06', '-4']) expect(platesPerSheet(odd)).toBe(6);
     expect(plateText(undefined)).toBeUndefined();
     expect(plateText('')).toBe('');
-    expect(plateText('  The\tRajagopals\r\n of   Chennai  ')).toBe('The Rajagopals of Chennai');
+    expect(plateText('  The\tReaders\r\n of   Chennai  ')).toBe('The Readers of Chennai');
     expect(plateText('அ'.repeat(200))).toBe('அ'.repeat(MAX_PLATE_TEXT));
     expect([...plateText('📚'.repeat(200))!]).toHaveLength(MAX_PLATE_TEXT); // cut by character, never mid-emoji
   });

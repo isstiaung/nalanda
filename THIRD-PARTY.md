@@ -50,6 +50,10 @@ the folder; one that keeps BoardGameGeek keeps the logo.
 | [`drizzle-orm`](https://orm.drizzle.team) | Apache-2.0 | D1 schema and queries |
 | [`fast-xml-parser`](https://github.com/NaturalIntelligence/fast-xml-parser) | MIT | BoardGameGeek's XML API (Workers has no `DOMParser`) |
 
+`fast-xml-parser` brings seven small packages of its own into the bundle, all MIT: `@nodable/entities`, `anynum`,
+`fast-xml-builder`, `is-unsafe`, `path-expression-matcher`, `strnum` and `xml-naming`. A test holds this list to the lockfile
+(`test/notices.spec.ts`): a package that reaches the Worker is named here, with a licence this file already accepts.
+
 ## Build and test only
 
 `wrangler`, `drizzle-kit`, `vitest`, `@cloudflare/vitest-plugin`,
