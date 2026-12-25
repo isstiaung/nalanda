@@ -11,6 +11,11 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Changed
 
+- **A library is never listed by a search engine, and now says so on every page.** Share pages already carried `noindex`;
+  the sign-in page and everything else the Worker answers now send it as a header, so it holds even where a host's
+  Cloudflare zone puts its own, more permissive robots.txt in front of yours (ARCH.md §16 #135).
+- **The demo can be found by search engines,** by its front page, which has its own title and description; the rest of
+  its pages stay out. [The runbook](../runbooks/demo.md#search-engines) has the one step that is yours: Search Console.
 - **Books now credit where their details come from.** A book's page, a shared book's page and a share's footer say "Book
   details: Open Library · Google Books", linked to the book on Google Books, and the Add page shows Google's "powered by
   Google" logo beside the results Google Books answered for. Google Books' terms ask for this credit (ARCH.md §16 #134).

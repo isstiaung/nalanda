@@ -58,3 +58,6 @@ linked under a base; what is an asset; what the crawl never follows; every addre
 to, once, without fragments; the rewriting of links, forms, images and scripts with other origins
 left alone; what a page loses and gains; the sign-in's words and the canned searches' files. The
 build itself runs in the Demo workflow.
+
+**Amended 2026-12-26 (#135).** The demo is found by search engines, by its front page alone: that page has its own
+title and description, every other page is `noindex`, and the build writes `robots.txt` and a one-address sitemap.
