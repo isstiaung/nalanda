@@ -65,6 +65,8 @@ household's copy · [paper] On paper · [pair] Signing in a device · [kosync] K
     never a second counter; finishes per month only; no member's figure or name (goals aside).
 - **Palette** (`GET /palette`, #111) searches notes and `location`: behind the session middleware, never
   under `/share/*`; rows never show what matched; pages from `navPages()`. [share]
+- **Search engines** (#135): every Worker answer sends `X-Robots-Tag: noindex` (`src/index.ts`), never a layout tag;
+  only the demo's front page is listable (`listed()`/`unlisted()` in `scripts/demo-static.mjs`). [share]
 - Never capture **"Read by"** (`ReaderFilter`, outside `ItemFilters`) or `q` in a share or view. [share]
 - Share tokens: random 128-bit, one per view; `itemMatchesShare()` ≡ `shareFilters()` (`matchesStatus()`);
   publish/rotate/remove + `/shares` admin-only; "Shared" = filterless link; cached 1 h. [share]

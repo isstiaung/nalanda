@@ -18,7 +18,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addressesIn, bannerHtml, CANNED_SEARCHES, crawlable, DEMO_PASSWORD, DEMO_USER, fileFor, fullAddressesIn, hrefFor, inject, isAsset, LOGIN_NOTE, rewriteFullAddresses, rewriteLinks } from './demo-static.mjs';
+import { addressesIn, bannerHtml, CANNED_SEARCHES, crawlable, DEMO_PASSWORD, DEMO_USER, fileFor, fullAddressesIn, hrefFor, inject, isAsset, listed, LOGIN_NOTE, rewriteFullAddresses, rewriteLinks, robotsTxt, sitemapXml, unlisted } from './demo-static.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'demo');
@@ -190,7 +190,8 @@ async function main() {
 
   // the login page as the app renders it, with the demo's note and a form the demo's script answers
   const loginHtml = await (await fetch(`${BASE_URL}/login`)).text();
-  const loginPage = rewriteFullAddresses(inject(rewriteLinks(loginHtml, base), { base, banner: bannerHtml(base) }), BASE_URL, origin, base).replace(
+  // …and the one page of the demo a search engine lists (§16 #135): its own title and description
+  const loginPage = listed(rewriteFullAddresses(inject(rewriteLinks(loginHtml, base), { base, banner: bannerHtml(base) }), BASE_URL, origin, base), { origin, base }).replace(
     /(<form[^>]*>[\s\S]*?<\/form>)/,
     `$1<p class="muted demo-note">${LOGIN_NOTE}</p>`,
   );
@@ -232,7 +233,8 @@ async function main() {
       follow(html, addressesIn(html));
       // paths first, then the addresses the app wrote in full — a share's, its QR code's, a link preview's — pointed
       // at the demo's own copies on the site's origin
-      writeFileSync(target, rewriteFullAddresses(inject(rewriteLinks(html, base), { base, banner: bannerHtml(base) }), BASE_URL, origin, base));
+      // never listed (§16 #135): it sends a visitor who hasn't signed in back to the front page
+      writeFileSync(target, unlisted(rewriteFullAddresses(inject(rewriteLinks(html, base), { base, banner: bannerHtml(base) }), BASE_URL, origin, base)));
       pages[file] = 1;
       count++;
     } else if (/(atom|rss)\+xml|\/xml/.test(type)) {
@@ -251,7 +253,11 @@ async function main() {
   writeFileSync(join(OUT, 'demo.css'), DEMO_CSS);
   writeFileSync(join(OUT, 'demo-pages.js'), `window.NALANDA_DEMO=${JSON.stringify({ base, pages })};\n`);
   writeFileSync(join(OUT, '.nojekyll'), '');
-  writeFileSync(join(OUT, '404.html'), `<!doctype html><meta charset="utf-8"><title>Not in the demo</title><meta http-equiv="refresh" content="0; url=${base}/"><p>That page isn't part of the demo. <a href="${base}/">Back to the demo</a>.</p>`);
+  // for search engines (§16 #135). A robots.txt is read only at a host's root, so a site under /<repo>/ has none of
+  // its own; the sitemap needs full addresses, so a local build, which has no origin, writes none.
+  if (!base) writeFileSync(join(OUT, 'robots.txt'), robotsTxt(origin, base));
+  if (origin) writeFileSync(join(OUT, 'sitemap.xml'), sitemapXml(origin, base));
+  writeFileSync(join(OUT, '404.html'), `<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><title>Not in the demo</title><meta http-equiv="refresh" content="0; url=${base}/"><p>That page isn't part of the demo. <a href="${base}/">Back to the demo</a>.</p>`);
   log(`wrote ${count} pages, ${seen.size} addresses in all, into demo/ (base ${base || '/'})`);
   log(`try it: npx serve demo${base ? ` — pages expect to be served under ${base}` : ''}; sign in with ${DEMO_USER} / ${DEMO_PASSWORD}`);
 }

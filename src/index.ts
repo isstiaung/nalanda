@@ -82,9 +82,14 @@ app.use(secureHeaders({ referrerPolicy: 'strict-origin-when-cross-origin', xFram
 // a page — JSON, CSV, a feed, text, a redirect — gets `default-src 'none'`. A cover and a font keep the sandboxing
 // policy they are served with. Permissions-Policy rides along: the camera and the clipboard for this origin alone,
 // what the app never uses switched off.
+//
+// And `X-Robots-Tag: noindex` (§16 #135): a household's library is never listed by a search engine. A share page said
+// so already; here every answer the Worker gives does — the sign-in page, a one-time link, a cover — whatever a
+// robots.txt in front of the instance says (a host's zone may put its own, allowing crawlers, before public/robots.txt).
 app.use(async (c, next) => {
   await next();
   const headers = c.res.headers;
+  headers.set('x-robots-tag', 'noindex');
   if (!headers.has('content-security-policy')) headers.set('content-security-policy', policyFor(headers.get('content-type'), c.get('csp')));
   headers.set('permissions-policy', PERMISSIONS_POLICY);
 });

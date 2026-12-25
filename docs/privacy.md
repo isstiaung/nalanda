@@ -42,7 +42,9 @@ its routes 404; with it on, each page carries what its switch is for and nothing
   admin turns on `site_settings.progress_on_shares` (off by default), and then only for a book
   being read now — in progress, or finished and being read again (`rereading`) — as the
   latest page anyone reading it recorded; `toPublicItem(item, { progress })` omits the key
-  otherwise. Share pages get `noindex`.
+  otherwise. Share pages get `noindex`, and so does every other answer the Worker gives, as a header
+  (`src/index.ts`, ARCH.md §16 #135): a library is never listed by a search engine, whatever robots.txt a host's
+  zone puts in front. Only the demo's front page is meant to be found.
 - **An import puts into `details` only what a format is known to have** (ARCH.md §16 #119). `details` is
   published whole, so each mapper in `src/lib/csv.ts` — libib, Goodreads, StoryGraph, LibraryThing — keeps an
   allowlist of that format's own catalogue columns (`LIBIB_FACTS`, `GOODREADS_FACTS`, `STORYGRAPH_FACTS`,

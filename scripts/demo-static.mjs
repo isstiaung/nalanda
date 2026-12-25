@@ -191,3 +191,53 @@ export const CANNED_SEARCHES = ['le guin', 'pratchett', 'dune', 'tag:favourites'
 
 /** The lines of the login page's note: what to type, and what the page is not. */
 export const LOGIN_NOTE = `Use <strong>${DEMO_USER}</strong> / <strong>${DEMO_PASSWORD}</strong>. This is a demo, not security: every page here is public and read-only, and the sign-in is kept in your browser alone.`;
+
+// ---------- Search engines (ARCH.md §16 #135) ----------
+//
+// The demo is meant to be found; a household's library never is. But only the demo's front page is a page a visitor
+// can land on: every other one sends a browser that hasn't "signed in" back to it (demo.js), and they are six hundred
+// pages of made-up books. So the front page gets a title and a description of its own and is the sitemap's one
+// address, and every other page says noindex.
+
+/** What a search result for the demo says. */
+export const DEMO_TITLE = 'Nalanda demo: a self-hosted home library for books, board games and vinyl';
+export const DEMO_DESCRIPTION =
+  'Try Nalanda, a free, open-source library manager for a household: books, board games and vinyl records added by barcode, with loans, tags, reading history and share links. A read-only demo on made-up data.';
+
+const escapeText = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** Where the demo's front page lives, in full — or nothing for a local build, which doesn't know. */
+export const frontAddress = (origin = '', base = '') => (origin ? `${origin}${base}/` : '');
+
+/**
+ * The front page as a search engine should read it: the demo's own title in place of the app's "Log in", a
+ * description, the same two for a link preview, its address as the canonical one when the build knows it, and no
+ * noindex.
+ */
+export function listed(html, { origin = '', base = '' } = {}) {
+  const at = frontAddress(origin, base);
+  const head = [
+    `<title>${escapeText(DEMO_TITLE)}</title>`,
+    `<meta name="description" content="${escapeText(DEMO_DESCRIPTION)}">`,
+    `<meta property="og:type" content="website">`,
+    `<meta property="og:title" content="${escapeText(DEMO_TITLE)}">`,
+    `<meta property="og:description" content="${escapeText(DEMO_DESCRIPTION)}">`,
+    ...(at ? [`<meta property="og:url" content="${escapeText(at)}">`, `<link rel="canonical" href="${escapeText(at)}">`] : []),
+  ].join('');
+  return html.replace(/\s*<meta name="robots"[^>]*>/g, '').replace(/<title>[^<]*<\/title>/, () => head);
+}
+
+/** Every other page: never listed. A share page says so already; the rest gain the tag. */
+export function unlisted(html) {
+  return /<meta name="robots"[^>]*noindex/i.test(html) ? html : html.replace('</head>', '<meta name="robots" content="noindex"></head>');
+}
+
+/** The demo's robots.txt: everything may be read (a noindex is only seen by a crawler let in), and where the sitemap is. */
+export function robotsTxt(origin = '', base = '') {
+  return ['User-agent: *', 'Allow: /', ...(origin ? ['', `Sitemap: ${origin}${base}/sitemap.xml`] : [])].join('\n') + '\n';
+}
+
+/** The sitemap: the front page, the one address worth a search result. */
+export function sitemapXml(origin, base = '') {
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${escapeText(frontAddress(origin, base))}</loc></url>\n</urlset>\n`;
+}

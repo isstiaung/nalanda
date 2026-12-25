@@ -598,7 +598,8 @@ portable, and makes share routes trivially public. CF Access remains available l
   finished book's last page is noise, an unstarted one has none — and the key is omitted
   entirely otherwise, so nothing downstream can render a stale value (§16 #34).
 - Pages carry `<meta name="robots" content="noindex">` — links are for people you send them
-  to, not search engines.
+  to, not search engines. Every other answer of the Worker carries `X-Robots-Tag: noindex` too, the
+  sign-in page included (§16 #135).
 - Unpublish or regenerate the token any time; D1 stops being asked immediately, but an
   isolate that cached the page can keep serving it for up to an hour (the per-isolate
   page cache, §16 #19 — its TTL was raised from 60 s to one hour).
@@ -1028,6 +1029,7 @@ is a section of this document and "#N" another decision.
 | 132 | 2026-12-22 | [The Overview leads with what you are reading, then the shelves; what isn’t there takes a line low down; in a list the usual answers are plain words and the exceptions keep their pills](docs/decisions/132-overview-leads-with-reading.md) |
 | 133 | 2026-12-22 | [This repository's own library deploys from its owner's machine, not Cloudflare's builds, whose public checks link to the account by id; a machine with a `.deploy.env` publishes only the latest main or a release, with nothing uncommitted and its checks passed](docs/decisions/133-deploys-from-the-owners-machine.md) |
 | 134 | 2026-12-24 | [Apple's artwork is never asked for or kept; a book's details carry a credit and a link to Google Books and Open Library, and Google's logo sits beside the Add page's book results](docs/decisions/134-apple-out-google-books-credited.md) |
+| 135 | 2026-12-26 | [Search engines find the demo, by its front page alone, and never a household's library: every answer the Worker gives says noindex](docs/decisions/135-search-engines-demo-found-library-never.md) |
 
 ## 17. Appendix: why SSR + htmx and not Next.js / Vite + React
 

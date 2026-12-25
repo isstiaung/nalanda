@@ -66,6 +66,22 @@ state — never your development database on 8787 — and removes it afterwards.
 gitignored. To look at a build made for Pages, serve it under the same base, e.g.
 `npx serve` from a directory holding `nalanda/ → demo/`.
 
+## Search engines
+
+The demo is meant to be found; a library never is (ARCH.md §16 #135). The build gives the front page its own
+title and description, marks every other page `noindex`, and writes `robots.txt` and a one-address
+`sitemap.xml` (on a custom domain; under `https://<owner>.github.io/<repo>/` there is a sitemap but no
+robots.txt, which is only read at a host's root).
+
+**Once, by hand, after the first publish that has them:** add the demo to
+[Google Search Console](https://search.google.com/search-console). For a subdomain of a domain you already
+verified as a *Domain* property, nothing more is needed. Otherwise add a *URL prefix* property for the
+demo's address and verify it with a DNS `TXT` record (a verification file would be deleted by the next
+build). Then, under **Sitemaps**, submit `sitemap.xml`. Listing takes days, not minutes.
+
+To take the demo out of search again, change `listed()` in `scripts/demo-static.mjs` to keep the noindex,
+rebuild, and use Search Console's **Removals** for the address.
+
 ## Updating the demo's data
 
 Edit `scripts/seed-demo.mjs` — it is the one source for the screenshots and the demo — and

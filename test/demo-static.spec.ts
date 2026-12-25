@@ -2,7 +2,7 @@
 // the crawl never follows, and what every page gets and loses. The crawl itself (scripts/demo-build.mjs) runs a
 // scratch wrangler dev and is exercised by the Demo workflow, not here.
 import { describe, expect, it } from 'vitest';
-import { addressesIn, bannerHtml, CANNED_SEARCHES, crawlable, DEMO_PASSWORD, DEMO_USER, fileFor, fullAddressesIn, hrefFor, inject, isAsset, LOGIN_NOTE, rewriteFullAddresses, rewriteLinks } from '../scripts/demo-static.mjs';
+import { addressesIn, bannerHtml, CANNED_SEARCHES, crawlable, DEMO_PASSWORD, DEMO_USER, fileFor, DEMO_DESCRIPTION, DEMO_TITLE, fullAddressesIn, hrefFor, inject, isAsset, listed, LOGIN_NOTE, rewriteFullAddresses, rewriteLinks, robotsTxt, sitemapXml, unlisted } from '../scripts/demo-static.mjs';
 
 describe('where an address lands', () => {
   it('puts the home under home/, a page under its path, a filtered page under q/, and keeps a file where it is', () => {
@@ -113,5 +113,49 @@ describe('what a page becomes', () => {
     expect(LOGIN_NOTE).toContain('not security');
     expect(CANNED_SEARCHES).toContain('le guin');
     expect(CANNED_SEARCHES.every((q) => fileFor(`/search?q=${encodeURIComponent(q).replace(/%20/g, '+')}`).startsWith('search/q/q='))).toBe(true);
+  });
+});
+
+// ARCH.md §16 #135: the demo is found by search engines, by its front page alone.
+describe('what a search engine is told', () => {
+  const page = '<html><head><meta charset="utf-8"/><title>Log in · Nalanda</title></head><body>x</body></html>';
+
+  it('gives the front page the demo’s own title and description, and its address when the build knows it', () => {
+    const html = listed(page, { origin: 'https://demo.example', base: '' });
+    expect(html).toContain(`<title>${DEMO_TITLE}</title><meta name="description" content="${DEMO_DESCRIPTION}">`);
+    expect(html).toContain('<link rel="canonical" href="https://demo.example/">');
+    expect(html).toContain('<meta property="og:url" content="https://demo.example/">');
+    expect(html).not.toContain('Log in · Nalanda');
+    expect(html).not.toContain('noindex');
+    expect(DEMO_TITLE.length).toBeLessThanOrEqual(75);
+    expect(DEMO_DESCRIPTION.length).toBeLessThanOrEqual(220);
+
+    const under = listed(page, { origin: 'https://owner.github.io', base: '/nalanda' });
+    expect(under).toContain('<link rel="canonical" href="https://owner.github.io/nalanda/">');
+    // a local build doesn't know where it will be served: no address it could get wrong
+    const local = listed(page);
+    expect(local).toContain(`<title>${DEMO_TITLE}</title>`);
+    expect(local).not.toContain('canonical');
+    expect(local).not.toContain('og:url');
+  });
+
+  it('takes a noindex off the front page, should the app’s sign-in page ever carry one', () => {
+    expect(listed(page.replace('<title>', '<meta name="robots" content="noindex"/><title>'))).not.toContain('robots');
+  });
+
+  it('marks every other page noindex, once', () => {
+    expect(unlisted(page)).toContain('<meta name="robots" content="noindex"></head>');
+    const shared = page.replace('<title>', '<meta name="robots" content="noindex"/><title>');
+    expect(unlisted(shared)).toBe(shared);
+    expect(unlisted(unlisted(page)).split('noindex').length - 1).toBe(1);
+  });
+
+  it('lets crawlers in, so the noindex is read, and names the sitemap, which holds the front page alone', () => {
+    expect(robotsTxt('https://demo.example')).toBe('User-agent: *\nAllow: /\n\nSitemap: https://demo.example/sitemap.xml\n');
+    expect(robotsTxt()).toBe('User-agent: *\nAllow: /\n');
+    const map = sitemapXml('https://demo.example');
+    expect(map.match(/<loc>/g)).toHaveLength(1);
+    expect(map).toContain('<loc>https://demo.example/</loc>');
+    expect(sitemapXml('https://owner.github.io', '/nalanda')).toContain('<loc>https://owner.github.io/nalanda/</loc>');
   });
 });
