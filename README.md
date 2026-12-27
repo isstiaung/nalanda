@@ -5,6 +5,12 @@ Self-hosted home library registry for **books, board games, and vinyl records** 
 tier at **$0/month**. Named for the library of the Nalanda mahāvihāra; styled after its
 manuscripts.
 
+https://github.com/user-attachments/assets/0b8f4be6-4c8d-494d-8705-ec513fa7509f
+
+*A minute through Nalanda: a shelf of spines, adding a book by its barcode, scanning with no signal, custom fields, a
+public share page, a friend's connected library, and import and export. The video has no sound; its captions say what
+is happening.*
+
 ![A shelf of books in cover view — the manuscript-ledger design system in light mode](docs/screenshots/shelf-covers.png)
 
 ## Features

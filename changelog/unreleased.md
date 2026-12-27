@@ -17,6 +17,7 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 - **The demo can be found by search engines,** by its front page, which has its own title and description; the rest of
   its pages stay out. [The runbook](../runbooks/demo.md#search-engines) has the one step that is yours: Search Console.
 - A link to the demo, pasted into a chat, now shows a picture: a card with a shelf of covers beside the name.
+- The README opens with a one-minute video of the app, silent and captioned.
 - **Books now credit where their details come from.** A book's page, a shared book's page and a share's footer say "Book
   details: Open Library · Google Books", linked to the book on Google Books, and the Add page shows Google's "powered by
   Google" logo beside the results Google Books answered for. Google Books' terms ask for this credit (ARCH.md §16 #134).
