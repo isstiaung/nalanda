@@ -25,9 +25,13 @@
 // nothing uncommitted and its checks passed on GitHub (scripts/deploy-guard.mjs), and installs exactly the locked packages.
 // `npm run deploy -- --check` does the asking and stops: it installs, migrates and publishes nothing.
 
+// WORKERS_DEV=off, there or in the environment, deploys without the Worker's workers.dev and preview addresses (§16 #136):
+// for a library behind Cloudflare Access on its own domain, where they are ways round the gate. Unset, nothing changes.
+
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { chooseDatabaseId, configuredDatabase, withDatabaseId } from './database-id.mjs';
+import { devAddresses, withoutDevAddresses } from './deploy-addresses.mjs';
 import { checkResult, deployProblem, publishable, remoteRefs, repositoryOf, settledCheck } from './deploy-guard.mjs';
 import { branchProblem, findOrCreate, Refusal } from './fork-database.mjs';
 
@@ -112,6 +116,12 @@ if (id) {
   }
 }
 
+const addresses = devAddresses(process.env.WORKERS_DEV);
+if (addresses.error) stop(addresses.error);
+if (addresses.off) {
+  console.log(`${checkOnly ? 'Would deploy' : 'Deploying'} without the workers.dev and preview addresses (WORKERS_DEV=off): the library answers at its own domain only.`);
+}
+
 if (checkOnly) {
   console.log('Only checking: nothing was installed, migrated or deployed.');
   process.exit(0);
@@ -121,9 +131,14 @@ if (checkOnly) {
 // (public/vendor), not whatever this machine last had.
 if (guarded) execFileSync('npm', ['ci', '--no-audit', '--no-fund'], { stdio: 'inherit' });
 
-const resolved = withDatabaseId(source, id);
-if (resolved === null) {
+const withId = withDatabaseId(source, id);
+if (withId === null) {
   console.error(`No database_id field found in ${SOURCE} — has the config changed shape?`);
+  process.exit(1);
+}
+const resolved = addresses.off ? withoutDevAddresses(withId) : withId;
+if (resolved === null) {
+  console.error(`No top-level name found in ${SOURCE} to switch the addresses off after — has the config changed shape?`);
   process.exit(1);
 }
 writeFileSync(RESOLVED, resolved);

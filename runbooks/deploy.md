@@ -162,6 +162,11 @@ afresh, migrates and deploys. To ask without deploying:
 npm run deploy -- --check
 ```
 
+**Without the `workers.dev` addresses.** A second line, `WORKERS_DEV=off`, deploys without your Worker's `workers.dev` address
+and its per-version preview addresses, so the library answers at your own domain only. It is for a library behind Cloudflare
+Access, where those addresses are ways round the gate: [cloudflare-access.md](cloudflare-access.md#close-the-other-addresses).
+Leave it out and a deploy changes nothing about them (ARCH.md §16 #136).
+
 **Cloudflare's builds and your account id.** If a public GitHub repository is connected to Workers Builds, each build leaves a
 check on the commit whose link has your Cloudflare account id in it. It isn't a password, but anyone can read it. To stop that,
 deploy from your machine and disconnect the repository: the Worker → **Settings** → **Build** → **Disconnect**. Checks
