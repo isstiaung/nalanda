@@ -2,7 +2,7 @@
 // the crawl never follows, and what every page gets and loses. The crawl itself (scripts/demo-build.mjs) runs a
 // scratch wrangler dev and is exercised by the Demo workflow, not here.
 import { describe, expect, it } from 'vitest';
-import { addressesIn, bannerHtml, CANNED_SEARCHES, crawlable, DEMO_PASSWORD, DEMO_USER, fileFor, DEMO_DESCRIPTION, DEMO_TITLE, fullAddressesIn, hrefFor, inject, isAsset, listed, LOGIN_NOTE, rewriteFullAddresses, rewriteLinks, robotsTxt, sitemapXml, unlisted } from '../scripts/demo-static.mjs';
+import { addressesIn, bannerHtml, CANNED_SEARCHES, crawlable, DEMO_PASSWORD, DEMO_USER, fileFor, DEMO_CARD, DEMO_DESCRIPTION, DEMO_TITLE, fullAddressesIn, hrefFor, inject, isAsset, listed, LOGIN_NOTE, rewriteFullAddresses, rewriteLinks, robotsTxt, sitemapXml, unlisted } from '../scripts/demo-static.mjs';
 
 describe('where an address lands', () => {
   it('puts the home under home/, a page under its path, a filtered page under q/, and keeps a file where it is', () => {
@@ -125,6 +125,10 @@ describe('what a search engine is told', () => {
     expect(html).toContain(`<title>${DEMO_TITLE}</title><meta name="description" content="${DEMO_DESCRIPTION}">`);
     expect(html).toContain('<link rel="canonical" href="https://demo.example/">');
     expect(html).toContain('<meta property="og:url" content="https://demo.example/">');
+    // a link preview's picture, by its full address, with its size and what it shows
+    expect(html).toContain('<meta property="og:image" content="https://demo.example/og.png"><meta property="og:image:width" content="1280"><meta property="og:image:height" content="640">');
+    expect(html).toContain(`<meta property="og:image:alt" content="${DEMO_CARD.alt}">`);
+    expect(html).toContain('<meta name="twitter:card" content="summary_large_image">');
     expect(html).not.toContain('Log in · Nalanda');
     expect(html).not.toContain('noindex');
     expect(DEMO_TITLE.length).toBeLessThanOrEqual(75);
@@ -132,11 +136,13 @@ describe('what a search engine is told', () => {
 
     const under = listed(page, { origin: 'https://owner.github.io', base: '/nalanda' });
     expect(under).toContain('<link rel="canonical" href="https://owner.github.io/nalanda/">');
+    expect(under).toContain('<meta property="og:image" content="https://owner.github.io/nalanda/og.png">');
     // a local build doesn't know where it will be served: no address it could get wrong
     const local = listed(page);
     expect(local).toContain(`<title>${DEMO_TITLE}</title>`);
     expect(local).not.toContain('canonical');
     expect(local).not.toContain('og:url');
+    expect(local).not.toContain('og:image');
   });
 
   it('takes a noindex off the front page, should the app’s sign-in page ever carry one', () => {
