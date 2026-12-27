@@ -5,6 +5,12 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 
 ### Added
 
+- **A runbook for putting your library behind Cloudflare Access,** for a household that wants Cloudflare's sign-in in
+  front of its own. It is optional and needs nothing from Nalanda: [the runbook](../runbooks/cloudflare-access.md) lists the
+  addresses that must stay open (share pages, covers and the few files they load) and what changes for your household.
+- **`WORKERS_DEV=off`,** in `.deploy.env` or the environment, makes `npm run deploy` publish without the `workers.dev`
+  address and the per-version preview addresses, so a library answers at its own domain only. Left out, nothing changes
+  (ARCH.md §16 #136).
 - **Safer deploys from your own machine.** Keep your database id in a `.deploy.env` file, which git ignores, and `npm run
   deploy` publishes only the latest `main` or a release, with nothing uncommitted and its checks passed.
   `npm run deploy -- --check` tells you without deploying (ARCH.md §16 #133).

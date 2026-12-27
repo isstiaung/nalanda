@@ -140,6 +140,7 @@ scanner keeps working with no signal, and no page of your catalog is ever stored
 | [accounts-and-access.md](runbooks/accounts-and-access.md) | Family accounts, lost passwords, admin lockout, share links |
 | [connections.md](runbooks/connections.md) | Connecting with another household's Nalanda: keys, feed, comments, borrowing, disconnecting |
 | [api.md](runbooks/api.md) | Reading your library as JSON with a token of your own |
+| [cloudflare-access.md](runbooks/cloudflare-access.md) | Optional: Cloudflare's sign-in in front of your library, and what must stay open |
 | [import-from-goodreads.md](runbooks/import-from-goodreads.md) | Bringing your Goodreads history over (and leaving) |
 | [import-from-storygraph.md](runbooks/import-from-storygraph.md) | Bringing your StoryGraph library over |
 | [import-from-librarything.md](runbooks/import-from-librarything.md) | Bringing your LibraryThing catalog over |

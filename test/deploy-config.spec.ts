@@ -2,6 +2,7 @@
 // household's fork, whose database is found by name, on its library's branch — and the one secret the example asks for.
 import { describe, expect, it } from 'vitest';
 import { branchProblem, chooseDatabaseId, configuredDatabase, findDatabase, PLACEHOLDER_ID, withDatabaseId } from '../scripts/database-id.mjs';
+import { devAddresses, withoutDevAddresses } from '../scripts/deploy-addresses.mjs';
 import { checkResult, deployProblem, publishable, remoteRefs, repositoryOf, settledCheck } from '../scripts/deploy-guard.mjs';
 import wrangler from '../wrangler.jsonc?raw';
 import devVarsExample from '../.dev.vars.example?raw';
@@ -42,6 +43,32 @@ describe('the database a deploy means', () => {
     expect(withDatabaseId(resolvedCopy, REAL)).toBe(resolvedCopy);
     expect(configuredDatabase(withDatabaseId(resolvedCopy, '11111111-2222-4333-8444-555555555555')!).id).toBe('11111111-2222-4333-8444-555555555555');
     expect(withDatabaseId('{ "name": "x" }', REAL)).toBeNull();
+  });
+});
+
+describe('the workers.dev and preview addresses (§16 #136)', () => {
+  it('are left alone unless WORKERS_DEV is off — and any other value stops the deploy rather than leaving them on', () => {
+    expect(devAddresses(undefined)).toEqual({ off: false });
+    expect(devAddresses('  ')).toEqual({ off: false });
+    expect(devAddresses(' OFF ')).toEqual({ off: true });
+    for (const typo of ['false', '0', 'no', 'on', 'of']) expect(devAddresses(typo).error, typo).toContain('the one value it takes is `off`');
+  });
+
+  it('are named nowhere in this repository’s config: a household without a domain has only the workers.dev address', () => {
+    expect(wrangler).not.toMatch(/"workers_dev"|"preview_urls"/);
+  });
+
+  it('are both switched off in the deploy’s copy of the config, after its name, and nothing else changes', () => {
+    const off = withoutDevAddresses(resolvedCopy)!;
+    expect(off).toContain('"name": "nalanda",\n  "preview_urls": false,\n  "workers_dev": false,\n');
+    expect(off.replace('  "preview_urls": false,\n  "workers_dev": false,\n', '')).toBe(resolvedCopy);
+    expect(withoutDevAddresses(off)).toBe(off);
+  });
+
+  it('are switched off over a value the config already had, and not at all in a config with no name to follow', () => {
+    const on = '{\n  "name": "x",\n  "workers_dev": true,\n  "main": "a.ts"\n}';
+    expect(withoutDevAddresses(on)).toBe('{\n  "name": "x",\n  "preview_urls": false,\n  "workers_dev": false,\n  "main": "a.ts"\n}');
+    expect(withoutDevAddresses('{ "main": "a.ts" }')).toBeNull();
   });
 });
 

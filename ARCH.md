@@ -1030,6 +1030,7 @@ is a section of this document and "#N" another decision.
 | 133 | 2026-12-22 | [This repository's own library deploys from its owner's machine, not Cloudflare's builds, whose public checks link to the account by id; a machine with a `.deploy.env` publishes only the latest main or a release, with nothing uncommitted and its checks passed](docs/decisions/133-deploys-from-the-owners-machine.md) |
 | 134 | 2026-12-24 | [Apple's artwork is never asked for or kept; a book's details carry a credit and a link to Google Books and Open Library, and Google's logo sits beside the Add page's book results](docs/decisions/134-apple-out-google-books-credited.md) |
 | 135 | 2026-12-26 | [Search engines find the demo, by its front page alone, and never a household's library: every answer the Worker gives says noindex](docs/decisions/135-search-engines-demo-found-library-never.md) |
+| 136 | 2026-12-28 | [Cloudflare Access in front of a library is the host's choice, made in Cloudflare alone: no app code or setting, a runbook with the addresses that must stay open, and a deploy setting that drops the workers.dev and preview addresses](docs/decisions/136-cloudflare-access-is-the-hosts-choice.md) |
 
 ## 17. Appendix: why SSR + htmx and not Next.js / Vite + React
 

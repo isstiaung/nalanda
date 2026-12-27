@@ -131,7 +131,8 @@ npm run db:migrate:remote  # same, against production (via wrangler:remote)
 npm run wrangler:remote -- <args>  # any wrangler command against production D1 (real id → temp config)
 npm run deploy             # D1_DATABASE_ID from the env or gitignored .deploy.env, never in the repo (a fork finds/
                            # creates `nalanda` by name); migrates, deploys. With .deploy.env: only main's tip or a
-                           # release, clean, checks passed (#133); `-- --check` asks that and stops
+                           # release, clean, checks passed (#133); `-- --check` asks that and stops. WORKERS_DEV=off
+                           # there: no workers.dev or preview address (#136)
 npm run backup             # per-table data-only → backups/remote-<date>/ (D1 can't dump FTS5; schema from
                            # migrations/ — backup runbook), then new covers + fonts → backups/objects/ (#127)
 npm run backup:local       # same, for the local dev database
@@ -205,6 +206,8 @@ Long forms in [docs/conventions.md](docs/conventions.md): `#…` names the secti
   never change the all-zero `preview_database_id` (#20).
 - **This repository's own library deploys from the owner's machine** (#133), never Workers Builds: its public checks link to the
   account by id. `main` is the only long-lived branch: forks sync and deploy it, so it takes checked pull requests only.
+- **Cloudflare Access is a host's choice** (#136, runbooks/cloudflare-access.md): no app code or setting knows of it; a file
+  share pages load joins that runbook's open list (`test/access-open-paths.spec.ts`).
 - A fork (#101) builds via `scripts/workers-build.mjs`; any publish but `npm run deploy` is refused —
   never a plain `wrangler deploy`. `SESSION_SECRET` starts empty; the old sample value is refused.
 - Keep this file, docs/ and ARCH.md current as commands and decisions evolve.
