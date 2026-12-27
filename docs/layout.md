@@ -170,7 +170,8 @@ test/              auth, csv/libib mapping, barcode routing, share whitelist, FT
                    as ASSETS for tests only, to read static files as served (§16 #48)
 scripts/           demo-build.mjs + demo-static.mjs (+ its .d.mts, for the test under tsc) (the static demo: a seeded scratch instance crawled into
                    demo/ for GitHub Pages — ARCH.md §16 #89; the pure parts tested), vendor.mjs (postinstall), deploy.mjs (D1_DATABASE_ID → temp config) + deploy-guard.mjs
-                   (+ its .d.mts) (what a machine with a .deploy.env may publish — §16 #133),
+                   (+ its .d.mts) (what a machine with a .deploy.env may publish — §16 #133), deploy-addresses.mjs (+ its .d.mts)
+                   (WORKERS_DEV=off: a deploy without the workers.dev and preview addresses — §16 #136),
                    backup.mjs + backup-dir.mjs (a same-day backup never overwrites),
                    backup-objects.mjs + object-keys.mjs (the bucket's covers and fonts, and putting them back),
                    wrangler-remote.mjs + remote-config.mjs (real db id → temp config), database-id.mjs (+ its
@@ -185,8 +186,8 @@ scripts/           demo-build.mjs + demo-static.mjs (+ its .d.mts, for the test 
                    a11y.mjs (the runtime accessibility audit; eslint.config.mjs is the static one)
 runbooks/          operational guides: deploy, updating (for self-hosters), backup/restore, accounts,
                    connections, the read-only API, the libib, Goodreads, StoryGraph, LibraryThing and Kindle
-                   imports, metadata backfill, record covers (a one-off), troubleshooting — update when ops
-                   procedures change
+                   imports, metadata backfill, record covers (a one-off), Cloudflare Access (optional, §16 #136),
+                   troubleshooting — update when ops procedures change
 .github/           CI (typecheck + lint + test, and the a11y audit as its own job; no secrets,
                    never pull_request_target), release (on a vX.Y.Z tag: publishes
                    changelog/vX.Y.Z.md; never deploys),
