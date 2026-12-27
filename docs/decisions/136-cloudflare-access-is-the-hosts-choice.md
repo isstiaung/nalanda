@@ -39,7 +39,8 @@ source and most households that run it will never use Access, so the question wa
   against the gate and got nothing but Cloudflare's sign-in or a 404.
 
 **What it costs, said plainly in the runbook:** a Cloudflare session that lapses on an open page makes the next press do
-nothing until the page is reloaded, and a reminder (#130) gets no answer behind a lapsed session. Handling that in the app
+nothing until the page is reloaded, and a reminder (#130) behind a lapsed session shows only the name "Nalanda", not
+what is due (`public/sw.js` shows the name when its question gets no answer). Handling that in the app
 would mean code only Access households use; it was left out, and can be added if it proves a nuisance.
 
 **Considered and set aside:**

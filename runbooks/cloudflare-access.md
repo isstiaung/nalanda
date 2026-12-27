@@ -143,8 +143,11 @@ about them.
 - **When the Cloudflare session lapses on an open page,** a button or a save does nothing. Reload the page, pass the
   check, and carry on; text typed into a form that was not saved is lost. A longer session makes this rarer.
 - **The installed app** opens at Cloudflare's sign-in when the session has lapsed.
-- **Reminders** need a live Cloudflare session on the device: a reminder asks your library what is due, and behind a
-  lapsed session it gets no answer until you open the app again.
+- **Reminders say what is due only while the device's Cloudflare session is live.** A reminder arrives empty and asks
+  your library what is due. Once the session has lapsed, Cloudflare stops that question, and the reminder shows only
+  the name "Nalanda", with nothing about what is due. Nothing warns you beforehand. Tap it, or open your library on
+  that device, pass the check, and reminders are whole again until the session next runs out. So a device you open
+  less often than your session lasts will get bare reminders; a longer session makes that rarer.
 
 ## Check it
 
