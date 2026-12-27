@@ -15,8 +15,8 @@ source and most households that run it will never use Access, so the question wa
 - **What stays open is a short, named list:** `/share/*`, `/covers/*`, `/fonts/*`, the four static files a share page
   loads, the manifest and icons (a browser fetches the manifest without the visitor's sign-in), and `robots.txt` (#135).
   `test/access-open-paths.spec.ts` holds the runbook's table to what share pages really load.
-- **Three more are open only where they are used:** `/federation/*` (#92's connections: signed, server to server),
-  `/kosync/*` (#116) and `/api/v1/*` (#88). None can pass a browser sign-in, so each is either opened, and protected as
+- **Three more are open only where they are used:** connections (`/federation/*`, signed and server to server, with
+  `/.well-known/nalanda` and `/connect`), `/kosync/*` (#116) and `/api/v1/*` (#88). None can pass a browser sign-in, so each is either opened, and protected as
   it always was, or stops working.
 - **The bare address is gated.** `/` cannot be both the public shelf of #21 and a signed-in home behind a gate without
   the Worker knowing about Access. The shelf stays at its share link.
@@ -27,6 +27,16 @@ source and most households that run it will never use Access, so the question wa
   `workers_dev: false` and `preview_urls: false` into the copy of the config a deploy uses
   (`scripts/deploy-addresses.mjs`). Any other value stops the deploy, so a typo cannot leave them on; unset, a deploy
   changes nothing about either address.
+
+- **The open list is held to the app's own routes, not to a reading of them.** An adversarial pass on the live gate, the day
+  it went up, found two things the first list got wrong. Connections also use `/.well-known/nalanda` and `/connect`, which
+  were gated: connected households could still read shelves, but none could send a recommendation or connect anew. And
+  `/federation/export.json`, an admin's download, sat under the open `/federation/*`: outside Cloudflare's check, though
+  never without an admin's own sign-in. The runbook now lists the first two and names the third for the gate application,
+  where the more specific address wins. The test asks every route the app has, signed out: one that answers without
+  sending to the sign-in page must be on the runbook's lists or be a sign-in door, and a signed-in one under an open
+  address must be named for gating again. The same pass tried encoded and dotted paths, forged tokens and other hostnames
+  against the gate and got nothing but Cloudflare's sign-in or a 404.
 
 **What it costs, said plainly in the runbook:** a Cloudflare session that lapses on an open page makes the next press do
 nothing until the page is reloaded, and a reminder (#130) gets no answer behind a lapsed session. Handling that in the app
