@@ -14,11 +14,11 @@
 // Everything is local: wrangler runs --local with a temporary --persist-to, never --remote, and this process's
 // Cloudflare credentials are dropped from the child's environment, as the audit drops them.
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addressesIn, bannerHtml, CANNED_SEARCHES, crawlable, DEMO_PASSWORD, DEMO_USER, fileFor, fullAddressesIn, hrefFor, inject, isAsset, listed, LOGIN_NOTE, rewriteFullAddresses, rewriteLinks, robotsTxt, sitemapXml, unlisted } from './demo-static.mjs';
+import { addressesIn, bannerHtml, CANNED_SEARCHES, crawlable, DEMO_CARD, DEMO_PASSWORD, DEMO_USER, fileFor, fullAddressesIn, hrefFor, inject, isAsset, listed, LOGIN_NOTE, rewriteFullAddresses, rewriteLinks, robotsTxt, sitemapXml, unlisted } from './demo-static.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'demo');
@@ -257,6 +257,8 @@ async function main() {
   // its own; the sitemap needs full addresses, so a local build, which has no origin, writes none.
   if (!base) writeFileSync(join(OUT, 'robots.txt'), robotsTxt(origin, base));
   if (origin) writeFileSync(join(OUT, 'sitemap.xml'), sitemapXml(origin, base));
+  // the picture a pasted link to the front page draws (listed() names it when the origin is known)
+  copyFileSync(join(ROOT, 'docs', 'social-card.png'), join(OUT, DEMO_CARD.file));
   writeFileSync(join(OUT, '404.html'), `<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><title>Not in the demo</title><meta http-equiv="refresh" content="0; url=${base}/"><p>That page isn't part of the demo. <a href="${base}/">Back to the demo</a>.</p>`);
   log(`wrote ${count} pages, ${seen.size} addresses in all, into demo/ (base ${base || '/'})`);
   log(`try it: npx serve demo${base ? ` — pages expect to be served under ${base}` : ''}; sign in with ${DEMO_USER} / ${DEMO_PASSWORD}`);

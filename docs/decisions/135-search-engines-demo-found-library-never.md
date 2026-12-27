@@ -40,6 +40,9 @@ in" back to it (`demo.js`), and they are hundreds of pages of made-up books. So,
 
 - **The front page** gets the demo's own title and description (`DEMO_TITLE`, `DEMO_DESCRIPTION`), the same
   two as Open Graph tags, and a canonical address when the build knows its origin (`listed()`).
+- **Its link preview has a picture** (amended 2026-12-27): `docs/social-card.png`, a 1280×640 card in the app's own
+  look over a screenshot of seeded data, copied into the demo as `og.png` and named by `og:image` with its size and alt
+  text. The same file is the repository's social preview on GitHub, which is uploaded by hand: GitHub has no API for it.
 - **Every other page** gets `<meta name="robots" content="noindex">` (`unlisted()`), as does `404.html`.
 - **`robots.txt`** allows everything and names the sitemap. It allows, because a noindex is read only by a
   crawler that is let in. Written only when the site is at its host's root: a robots.txt under

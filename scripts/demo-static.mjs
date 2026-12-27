@@ -206,13 +206,16 @@ export const DEMO_DESCRIPTION =
 
 const escapeText = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+/** The picture a pasted link to the demo draws: docs/social-card.png, copied into the demo as this file. */
+export const DEMO_CARD = { file: 'og.png', width: 1280, height: 640, alt: 'Nalanda: a shelf of book covers in the app, beside its name and what it is for' };
+
 /** Where the demo's front page lives, in full — or nothing for a local build, which doesn't know. */
 export const frontAddress = (origin = '', base = '') => (origin ? `${origin}${base}/` : '');
 
 /**
  * The front page as a search engine should read it: the demo's own title in place of the app's "Log in", a
  * description, the same two for a link preview, its address as the canonical one when the build knows it, and no
- * noindex.
+ * noindex. With the address comes the preview's picture (DEMO_CARD), which a chat app fetches only by a full address.
  */
 export function listed(html, { origin = '', base = '' } = {}) {
   const at = frontAddress(origin, base);
@@ -222,7 +225,17 @@ export function listed(html, { origin = '', base = '' } = {}) {
     `<meta property="og:type" content="website">`,
     `<meta property="og:title" content="${escapeText(DEMO_TITLE)}">`,
     `<meta property="og:description" content="${escapeText(DEMO_DESCRIPTION)}">`,
-    ...(at ? [`<meta property="og:url" content="${escapeText(at)}">`, `<link rel="canonical" href="${escapeText(at)}">`] : []),
+    ...(at
+      ? [
+          `<meta property="og:url" content="${escapeText(at)}">`,
+          `<meta property="og:image" content="${escapeText(at + DEMO_CARD.file)}">`,
+          `<meta property="og:image:width" content="${DEMO_CARD.width}">`,
+          `<meta property="og:image:height" content="${DEMO_CARD.height}">`,
+          `<meta property="og:image:alt" content="${escapeText(DEMO_CARD.alt)}">`,
+          `<meta name="twitter:card" content="summary_large_image">`,
+          `<link rel="canonical" href="${escapeText(at)}">`,
+        ]
+      : []),
   ].join('');
   return html.replace(/\s*<meta name="robots"[^>]*>/g, '').replace(/<title>[^<]*<\/title>/, () => head);
 }

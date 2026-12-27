@@ -204,4 +204,6 @@ docs/features/     what Nalanda does, one page per area (cataloguing, reading, s
 docs/decisions/    the decision log, one file per decision, indexed by ARCH.md §16 — cite a
                    decision as "ARCH.md §16 #N", and the index resolves it
 docs/screenshots/  README imagery, captured from seeded demo data — never real catalog data
+docs/social-card.png  the 1280×640 card a link draws: the demo's `og:image` (copied in as og.png by the demo build) and,
+                   uploaded by hand, the repository's social preview on GitHub — seeded data only (ARCH.md §16 #135)
 ```

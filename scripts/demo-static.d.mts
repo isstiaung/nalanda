@@ -15,6 +15,7 @@ export function rewriteFullAddresses(text: string, from: string, to?: string, ba
 export function inject(html: string, opts: { base?: string; banner: string }): string;
 export function bannerHtml(base?: string, repo?: string): string;
 export const DEMO_TITLE: string;
+export const DEMO_CARD: { file: string; width: number; height: number; alt: string };
 export const DEMO_DESCRIPTION: string;
 export function frontAddress(origin?: string, base?: string): string;
 export function listed(html: string, opts?: { origin?: string; base?: string }): string;
