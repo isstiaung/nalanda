@@ -323,7 +323,8 @@ export async function shelfListing(c: Context<AppEnv>, id: number) {
 /**
  * Every shelf's items in one list, by holding (§16 #137): what the Overview's Owned and Not owned open in a household
  * with more than one shelf — a count that opens what it counted, which no one shelf's page can. Only the holding
- * filter and pages: a shelf's own page has the rest. In the app only, and three D1 calls whatever its length.
+ * filter and pages: a shelf's own page has the rest. In the app only, and four D1 calls of its own whatever its
+ * length: the count, the page of items, the shelves (which the sidebar then uses) and the items' flags.
  */
 libraries.get('/items', async (c) => {
   const sp = new URL(c.req.url).searchParams;
@@ -373,6 +374,7 @@ libraries.get('/items', async (c) => {
       )}
       <Pagination page={current} pages={pages} makeHref={(p) => href(holding, p)} />
     </>,
+    libs, // the sidebar's shelves: read above, not again (§16 #68)
   );
 });
 

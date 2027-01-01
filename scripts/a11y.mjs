@@ -1024,17 +1024,17 @@ async function interactions(context, ids, variant) {
     await step('Reading', async () => {
       await open(page, `/items/${ids.reading}`);
       await swap('Record, refused', async () => {
-        await reading.getByLabel('Page reached').fill('999999');
-        await reading.getByLabel('Page reached').press('Enter');
+        await reading.getByLabel('Where are you up to?').fill('999999');
+        await reading.getByLabel('Where are you up to?').press('Enter');
       });
       await swap('Record a page', async () => {
-        await reading.getByLabel('Page reached').fill('150');
+        await reading.getByLabel('Where are you up to?').fill('150');
         await reading.getByRole('button', { name: 'Save page' }).press('Enter');
       });
       // a percentage of its 387 pages, which the server records as a page (§16 #126)
       await swap('Record a percentage', async () => {
-        await reading.getByLabel('Page reached').fill('45%');
-        await reading.getByLabel('Page reached').press('Enter');
+        await reading.getByLabel('Where are you up to?').fill('45%');
+        await reading.getByLabel('Where are you up to?').press('Enter');
       });
       await swap('Remove a page', () => own().locator('.progress-log button', { hasText: 'Remove' }).first().press('Enter'));
       await reading.locator('summary', { hasText: 'Add a past read' }).press('Enter');

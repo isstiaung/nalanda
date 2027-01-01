@@ -1701,7 +1701,6 @@ export const en = {
   'reading.move_pages': 'Move with its pages',
   'reading.again': 'Read again',
   'reading.restart': 'Start again',
-  'reading.page_label': 'Page reached, or percentage read',
   'reading.where': 'Where are you up to?',
   'reading.of_length': 'of {count}',
   'reading.page_hint': 'A page number, or a percentage such as 47%.',

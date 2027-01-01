@@ -563,8 +563,8 @@ export const ReadingSection: FC<{
   error?: string;
   // the error is about the book's missing page count: it links to the edit form, where the count is set (§16 #126)
   errorEdit?: boolean;
-  // the answer to Mark as finished: the section says so once, with a rule drawn under the summary (app.css, §16 #137)
-  justFinished?: boolean;
+  // the answer to Mark as finished: whose read it was — their summary, and no one else's, is ruled off once (app.css, §16 #137)
+  justFinished?: number;
 }> = ({ item, reads, entries, today, viewer, people, grouped, error, errorEdit, justFinished }) => {
   const i18n = useI18n();
   const { t } = i18n;
@@ -589,7 +589,7 @@ export const ReadingSection: FC<{
   );
   const own = (
     <>
-      <p class={mine.length ? 'reading-summary' : 'reading-summary muted'}>{me.summary}</p>
+      <p class={mine.length ? (justFinished === viewer.id ? 'reading-summary just-finished' : 'reading-summary') : 'reading-summary muted'}>{me.summary}</p>
 
       {open && me.page ? <ProgressLine page={me.page} length={item.length} percent={me.percent} /> : null}
 
@@ -613,7 +613,6 @@ export const ReadingSection: FC<{
             class="mono"
             size={9}
             placeholder={t('now.page_or_percent')}
-            aria-label={t('reading.page_label')}
             aria-describedby="reading-page-hint"
             required
           />
@@ -689,7 +688,7 @@ export const ReadingSection: FC<{
   );
 
   return (
-    <div class={justFinished ? 'detail-section just-finished' : 'detail-section'} id="reading">
+    <div class="detail-section" id="reading">
       <p class="eyebrow">{t('nav.reading')}</p>
       {grouped ? (
         <div class="reader reader-self">
@@ -707,7 +706,7 @@ export const ReadingSection: FC<{
         return (
           <div class="reader">
             <p class="reader-name">{personName(people, id, former)}</p>
-            <p class="reading-summary">{them.summary}</p>
+            <p class={justFinished === id ? 'reading-summary just-finished' : 'reading-summary'}>{them.summary}</p>
             {them.open && them.page ? <ProgressLine page={them.page} length={item.length} percent={them.percent} /> : null}
             {/* an admin can take out a mistyped page of anyone's, and finish or stop their read; everyone else just sees */}
             {editable ? <PageLog item={item} entries={them.current} removable={true} /> : null}
@@ -1976,12 +1975,30 @@ export const ItemForm: FC<{
  * or read about. Only http(s), only what parses as an address; the rest stays text, escaped as any other. In the app
  * only — notes are never on a share page — and a link leaves with no referrer, so the site learns nothing of the page.
  */
+/**
+ * The address at the start of a run of non-space text: a sentence's own full stop, comma or danda after it is not the
+ * address's, and neither is a closing bracket the address never opened — "(see https://x.example/a)" ends at the a,
+ * while https://en.wikipedia.org/wiki/Dune_(novel) keeps its bracket.
+ */
+export function addressIn(run: string): string {
+  const count = (s: string, ch: string) => s.split(ch).length - 1;
+  let url = run;
+  for (;;) {
+    const last = url.at(-1);
+    if (last === undefined) break;
+    if ('.,;:!?।॥。、…\'"’”»'.includes(last)) url = url.slice(0, -1);
+    else if (last === ')' && count(url, ')') > count(url, '(')) url = url.slice(0, -1);
+    else if (last === ']' && count(url, ']') > count(url, '[')) url = url.slice(0, -1);
+    else break;
+  }
+  return url;
+}
+
 export const LinkedText: FC<{ text: string }> = ({ text }) => (
   <>
     {text.split(/(https?:\/\/[^\s<>"']+)/).map((part, i) => {
       if (i % 2 === 0) return part;
-      // a sentence's own full stop or bracket is not the address's
-      const url = part.replace(/[.,;:!?)\]]+$/, '');
+      const url = addressIn(part);
       if (!URL.canParse(url)) return part;
       return (
         <>

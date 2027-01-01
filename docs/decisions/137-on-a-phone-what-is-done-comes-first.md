@@ -35,7 +35,7 @@ nouns stay: they label, they are not pressed.
 
 The Overview's five tiles are links (`<Stat href>`, marked with a `›` that a tile which is only a figure
 lacks): Owned and Not owned to the shelf filtered to them — with more than one shelf, to **Every shelf**
-(`GET /items?owned=1|0`), a list across them all by holding, paged, three D1 calls — Shelves to the shelves'
+(`GET /items?owned=1|0`), a list across them all by holding, paged, four D1 calls of its own — Shelves to the shelves'
 table, On loan and Overdue to Loans. Now reading & playing keeps one person's books together and, with more than one member,
 names who has no book open — a member missing from the cards is one with nothing open, not one the page left
 out. (A read is its reader's: it appears under whoever pressed Start reading. An admin who started one for
@@ -87,7 +87,9 @@ which is a one-tap toggle by an earlier decision (#13, #27).
   covers down by up to 52px as the page loaded.
 - **Eczar has stand-ins with its own measure** (`Eczar Fallback Iowan`, `Eczar Fallback Georgia`:
   `size-adjust`, `ascent-override`, `descent-override`), in `--serif` and in `SERIF_STACK`. A title set first
-  in a system serif nudged when Eczar arrived, and a long one re-wrapped and moved the buttons under it.
+  in a system serif nudged when Eczar arrived, and a long one re-wrapped and moved the buttons under it. They
+  cover only Eczar's Latin range at a title's weights: another script or weight passes them by, to the plain
+  system serif it had before.
 
 Measured with one harness before and after (slow 4G, cache off, 390px with a 4× slower CPU and 1440px, 27
 pages): 54 of 54 loads shifted; 8 do, seven by a rounding error, the eighth a worst-case title of several
@@ -98,7 +100,8 @@ lines that still re-wraps once at the desktop width.
 Two tokens, `--ease-out` and `--ease-drawer`. The phone's drawer opens on a sheet's curve (280ms) and leaves
 quicker (200ms), its dimming fading in with it. Saving a page fills the progress bar in the swapped section
 (`.htmx-added`). Marking a book finished draws a brass rule under "Finished …" and lets it fade — the one
-moment that is marked, in that answer only (`justFinished`), never on a later visit. The bulk bar rises into
+moment that is marked, in that answer only and under that reader's summary (`justFinished`), never on a later
+visit. The bulk bar rises into
 place. Nothing a key opens animates (the palette), nothing seen on every page does, and
 `prefers-reduced-motion` still removes all of it.
 

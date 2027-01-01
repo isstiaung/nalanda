@@ -30,17 +30,29 @@ function rules(css: string): Array<{ selector: string; media: string[] }> {
 
 describe('a touch screen, loading and motion (§16 #137)', () => {
   it('styles :hover only where a pointer can hover', async () => {
-    // what may name :hover outside the gate, each for its reason
-    const outside = [
-      '.skip-link:hover, .skip-link:focus', // shown only while focused: a tap never reaches it
-      '.spine:hover, .spine:focus-visible', // inside prefers-reduced-motion: it only takes the lift away
-      '.item-table tbody tr:hover > td:first-child, .item-table tbody tr:has(.bulk-pick:checked) > td:first-child', // only takes a rule away
+    // what may name :hover outside the gate, each for its reason — and only where that reason holds: the same selector
+    // anywhere else is a loose hover like any other
+    const outside: Array<[selector: string, inside: RegExp | null]> = [
+      ['.skip-link:hover, .skip-link:focus', null], // shown only while focused: a tap never reaches it
+      ['.spine:hover, .spine:focus-visible', /prefers-reduced-motion: reduce/], // there it only takes the lift away
+      // in a phone's list it only takes a rule away
+      ['.item-table tbody tr:hover > td:first-child, .item-table tbody tr:has(.bulk-pick:checked) > td:first-child', /max-width: 640px/],
     ];
-    const loose = rules(await stylesheet())
-      .filter((r) => r.selector.includes(':hover'))
-      .filter((r) => !r.media.some((m) => /\(hover: hover\) and \(pointer: fine\)/.test(m) && !m.includes('not all')))
-      .map((r) => r.selector.replace(/\s+/g, ' '))
-      .filter((s) => !outside.includes(s));
+    const gated = (media: string[]) => media.some((m) => /\(hover: hover\) and \(pointer: fine\)/.test(m) && !m.includes('not all'));
+    const allowed = (selector: string, media: string[]) =>
+      outside.some(([sel, inside]) => sel === selector && (inside === null ? media.length === 0 : media.some((m) => inside.test(m))));
+    const looseIn = (css: string) =>
+      rules(css)
+        .filter((r) => r.selector.includes(':hover') && !gated(r.media))
+        .map((r) => ({ ...r, selector: r.selector.replace(/\s+/g, ' ') }))
+        .filter((r) => !allowed(r.selector, r.media))
+        .map((r) => r.selector);
+    const css = await stylesheet();
+    const loose = looseIn(css);
+    // the check itself: each of these, put back as it once was, is caught
+    expect(looseIn(`${css}\n.spine:hover, .spine:focus-visible { transform: translateY(-4px); }`)).toEqual(['.spine:hover, .spine:focus-visible']);
+    expect(looseIn(`${css}\n.btn:hover { color: red; }`)).toEqual(['.btn:hover']);
+    expect(looseIn(`${css}\n@media (max-width: 640px) { .btn:hover { color: red; } }`)).toEqual(['.btn:hover']);
     expect(loose).toEqual([]);
   });
 

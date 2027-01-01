@@ -6,6 +6,7 @@ import { createItem, createLibrary, createLoan, createShare, updateItem } from '
 import app from '../src/index';
 import { budgeted } from '../src/federation/budget';
 import { newShareToken } from '../src/lib/share';
+import { addressIn } from '../src/views/components';
 import { instanceA, makeKeys, sessionCookie } from './federation-helpers';
 
 const plain = instanceA(env);
@@ -58,7 +59,7 @@ describe('every shelf, by holding', () => {
     expect(overview).toContain(`<a class="stat" href="/libraries/${shelf.id}?owned=0">`);
   });
 
-  it('is signed-in only, and costs three D1 calls beyond the session’s whatever its length', async () => {
+  it('is signed-in only, and costs the same D1 calls whatever its length — four of its own', async () => {
     await twoShelves();
     expect((await plain.get('/items?owned=1')).status).not.toBe(200);
     const cookie = await sessionCookie('member');
@@ -74,7 +75,8 @@ describe('every shelf, by holding', () => {
     const shelf = await createLibrary(env.DB, 'More');
     for (let i = 0; i < 30; i++) await createItem(env.DB, { libraryId: shelf.id, title: `Extra ${i}`, mediaType: 'book', copies: 1 });
     expect(await calls('/items?owned=1')).toBe(few);
-    expect(few).toBeLessThanOrEqual(12);
+    // the session's one, and its own four: count, items, shelves (which the sidebar reuses) and flags
+    expect(few).toBeLessThanOrEqual(5);
   });
 });
 
@@ -94,6 +96,45 @@ describe('an item’s page', () => {
     expect(page).not.toContain('href="ftp:');
     // the location's link finds the item
     expect(await html(`/libraries/${books.id}?q=Loft%2C%20box%203`, cookie)).toContain('On the shelf');
+  });
+
+  it('ends a note’s address where the address ends', () => {
+    // a sentence's punctuation is not the address's; a bracket the address opened is
+    expect(addressIn('https://example.org/a.')).toBe('https://example.org/a');
+    expect(addressIn('https://example.org/a),')).toBe('https://example.org/a');
+    expect(addressIn('https://en.wikipedia.org/wiki/Dune_(novel)')).toBe('https://en.wikipedia.org/wiki/Dune_(novel)');
+    expect(addressIn('https://en.wikipedia.org/wiki/Dune_(novel)).')).toBe('https://en.wikipedia.org/wiki/Dune_(novel)');
+    expect(addressIn('https://example.com/?q=[1]')).toBe('https://example.com/?q=[1]');
+    expect(addressIn('https://example.com/a]')).toBe('https://example.com/a');
+    expect(addressIn('https://example.com/किताब।')).toBe('https://example.com/किताब');
+    expect(addressIn('https://')).toBe('https://'); // not an address: LinkedText leaves it as text
+    expect(URL.canParse('https://')).toBe(false);
+  });
+
+  it('opens mail or the dialler for a borrower’s contact only when it is one', async () => {
+    const { owned, game } = await twoShelves();
+    const shelf = await createLibrary(env.DB, 'Lent out');
+    const more = async (title: string) => createItem(env.DB, { libraryId: shelf.id, title, mediaType: 'book', copies: 1 });
+    const contacts: Array<[string, string | null]> = [
+      ['meera@example.com', 'mailto:meera@example.com'],
+      ['+91 98765 43210', 'tel:+919876543210'],
+      ['(020) 7946-0958', 'tel:02079460958'],
+      ['2026-12-31', null], // a date
+      ['192.168.1.10', null], // a network address
+      ['560 001', null], // a postcode
+      ['https://x.example/@a.b', null],
+      ['meera@example.com.', null], // not the whole of it: left as typed
+      ['ask at the desk', null],
+    ];
+    const items = [owned, game];
+    while (items.length < contacts.length) items.push(await more(`Lent ${items.length}`));
+    for (const [i, [contact]] of contacts.entries()) await createLoan(env.DB, { itemId: items[i]!.id, borrower: `Borrower ${i}`, contact });
+    const page = await html('/loans', await sessionCookie('member'));
+    for (const [contact, href] of contacts) {
+      if (href) expect(page, contact).toContain(`<a href="${href}">${contact}</a>`);
+      else expect(page, contact).toContain(` · ${contact}</small>`);
+    }
+    expect(page.match(/href="(mailto|tel):/g)).toHaveLength(3);
   });
 
   it('says Lent as a link to Loans, in the page and in the shelf’s table', async () => {

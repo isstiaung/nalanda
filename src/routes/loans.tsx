@@ -26,12 +26,17 @@ const loans = new Hono<AppEnv>();
 
 /**
  * A borrower's contact as it was typed: an email address or a phone number opens the device's own mail or dialler
- * (§16 #137), anything else stays text. Decided by the whole value's shape, so a note that merely holds an @ is text.
+ * (§16 #137), anything else stays text. Decided by the whole value's shape, so a note that merely holds an @, a date
+ * or a short number is text.
  */
 const Contact: FC<{ value: string }> = ({ value }) => {
   const v = value.trim();
-  if (/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(v)) return <a href={`mailto:${v}`}>{value}</a>;
-  if (/^\+?[\d\s().-]{7,20}$/.test(v) && /\d{6}/.test(v.replace(/\D/g, ''))) return <a href={`tel:${v.replace(/[^\d+]/g, '')}`}>{value}</a>;
+  if (/^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/.test(v)) return <a href={`mailto:${v}`}>{value}</a>;
+  // a number to ring: digits with spaces, hyphens or brackets between them, never dots (an address on a network) or
+  // a date's shape; with a + any length a country allows, without one the ten or more a full number has
+  const digits = v.replace(/\D/g, '');
+  const dialable = /^\+?[\d\s()-]+$/.test(v) && !/^\d{4}-\d{2}-\d{2}$/.test(v) && (v.startsWith('+') ? digits.length >= 8 : digits.length >= 10) && digits.length <= 15;
+  if (dialable) return <a href={`tel:${v.startsWith('+') ? '+' : ''}${digits}`}>{value}</a>;
   return <>{value}</>;
 };
 

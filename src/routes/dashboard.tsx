@@ -106,8 +106,8 @@ dashboard.get('/', async (c) => {
 
       <section>
         <div class="stat-row">
-          {/* each count opens what it counted (§16 #137): a holding its shelf, filtered — with more than one shelf, the
-              shelves' table below, where each has its own count — and the loans the Loans page */}
+          {/* each count opens what it counted (§16 #137): a holding its shelf, filtered — with more than one shelf,
+              Every shelf, the list across them — and the loans the Loans page */}
           <Stat n={owned} label={t('overview.owned')} detail={typeLine((h) => h.owned)} href={holdingHref('1')} />
           {notOwned > 0 ? <Stat n={notOwned} label={t('overview.not_owned')} detail={typeLine((h) => h.notOwned)} href={holdingHref('0')} /> : null}
           <Stat n={libraries.length} label={t('overview.shelves')} href="#shelves" />

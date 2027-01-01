@@ -19,9 +19,11 @@
    nudged, and a long one re-wrapped and moved the buttons under it. These are the system serifs a device has, given
    Eczar's measure (size-adjust: the ratio of a sample of titles' widths at 600, a title's weight) and its ascent and descent (114.3% and
    63.4% of the em, divided by the size-adjust, which scales them). Each is a family of its own: one that a device
-   lacks is passed over for the next name in --serif. */
-@font-face { font-family: 'Eczar Fallback Iowan'; src: local('Iowan Old Style Bold'), local('IowanOldStyle-Bold'), local('Iowan Old Style'); font-weight: 400 700; size-adjust: 94.6%; ascent-override: 120.8%; descent-override: 67%; line-gap-override: 0%; }
-@font-face { font-family: 'Eczar Fallback Georgia'; src: local('Georgia Bold'), local('Georgia-Bold'), local('Georgia'); font-weight: 400 700; size-adjust: 89%; ascent-override: 128.4%; descent-override: 71.2%; line-gap-override: 0%; }
+   lacks is passed over for the next name in --serif. They stand in only for what Eczar itself draws here and was
+   measured for — its Latin range, at a title's weights: any other script or weight passes them by, to the plain
+   system serif it had before. */
+@font-face { font-family: 'Eczar Fallback Iowan'; src: local('Iowan Old Style Bold'), local('IowanOldStyle-Bold'), local('Iowan Old Style'); font-weight: 600 700; size-adjust: 94.6%; ascent-override: 120.8%; descent-override: 67%; line-gap-override: 0%; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Eczar Fallback Georgia'; src: local('Georgia Bold'), local('Georgia-Bold'), local('Georgia'); font-weight: 600 700; size-adjust: 89%; ascent-override: 128.4%; descent-override: 71.2%; line-gap-override: 0%; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face {
   font-family: 'Eczar';
   font-style: normal;
@@ -1047,10 +1049,10 @@ html.js .toolbar-filters:not(.open) { display: none; }
    for one frame). On a page load it is simply there. */
 .htmx-added .progress-fill { transform: scaleX(0); transition: none; }
 /* A book just finished — the one moment here that is marked: a brass rule is drawn under "Finished …", as a ledger's
-   entry is ruled off, and fades. Only in the answer to Mark as finished (.just-finished), never on a later visit;
+   entry is ruled off, and fades. Only in the answer to Mark as finished, under the summary of the reader whose read it was, never on a later visit;
    with reduced motion the rule is simply there. */
-.just-finished .reading-summary { position: relative; width: fit-content; }
-.just-finished .reading-summary::after { content: ''; position: absolute; left: 0; right: 0; bottom: -3px; height: 2px; background: var(--brass); transform-origin: left center; animation: ruled-off 2200ms var(--ease-out) both; }
+.reading-summary.just-finished { position: relative; width: fit-content; }
+.reading-summary.just-finished::after { content: ''; position: absolute; left: 0; right: 0; bottom: -3px; height: 2px; background: var(--brass); transform-origin: left center; animation: ruled-off 2200ms var(--ease-out) both; }
 @keyframes ruled-off {
   0% { transform: scaleX(0); opacity: 1; }
   35% { transform: scaleX(1); opacity: 1; }
@@ -1507,9 +1509,9 @@ details.thread::after { content: none; }
 .comment-meta .mono { white-space: nowrap; }
 button.comment-delete, button.progress-delete { height: auto; line-height: 1; padding: 0; border: none; background: none; font-size: 11.5px; font-weight: 400; color: var(--ink-3); text-decoration: underline; text-underline-offset: 2px; }
 @media (hover: hover) and (pointer: fine) { button.comment-delete:hover, button.progress-delete:hover { background: none; color: var(--stamp); } }
-/* Under a finger these take a press from further out (§16 #137): a 12px-high word that deletes was too easy to miss
-   and to hit by mistake. The padding is taken back by the margin, so no row changes height. */
-@media (pointer: coarse) { button.comment-delete, button.progress-delete { padding: 0.65rem 0.5rem; margin: -0.65rem -0.5rem; } }
+/* Under a finger these take a press from further out (§16 #137): a 12px-high word that deletes was too easy to miss.
+   The padding is taken back by the margin, so no row changes height. */
+@media (pointer: coarse) { button.comment-delete, button.progress-delete { padding: 0.375rem 0.75rem; margin: -0.375rem -0.75rem; } } /* 24px high: a log's rows are 25px apart, and one row's must not reach the next's */
 .comment .prewrap { margin: 0.15rem 0 0; font-size: 13px; overflow-wrap: anywhere; }
 .comment-form { display: grid; gap: 0.4rem; margin: 0.5rem 0 0.3rem; }
 .comment-form textarea { margin: 0; min-height: 3.2rem; }
@@ -1742,6 +1744,7 @@ form.search-by-reader select { width: auto; margin: 0; max-width: 100%; }
 .pick input { margin: 0; width: 16px; height: 16px; }
 .pick-tools { display: flex; align-items: center; gap: 0.5rem 0.9rem; flex-wrap: wrap; margin: 0 0 0.75rem; }
 .pick-tools:not(:has(> :not([hidden]))) { margin: 0; }
+html:not(.js) .pick-tools:not(:has(> :not(.needs-js))) { margin: 0; } /* without script its tools are away: no gap for them */
 .pick-tools .bulk-all { margin: 0; }
 /* A cover is the thing to look at, so its checkbox waits to be wanted: with a mouse, for the pointer or the keyboard to
    reach the card, or for any other to be ticked. It fades rather than leaves, so Tab still finds it. */
