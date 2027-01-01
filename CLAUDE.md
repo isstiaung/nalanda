@@ -170,6 +170,8 @@ Long forms in [docs/conventions.md](docs/conventions.md): `#…` names the secti
 - Today is the device's (#69): `todayOf(c)`, never `new Date()` or `date('now')`. #requests-rendering-…
 - Accessibility (ARCH.md §18): WCAG 2.2 AA both themes; `hx-*` only on forms, buttons, links; labels;
   `role="alert"` + `invalid()`; never colour alone; join `scripts/a11y.mjs`. #requests-rendering-…
+- **Touch, loading, motion** (#137, `test/touch-and-motion.spec.ts`): `:hover` only under `(hover: hover) and (pointer: fine)`;
+  `needs-js`, never `hidden` until app.js; `--ease-out`/`--ease-drawer`; an item page's actions first; a count links. #styling
 - **No inline code** (#118): no inline script/style, `style=`, `on…=`, `javascript:`, `eval`, `hx-on`; CSP
   only from `src/lib/csp.ts` (`cspAllowWasm`/`Images`), never `'unsafe-inline'` or a nonce. #styling
 - Mutations are POSTs; CSRF = `SameSite=Lax` + Origin; **a GET never writes** (#120) — `<ShownPost>`;
