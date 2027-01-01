@@ -248,6 +248,7 @@ export const hi: Pack = {
     'now.refused_date': '{item} के लिए कोई खेल दर्ज नहीं हुआ: उस दिन यह खेला नहीं जा सकता था।',
     'now.refused_plays': '{item} के लिए कोई खेल दर्ज नहीं हुआ: इसमें जितने खेल हो सकते हैं, उतने दर्ज हैं।',
     'now.former_member': 'पूर्व सदस्य',
+    'now.nothing_open': 'अभी कोई किताब खुली नहीं: {names}',
     'progress.page': 'पृ.',
     'progress.of': '/',
     'overview.title': 'अवलोकन',

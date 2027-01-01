@@ -2097,6 +2097,9 @@ h2.koreader-books { margin-top: 1.5rem; }
    Last in the file, so these win over the wide screen's rules of the same weight wherever they meet. */
 @media (max-width: 640px) {
   /* A shelf's toolbar: the search box and Filters on one row, Columns and the view toggle on the next, the panel
+/* a long username breaks rather than push the card past a narrow phone's edge */
+.now-body .mline > .now-reader { min-width: 0; overflow-wrap: anywhere; }
+.now-idle { margin: 0.75rem 0 0; font-size: 12.5px; overflow-wrap: anywhere; }
      under them while open — one column of filters, their choices a thumb's size, Read by and the sort side by side. */
   .toolbar input[type='search'] { flex: 1 1 8rem; }
   .toolbar-filters { grid-template-columns: minmax(0, 1fr); gap: 1rem; padding: 0.85rem 0.85rem 0.9rem; }

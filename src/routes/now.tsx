@@ -5,7 +5,7 @@
 // route with back=now, which brings you back here (routes/items.tsx).
 import { Hono } from 'hono';
 import type { FC } from 'hono/jsx';
-import { getItem, nowReadingAndPlaying, type NowPlayed, type NowReading } from '../db/queries';
+import { getItem, NOW_READING_LIMIT, nowReadingAndPlaying, type NowPlayed, type NowReading } from '../db/queries';
 import type { AppEnv } from '../env';
 import { daysBefore } from '../lib/dates';
 import { PROGRESS_PATTERN, progressPercent } from '../lib/progress';
@@ -117,6 +117,13 @@ now.get('/now', async (c) => {
     why && Number.isSafeInteger(refusedId) && refusedId > 0 ? getItem(c.env.DB, refusedId) : null,
   ]);
   const { t } = c.get('i18n');
+  // one person's books together: readers in the order the query first has them — the viewer, then whoever touched a
+  // book last — so the page answers "who is reading what" a person at a time
+  const readers = [...new Set(reading.map((r) => r.readerId))];
+  const byReader = readers.flatMap((id) => reading.filter((r) => r.readerId === id));
+  // and who has nothing open, by name: a member missing from the cards is one with no book open, not one the page
+  // left out. Only with more than one member, and never from a list cut at its limit.
+  const idle = people.length > 1 && reading.length && reading.length < NOW_READING_LIMIT ? people.filter((p) => !readers.includes(p.id)) : [];
   return page(
     c,
     t('now.title'),
@@ -145,11 +152,16 @@ now.get('/now', async (c) => {
           {t('now.reading')}
         </h2>
         {reading.length ? (
-          <ol class="now-list">
-            {reading.map((read) => (
-              <ReadingCard read={read} me={user.id} people={people} />
-            ))}
-          </ol>
+          <>
+            <ol class="now-list">
+              {byReader.map((read) => (
+                <ReadingCard read={read} me={user.id} people={people} />
+              ))}
+            </ol>
+            {idle.length ? (
+              <p class="muted now-idle">{t('now.nothing_open', { names: idle.map((p) => (p.id === user.id ? t('now.you') : p.username)).join(', ') })}</p>
+            ) : null}
+          </>
         ) : (
           <p class="muted">
             <Fill text={t('now.reading_none')} with={{ readNext: <a href="/#read-next">{t('now.read_next')}</a> }} />

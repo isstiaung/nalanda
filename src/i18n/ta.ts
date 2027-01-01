@@ -248,6 +248,7 @@ export const ta: Pack = {
     'now.refused_date': '{item} க்கு விளையாட்டு பதிவாகவில்லை: அந்த நாளில் அது விளையாடப்பட்டிருக்க முடியாது.',
     'now.refused_plays': '{item} க்கு விளையாட்டு பதிவாகவில்லை: இயன்ற அளவு விளையாட்டுகள் பதிவாகியுள்ளன.',
     'now.former_member': 'முன்னாள் உறுப்பினர்',
+    'now.nothing_open': 'இப்போது வாசிப்பில் எதுவும் இல்லை: {names}',
     'progress.page': 'ப.',
     'progress.of': '/',
     'overview.title': 'மேலோட்டம்',

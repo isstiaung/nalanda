@@ -250,6 +250,7 @@ export const en = {
   'now.refused_date': 'No play was logged for {item}: that isn’t a day it could have been played.',
   'now.refused_plays': 'No play was logged for {item}: it holds as many plays as it can.',
   'now.former_member': 'Former member',
+  'now.nothing_open': 'Nothing open just now: {names}',
   'progress.page': 'p.',
   'progress.of': 'of',
   'overview.title': 'Overview',
