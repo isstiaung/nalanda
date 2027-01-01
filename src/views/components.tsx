@@ -546,7 +546,9 @@ export const ReadingSection: FC<{
   error?: string;
   // the error is about the book's missing page count: it links to the edit form, where the count is set (§16 #126)
   errorEdit?: boolean;
-}> = ({ item, reads, entries, today, viewer, people, grouped, error, errorEdit }) => {
+  // the answer to Mark as finished: the section says so once, with a rule drawn under the summary (app.css, §16 #137)
+  justFinished?: boolean;
+}> = ({ item, reads, entries, today, viewer, people, grouped, error, errorEdit, justFinished }) => {
   const i18n = useI18n();
   const { t } = i18n;
   const former = t('plays.former');
@@ -670,7 +672,7 @@ export const ReadingSection: FC<{
   );
 
   return (
-    <div class="detail-section" id="reading">
+    <div class={justFinished ? 'detail-section just-finished' : 'detail-section'} id="reading">
       <p class="eyebrow">{t('nav.reading')}</p>
       {grouped ? (
         <div class="reader reader-self">

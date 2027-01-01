@@ -1315,7 +1315,7 @@ export type NowRefusal = 'page' | 'nolength' | 'full' | 'closed' | 'date' | 'pla
 const landing = (id: number, back: unknown, why?: NowRefusal) =>
   back === 'now' || back === 'home' ? (why ? `/now?refused=${id}&why=${why}` : back === 'now' ? '/now' : '/') : `/items/${id}`;
 
-async function readingResponse(c: Context<AppEnv>, id: number, error?: string, back?: unknown, why?: NowRefusal) {
+async function readingResponse(c: Context<AppEnv>, id: number, error?: string, back?: unknown, why?: NowRefusal, justFinished?: boolean) {
   if (!c.req.header('HX-Request')) return c.redirect(landing(id, back, why));
   let item: Item | null;
   let log: Awaited<ReturnType<typeof readingLog>>;
@@ -1343,6 +1343,7 @@ async function readingResponse(c: Context<AppEnv>, id: number, error?: string, b
           grouped={showsPeople(people, viewer, log)}
           error={error}
           errorEdit={why === 'nolength'}
+          justFinished={justFinished}
         />
       ) : (
         <ReadsByPerson item={item} reads={log.reads} viewer={viewer} people={people} today={todayOf(c)} error={error} />
@@ -1463,7 +1464,7 @@ for (const [action, status] of [
     const problem = readDateProblem({ status, beganOn: null, endedOn });
     if (problem) return readingResponse(c, item.id, refusalText(c.get('i18n'), problem));
     const closed = read !== 'missing' && (await closeRead(c.env.DB, item.id, read.id, status, endedOn, viewerOf(c)));
-    return readingResponse(c, item.id, closed ? undefined : c.get('i18n').t('reading.err_not_open'));
+    return readingResponse(c, item.id, closed ? undefined : c.get('i18n').t('reading.err_not_open'), undefined, undefined, !!closed && status === 'completed');
   });
 }
 

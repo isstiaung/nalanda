@@ -105,6 +105,11 @@
      font size: the same baseline, so a row of controls reads as one level line. (With line-height 1 on buttons and
      1.55 on summaries, or 13px fields beside 12.5px buttons, Chromium rounded their baselines a pixel apart.) */
   --control-h: 32px;
+  /* Motion (§16 #137): little of it, and quick. What enters or answers a press eases out — it moves at once and settles;
+     the drawer has the curve a phone's own sheets have. Colour changes keep the plain `ease`. Nothing a key opens
+     animates (the palette), nothing seen on every page does, and prefers-reduced-motion removes all of it. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --control-text: 13px;
   --sidebar-w: 236px;
 }
@@ -359,7 +364,7 @@ section { margin-bottom: 2rem; }
   cursor: pointer;
   text-decoration: none;
   white-space: nowrap;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease, translate 100ms var(--ease-out);
 }
 @media (hover: hover) and (pointer: fine) { .btn:hover, button:hover, [role='button']:hover { background: var(--surface-2); text-decoration: none; color: var(--ink); } }
 .btn:disabled, button:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -1015,7 +1020,21 @@ html.js .toolbar-filters:not(.open) { display: none; }
 /* Reading progress: indigo, because it is a working state — vermilion stays reserved
    for circulation and danger. The bar is a plain ruled trough, like a ledger column. */
 .progress-track { height: 6px; margin: 0.4rem 0 0.6rem; background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 1px; overflow: hidden; }
-.progress-fill { display: block; height: 100%; background: var(--accent); } /* an <svg>: its width is an attribute, never a style (§16 #118) */
+.progress-fill { display: block; height: 100%; background: var(--accent); transform-origin: left center; transition: transform 500ms var(--ease-out); } /* an <svg>: its width is an attribute, never a style (§16 #118) */
+/* A page just saved: the bar in the section htmx swapped in fills to where the read now is (htmx marks what it adds
+   for one frame). On a page load it is simply there. */
+.htmx-added .progress-fill { transform: scaleX(0); transition: none; }
+/* A book just finished — the one moment here that is marked: a brass rule is drawn under "Finished …", as a ledger's
+   entry is ruled off, and fades. Only in the answer to Mark as finished (.just-finished), never on a later visit;
+   with reduced motion the rule is simply there. */
+.just-finished .reading-summary { position: relative; width: fit-content; }
+.just-finished .reading-summary::after { content: ''; position: absolute; left: 0; right: 0; bottom: -3px; height: 2px; background: var(--brass); transform-origin: left center; animation: ruled-off 2200ms var(--ease-out) both; }
+@keyframes ruled-off {
+  0% { transform: scaleX(0); opacity: 1; }
+  35% { transform: scaleX(1); opacity: 1; }
+  70% { transform: scaleX(1); opacity: 1; }
+  100% { transform: scaleX(1); opacity: 0; }
+}
 .progress-log { list-style: none; padding: 0; margin: 0.7rem 0 0; display: grid; gap: 0.25rem; font-size: 13px; }
 .progress-log li { display: flex; align-items: baseline; gap: 0.6rem; }
 .progress-log li .mono:first-child { min-width: 4.5rem; }
@@ -1263,10 +1282,10 @@ html.js .toolbar-filters:not(.open) { display: none; }
     transform: translateX(-102%);
     /* closed, it's out of the tab order and the accessibility tree — hidden only once the slide has finished */
     visibility: hidden;
-    transition: transform 160ms ease, visibility 0s linear 160ms;
+    transition: transform 200ms var(--ease-drawer), visibility 0s linear 200ms; /* leaving: quicker than it came */
     box-shadow: var(--shadow);
   }
-  body.nav-open .sidebar { transform: translateX(0); visibility: visible; transition: transform 160ms ease, visibility 0s; }
+  body.nav-open .sidebar { transform: translateX(0); visibility: visible; transition: transform 280ms var(--ease-drawer), visibility 0s; }
   /* the drawer is tapped with a thumb: every row a 40px target, its words at a phone's reading size */
   .nav-summary { min-height: 40px; padding: 0 0.6rem; }
   .nav-eyebrow { font-size: 11px; }
@@ -1289,7 +1308,9 @@ html.js .toolbar-filters:not(.open) { display: none; }
      (the icon's lines are 16px wide: (40 − 16) / 2 = 12px of air on each side). */
   #nav-toggle { width: 40px; height: 40px; padding: 0; margin-left: -12px; color: var(--ink); }
   /* the open drawer dims the page behind it; a tap there closes it (app.js) */
-  body.nav-open::after { content: ''; position: fixed; inset: 0; background: rgba(23, 19, 16, 0.35); z-index: 35; }
+  body.nav-open::after { content: ''; position: fixed; inset: 0; background: rgba(23, 19, 16, 0.35); z-index: 35; opacity: 1; transition: opacity 200ms ease; }
+  /* the dimming comes with the drawer, not before it (where @starting-style isn't known, it simply appears) */
+  @starting-style { body.nav-open::after { opacity: 0; } }
   .mobile-bar .mobile-unread { margin-right: 0.35rem; text-decoration: none; }
   .content { padding: 1.1rem 1rem 3rem; }
   .app-status { margin-inline: 1rem; } /* the phone's 16px gutter, as the content's */
@@ -1730,7 +1751,10 @@ form.search-by-reader select { width: auto; margin: 0; max-width: 100%; }
   border-left: 3px solid var(--accent);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
+  transition: opacity 160ms ease, translate 180ms var(--ease-out);
 }
+/* the bar rises into place when the first box is ticked, rather than appearing under the pointer */
+@starting-style { .bulk-bar { opacity: 0; translate: 0 6px; } }
 .bulk-status { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.6rem; min-width: 0; }
 .bulk-count { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent-strong); }
 .bulk-status small { font-family: var(--mono); font-size: 10.5px; }
