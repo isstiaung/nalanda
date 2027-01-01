@@ -110,7 +110,7 @@ describe('selecting items', () => {
     expect(page).toContain(`<input type="hidden" name="back" value="/libraries/${shelf.id}"/>`);
     expect(page).toContain('up to 250 at a time');
     // select all sits in the header, hidden until app.js can make it work
-    expect(page).toContain('<th class="col-pick"><input type="checkbox" data-bulk-all="true" aria-label="Select all on this page" hidden=""/></th>');
+    expect(page).toContain('<th class="col-pick"><input type="checkbox" data-bulk-all="true" aria-label="Select all on this page" class="needs-js"/></th>');
     // the table isn't inside the bar's form: the form comes after it, and holds no checkbox of its own
     const form = page.slice(page.indexOf('<form id="bulk"'), page.indexOf('</form>', page.indexOf('<form id="bulk"')));
     expect(form).not.toContain('bulk-pick');
@@ -122,7 +122,7 @@ describe('selecting items', () => {
     const a = await item(shelf.id, { title: 'Ficciones' });
     const page = await html(admin, `/libraries/${shelf.id}?view=grid`);
     expect(page).toMatch(new RegExp(`</a><label class="pick"><input type="checkbox" class="bulk-pick" name="id" value="${a.id}" form="bulk"`));
-    expect(page).toContain('<label class="bulk-all" hidden=""><input type="checkbox" data-bulk-all="true"/>Select all on this page</label>');
+    expect(page).toContain('<label class="bulk-all needs-js"><input type="checkbox" data-bulk-all="true"/>Select all on this page</label>');
     // the grid's own view survives a bulk action
     expect(page).toContain(`<input type="hidden" name="back" value="/libraries/${shelf.id}?view=grid"/>`);
   });

@@ -40,7 +40,8 @@ describe('where it lives: adding and editing', () => {
     expect((await getItem(env.DB, id))!.location).toBe('Study, 2nd shelf');
 
     const page = await html(asha, `/items/${id}`);
-    expect(page).toContain('<dt>Location</dt><dd>Study, 2nd shelf</dd>');
+    // a link to everything else kept there (§16 #137)
+    expect(page).toContain(`<dt>Location</dt><dd><a href="/libraries/${shelf.id}?q=Study%2C%202nd%20shelf">Study, 2nd shelf</a></dd>`);
 
     const form = await html(asha, `/items/${id}/edit`);
     expect(form).toContain('name="location" value="Study, 2nd shelf"');
@@ -50,7 +51,7 @@ describe('where it lives: adding and editing', () => {
     });
     expect(saved.status).toBe(302);
     expect((await getItem(env.DB, id))!.location).toBe(SECRET);
-    expect(await html(asha, `/items/${id}`)).toContain(`<dd>${SECRET}</dd>`);
+    expect(await html(asha, `/items/${id}`)).toContain(`>${SECRET}</a></dd>`);
 
     await as(asha, `/items/${id}`, { body: { title: 'Piranesi', libraryId: String(shelf.id), mediaType: 'book', location: '   ' } });
     expect((await getItem(env.DB, id))!.location).toBeNull();

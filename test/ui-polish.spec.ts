@@ -92,13 +92,13 @@ describe('primary and secondary buttons', () => {
     expect(loans).toMatch(/<button type="submit" class="btn">\s*Mark returned/);
   });
 
-  it('makes each settings form’s one action primary too — Record, Rename, and the Save buttons', async () => {
+  it('makes each settings form’s one action primary too — Save page, Rename, and the Save buttons', async () => {
     const shelf = await createLibrary(env.DB, 'Books');
     const book = await createItem(env.DB, { libraryId: shelf.id, title: 'A book', mediaType: 'book', copies: 1 });
     const admin = await sessionCookie('admin');
-    // Record is the reading section's action once a read is open; before that, Start reading is (§16 #128)
+    // Save page is the reading section's action once a read is open; before that, Start reading is (§16 #128)
     expect((await plain.postForm(`/items/${book.id}/reads/start`, {}, admin)).status).toBeLessThan(400);
-    expect(await (await plain.get(`/items/${book.id}`, admin)).text()).toMatch(/<button type="submit">\s*Record\s*<\/button>/);
+    expect(await (await plain.get(`/items/${book.id}`, admin)).text()).toMatch(/<button type="submit">\s*Save page\s*<\/button>/);
     const shelfPage = await (await plain.get(`/libraries/${shelf.id}`, admin)).text();
     expect(shelfPage).toContain('<button type="submit">Rename</button>');
     expect(shelfPage).toContain('<button type="submit">Apply</button>'); // the Filters panel's one action (§16 #103)
@@ -478,7 +478,7 @@ describe('a shelf’s Filters', () => {
     await createItem(env.DB, { libraryId: shelf.id, title: 'Piranesi', copies: 1 });
     const html = await (await plain.get(`/libraries/${shelf.id}`, await sessionCookie('member'))).text();
     expect(html).toContain('<div class="data-table item-table selectable">');
-    expect(html).toContain('<th class="col-title">Title</th>');
+    expect(html).toContain(`<th class="col-title"><a href="/libraries/${shelf.id}?sort=title" class="th-sort">Title</a><span class="th-plain">Title</span></th>`);
     expect(html).toContain('<td class="col-title"><span class="cell-title">');
   });
 
@@ -502,7 +502,9 @@ describe('a shelf’s Filters', () => {
     const css = await (await env.ASSETS.fetch('http://assets/app.css')).text();
     expect(css).toContain('.data-table.item-table thead th:not(.col-pick, .col-title) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);');
     const hiding = [...css.matchAll(/([^{}]*)\{[^}]*display:\s*none/g)].map((m) => (m[1] ?? '').trim()).filter((sel) => /item-table/.test(sel) && /\bth\b/.test(sel));
-    expect(hiding).toEqual([]);
+    // the one thing hidden in a header there is its sort link (§16 #137): the name beside it stays, and no link sits unseen
+    expect(hiding.map((sel) => sel.replace(/\/\*[\s\S]*?\*\//g, '').trim())).toEqual(['.data-table.item-table th .th-sort']);
+    expect(css).toContain('.data-table.item-table th .th-plain { display: inline; }');
   });
 });
 
@@ -722,7 +724,7 @@ describe('a shelf of covers, and what waits to be wanted (ARCH.md §16 #128)', (
     expect(await at('')).not.toContain('Save this view as');
     expect(await at('?view=grid')).not.toContain('Save this view as'); // how it is shown is no view to save
     expect(await at('?status=not_started')).toContain('Save this view as');
-    expect(await at('?view=grid')).toMatch(/<button type="button" class="btn pick-mode" data-pick-mode="[^"]*" aria-pressed="false" hidden="">/);
+    expect(await at('?view=grid')).toMatch(/<button type="button" class="btn pick-mode needs-js" data-pick-mode="[^"]*" aria-pressed="false">/);
   });
 
   it('gives a book never started one primary action: Start reading, before the page field', async () => {
@@ -730,7 +732,7 @@ describe('a shelf of covers, and what waits to be wanted (ARCH.md §16 #128)', (
     const book = await createItem(env.DB, { libraryId: shelf.id, title: 'One', copies: 1 });
     const html = await (await plain.get(`/items/${book.id}`, await sessionCookie('member'))).text();
     expect(html).toContain('<button type="submit">Start reading</button>');
-    expect(html).toMatch(/<button type="submit" class="btn">\s*Record/);
+    expect(html).toMatch(/<button type="submit" class="btn">\s*Save page/);
     expect(html).toContain('class="btn want-toggle"');
     expect(html.indexOf('Start reading')).toBeLessThan(html.indexOf('id="reading-page"'));
   });

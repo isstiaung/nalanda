@@ -9,6 +9,7 @@ import {
   deleteLibrary,
   deleteSavedView,
   listItems,
+  listLibraries,
   listPeople,
   listShares,
   MAX_SAVED_VIEWS_PER_SHELF,
@@ -35,6 +36,7 @@ import {
   Pagination,
   PaidTotals,
   shareScopeLabel,
+  type SortColumn,
 } from '../views/components';
 import { BulkBar, BulkNotice } from '../views/bulk';
 import { SpineShelf } from '../views/spines';
@@ -318,6 +320,64 @@ export async function shelfListing(c: Context<AppEnv>, id: number) {
   return { shelves, totals, lib, people, url, savedViews, active, q, items, total, current, pages };
 }
 
+/**
+ * Every shelf's items in one list, by holding (§16 #137): what the Overview's Owned and Not owned open in a household
+ * with more than one shelf — a count that opens what it counted, which no one shelf's page can. Only the holding
+ * filter and pages: a shelf's own page has the rest. In the app only, and four D1 calls of its own whatever its
+ * length: the count, the page of items, the shelves (which the sidebar then uses) and the items' flags.
+ */
+libraries.get('/items', async (c) => {
+  const sp = new URL(c.req.url).searchParams;
+  const holding = sp.get('owned') === '1' ? '1' : sp.get('owned') === '0' ? '0' : '';
+  const pageNum = Number.parseInt(sp.get('page') ?? '1', 10) || 1;
+  const [{ items, total, page: current, pages }, libs] = await Promise.all([
+    listItems(c.env.DB, null, { owned: holding ? holding === '1' : undefined, page: pageNum }),
+    listLibraries(c.env.DB),
+  ]);
+  const { onLoan, wanted, borrowed } = await shelfFlags(c.env.DB, items.map((i) => i.id));
+  const i18n = c.get('i18n');
+  const { t, n } = i18n;
+  const href = (owned: string, page = 1) => {
+    const params = new URLSearchParams();
+    if (owned) params.set('owned', owned);
+    if (page > 1) params.set('page', String(page));
+    const qs = params.toString();
+    return `/items${qs ? `?${qs}` : ''}`;
+  };
+  return page(
+    c,
+    t('everyshelf.title'),
+    <>
+      <div class="page-head">
+        <div>
+          <h1>{t('everyshelf.title')}</h1>
+          <span class="sub">{n('shelf.sub', total, { count: formatCount(total) })}</span>
+        </div>
+      </div>
+      <div class="toolbar">
+        <span class="view-toggle">
+          <a href={href('')} class={holding === '' ? 'active' : undefined} aria-current={holding === '' ? 'page' : undefined}>
+            {t('everyshelf.all')}
+          </a>
+          <a href={href('1')} class={holding === '1' ? 'active' : undefined} aria-current={holding === '1' ? 'page' : undefined}>
+            {t('overview.owned')}
+          </a>
+          <a href={href('0')} class={holding === '0' ? 'active' : undefined} aria-current={holding === '0' ? 'page' : undefined}>
+            {t('overview.not_owned')}
+          </a>
+        </span>
+      </div>
+      {items.length ? (
+        <ItemTable items={items} onLoanIds={onLoan} wantedIds={wanted} borrowedIds={borrowed} libraryNames={new Map(libs.map((s) => [s.id, s.name]))} />
+      ) : (
+        <p class="muted">{t('everyshelf.none')}</p>
+      )}
+      <Pagination page={current} pages={pages} makeHref={(p) => href(holding, p)} />
+    </>,
+    libs, // the sidebar's shelves: read above, not again (§16 #68)
+  );
+});
+
 libraries.get('/libraries/:id', async (c) => {
   const id = Number(c.req.param('id'));
   const listing = await shelfListing(c, id);
@@ -366,6 +426,15 @@ libraries.get('/libraries/:id', async (c) => {
     return `/libraries/${id}${qs ? `?${qs}` : ''}`;
   };
 
+  // a column's header sorts by it, keeping the filters; pressed again, back to the shelf's own order (§16 #137)
+  const sortHref = (sort: SortColumn) => {
+    const params = new URLSearchParams(query);
+    if (q.sort === sort) params.delete('sort');
+    else params.set('sort', sort);
+    const qs = params.toString();
+    return `/libraries/${id}${qs ? `?${qs}` : ''}`;
+  };
+
   const shares = user.role === 'admin' ? await listShares(c.env.DB, id) : [];
   const origin = new URL(c.req.url).origin;
   const i18n = c.get('i18n');
@@ -380,7 +449,13 @@ libraries.get('/libraries/:id', async (c) => {
           <h1>{lib.name}</h1>
           <span class="sub">
             {n('shelf.sub', total, { count: formatCount(total) })}
-            {shares.length ? ` · ${visibilityLabel(i18n, shareVisibility(shares)).toUpperCase()}` : ''}
+            {/* `shares` is an admin's alone (above), and so is the page this opens */}
+            {shares.length ? (
+              <>
+                {' · '}
+                <a href="/shares">{visibilityLabel(i18n, shareVisibility(shares)).toUpperCase()}</a>
+              </>
+            ) : null}
           </span>
         </div>
         <div class="page-actions">
@@ -530,7 +605,7 @@ libraries.get('/libraries/:id', async (c) => {
 
       {items.length ? (
         view === 'table' ? (
-          <ItemTable items={items} onLoanIds={onLoanIds} wantedIds={wantedIds} borrowedIds={borrowedIds} tagsMap={tagsMap} selectable />
+          <ItemTable items={items} onLoanIds={onLoanIds} wantedIds={wantedIds} borrowedIds={borrowedIds} tagsMap={tagsMap} selectable sort={q.sort} sortHref={sortHref} />
         ) : view === 'grid' ? (
           <ItemGrid items={items} onLoanIds={onLoanIds} wantedIds={wantedIds} borrowedIds={borrowedIds} selectable />
         ) : (

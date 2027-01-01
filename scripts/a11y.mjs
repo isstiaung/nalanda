@@ -626,6 +626,7 @@ function pageList(ids) {
     ['Publisher: one publisher', `/publishers/${ids.publisher}`],
     ['Reading goals', '/goals'],
     ['Want list: yours', '/wants'],
+    ['Every shelf, by holding', '/items?owned=1'],
     ['New from your authors', '/discover'],
     ['Quotes: yours', '/quotes'],
     ['Want list: a member\'s', `/wants?member=${ids.raviId}`],
@@ -1023,17 +1024,17 @@ async function interactions(context, ids, variant) {
     await step('Reading', async () => {
       await open(page, `/items/${ids.reading}`);
       await swap('Record, refused', async () => {
-        await reading.getByLabel('Page reached').fill('999999');
-        await reading.getByLabel('Page reached').press('Enter');
+        await reading.getByLabel('Where are you up to?').fill('999999');
+        await reading.getByLabel('Where are you up to?').press('Enter');
       });
       await swap('Record a page', async () => {
-        await reading.getByLabel('Page reached').fill('150');
-        await reading.getByRole('button', { name: 'Record' }).press('Enter');
+        await reading.getByLabel('Where are you up to?').fill('150');
+        await reading.getByRole('button', { name: 'Save page' }).press('Enter');
       });
       // a percentage of its 387 pages, which the server records as a page (§16 #126)
       await swap('Record a percentage', async () => {
-        await reading.getByLabel('Page reached').fill('45%');
-        await reading.getByLabel('Page reached').press('Enter');
+        await reading.getByLabel('Where are you up to?').fill('45%');
+        await reading.getByLabel('Where are you up to?').press('Enter');
       });
       await swap('Remove a page', () => own().locator('.progress-log button', { hasText: 'Remove' }).first().press('Enter'));
       await reading.locator('summary', { hasText: 'Add a past read' }).press('Enter');
@@ -1049,7 +1050,7 @@ async function interactions(context, ids, variant) {
       // the past read just added, deleted (hx-confirm, accepted above) — the last line of the viewer's history
       await own().locator('.read-history > li', { hasText: '2015-05-01' }).locator('summary').press('Enter');
       await swap('Delete a read', () => own().locator('.read-history details[open] button', { hasText: 'Delete this read' }).press('Enter'));
-      await swap('Finish', () => reading.getByRole('button', { name: 'Finish' }).first().press('Enter'));
+      await swap('Finish', () => reading.getByRole('button', { name: 'Mark as finished' }).first().press('Enter'));
       await swap('Read again', () => reading.getByRole('button', { name: /Read again/ }).press('Enter'));
       await swap('Stop', () => reading.getByRole('button', { name: /Stop/ }).first().press('Enter'));
       // an admin moves a finished read of theirs to another member
@@ -1168,7 +1169,7 @@ async function interactions(context, ids, variant) {
       // "Who played?" (§16 #108), opened: every member's boxes and the guest rows, inside the log form
       await page.locator('#plays .play-who > summary').press('Enter');
       await axe(page, where('Play log → Who played? open'), variant.name);
-      await swapPlays('Played', () => plays.getByRole('button', { name: 'Played' }).press('Enter'));
+      await swapPlays('Played', () => plays.getByRole('button', { name: 'Log a play' }).press('Enter'));
       await swapPlays('Remove a play', () => plays.locator('.play-log button', { hasText: 'Remove' }).first().press('Enter'));
     });
 

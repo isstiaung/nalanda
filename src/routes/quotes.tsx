@@ -5,6 +5,7 @@ import { listPeople, quotesOf, QUOTES_PER_PAGE } from '../db/queries';
 import type { AppEnv } from '../env';
 import { ledgerDate } from '../lib/dates';
 import { Cover } from '../views/components';
+import { Fill } from '../views/i18n';
 import { page } from '../views/layout';
 
 const quotes = new Hono<AppEnv>();
@@ -71,7 +72,7 @@ quotes.get('/quotes', async (c) => {
         </ol>
       ) : (
         <p class="muted">
-          {t(mine ? 'quotes.none_yours' : 'quotes.none')}
+          {mine ? <Fill text={t('quotes.none_yours')} with={{ import: <a href="/import">{t('nav.import')}</a> }} /> : t('quotes.none')}
         </p>
       )}
       {pageNum > 1 || more ? (

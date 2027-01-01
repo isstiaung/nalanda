@@ -104,7 +104,7 @@ const LoginForm = ({ error, note, fieldsWrong = true }: { error?: string; note?:
         <label>
           {t('login.username')}
           {/* eslint-disable-next-line no-restricted-syntax -- the login page is one form: its first field is where everyone starts */}
-          <input name="username" required autofocus autocomplete="username" {...invalid(fieldsWrong && error, 'login-error')} />
+          <input name="username" autocapitalize="none" autocorrect="off" spellcheck={false} required autofocus autocomplete="username" {...invalid(fieldsWrong && error, 'login-error')} />
         </label>
         <label>
           {t('login.password')}
@@ -604,7 +604,7 @@ const RecoverForm = ({ username, error, wrong = [] }: { username?: string; error
         <label>
           {t('login.username')}
           {/* eslint-disable-next-line no-restricted-syntax -- the page is one form, opened to do one thing */}
-          <input name="username" value={username ?? ''} required autofocus autocomplete="username" {...at('username')} />
+          <input name="username" autocapitalize="none" autocorrect="off" spellcheck={false} value={username ?? ''} required autofocus autocomplete="username" {...at('username')} />
         </label>
         <label>
           {t('recover.code_label')}
@@ -697,7 +697,7 @@ const SetupForm = ({ error, wrong = [], username }: { error?: string; wrong?: Se
         </label>
         <label>
           {t('login.username')}
-          <input name="username" value={username ?? ''} required autocomplete="username" maxlength={MAX_USERNAME} {...invalid(wrong.includes('username') && error, 'setup-error')} />
+          <input name="username" autocapitalize="none" autocorrect="off" spellcheck={false} value={username ?? ''} required autocomplete="username" maxlength={MAX_USERNAME} {...invalid(wrong.includes('username') && error, 'setup-error')} />
         </label>
         <label>
           {t('login.password')} <small>{t('setup.password_hint')}</small>

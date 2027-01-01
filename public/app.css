@@ -14,6 +14,16 @@
    the brand's नालन्दा. Tamil, which Eczar has no glyphs for, falls through --serif to Tiro Tamil, declared for Tamil's
    range alone — so a Latin heading never reaches it (ARCH.md §16 #93). The ranges are the subsets' own, from the
    packages' CSS. */
+/* Eczar's stand-ins while it loads (§16 #137). Eczar is drawn narrow and tall — a wide ascent and descent, for its
+   Devanagari — so a title set first in a system serif changed width and line box when Eczar arrived: every title
+   nudged, and a long one re-wrapped and moved the buttons under it. These are the system serifs a device has, given
+   Eczar's measure (size-adjust: the ratio of a sample of titles' widths at 600, a title's weight) and its ascent and descent (114.3% and
+   63.4% of the em, divided by the size-adjust, which scales them). Each is a family of its own: one that a device
+   lacks is passed over for the next name in --serif. They stand in only for what Eczar itself draws here and was
+   measured for — its Latin range, at a title's weights: any other script or weight passes them by, to the plain
+   system serif it had before. */
+@font-face { font-family: 'Eczar Fallback Iowan'; src: local('Iowan Old Style Bold'), local('IowanOldStyle-Bold'), local('Iowan Old Style'); font-weight: 600 700; size-adjust: 94.6%; ascent-override: 120.8%; descent-override: 67%; line-gap-override: 0%; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Eczar Fallback Georgia'; src: local('Georgia Bold'), local('Georgia-Bold'), local('Georgia'); font-weight: 600 700; size-adjust: 89%; ascent-override: 128.4%; descent-override: 71.2%; line-gap-override: 0%; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face {
   font-family: 'Eczar';
   font-style: normal;
@@ -88,7 +98,7 @@
   --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
   /* the display stack — kept equal to SERIF_STACK in src/views/layout.tsx, which puts a household's own display font
      in front of it on the pages in that font's language (§16 #96); test/display-font.spec.ts holds the two equal */
-  --serif: 'Eczar', 'Tiro Tamil', 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, ui-serif, serif;
+  --serif: 'Eczar', 'Tiro Tamil', 'Eczar Fallback Iowan', 'Eczar Fallback Georgia', 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, ui-serif, serif;
 
   --radius: 7px;
   --radius-sm: 5px;
@@ -97,6 +107,11 @@
      font size: the same baseline, so a row of controls reads as one level line. (With line-height 1 on buttons and
      1.55 on summaries, or 13px fields beside 12.5px buttons, Chromium rounded their baselines a pixel apart.) */
   --control-h: 32px;
+  /* Motion (§16 #137): little of it, and quick. What enters or answers a press eases out — it moves at once and settles;
+     the drawer has the curve a phone's own sheets have. Colour changes keep the plain `ease`. Nothing a key opens
+     animates (the palette), nothing seen on every page does, and prefers-reduced-motion removes all of it. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --control-text: 13px;
   --sidebar-w: 236px;
 }
@@ -135,9 +150,17 @@
 
 /* display rules on .btn/.tab etc. must never defeat the hidden attribute */
 [hidden] { display: none !important; }
+/* What only a script can work is not shown without one. boot.js sets <html class="js"> before the first paint, so with
+   a script these are laid out from the start: shown later by app.js, they pushed what was under them down as it loaded. */
+html:not(.js) .needs-js { display: none !important; }
 
 /* a tap flashes in the working accent's tint, not the browser's own blue-grey */
 html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: var(--accent-tint); }
+/* A control is never double-tapped to zoom, so the browser need not wait to see whether a second tap follows: the tap
+   acts at once. Pinch-zoom and scrolling are untouched. */
+a, button, summary, label, input, select, textarea, [role='button'] { touch-action: manipulation; }
+/* a held finger presses a button; it doesn't select its label (text that is content stays selectable) */
+button, .btn, [role='button'] { -webkit-user-select: none; user-select: none; }
 
 body {
   margin: 0;
@@ -156,7 +179,7 @@ h3 { font-size: 13.5px; font-weight: 600; }
 h4 { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
 p { margin: 0 0 0.75rem; text-wrap: pretty; } /* no word left alone on a paragraph's last line */
 a { color: var(--accent); text-decoration: none; }
-a:hover { color: var(--accent-strong); text-decoration: underline; text-underline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { a:hover { color: var(--accent-strong); text-decoration: underline; text-underline-offset: 2px; } }
 /* A link inside running text is underlined: indigo against ink is too close to tell apart by colour alone. */
 p:not(.back-link) a:not(.btn):not(.tag) { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 hr { border: none; border-top: 1px solid var(--line); margin: 1.25rem 0; }
@@ -178,7 +201,7 @@ table { border-collapse: collapse; }
 
 .mono { font-family: var(--mono); }
 .muted { color: var(--ink-2); }
-.prewrap { white-space: pre-line; }
+.prewrap { white-space: pre-line; overflow-wrap: anywhere; } /* a pasted address has nowhere else to break */
 .error { color: var(--stamp); }
 
 /* the registrar's eyebrow: small, tracked, mono */
@@ -194,7 +217,9 @@ table { border-collapse: collapse; }
 
 /* ── app shell ────────────────────────────────────────────────────────────── */
 
-.app { display: grid; grid-template-columns: var(--sidebar-w) 1fr; min-height: 100vh; }
+/* dvh after vh: a phone's 100vh is the screen with the browser's bars folded away, taller than what shows while they
+   are out — the drawer's last link (Log out) sat under the toolbar. dvh is what shows; vh stays for a browser without it. */
+.app { display: grid; grid-template-columns: var(--sidebar-w) 1fr; min-height: 100vh; min-height: 100dvh; }
 /* main-column grid item: same min-width hygiene as .content, so unbreakable
    content (long words/URLs) can never widen the column past the viewport */
 .app > div { min-width: 0; }
@@ -209,14 +234,16 @@ table { border-collapse: collapse; }
   position: sticky;
   top: 0;
   height: 100vh;
+  height: 100dvh;
   overflow-y: auto;
+  overscroll-behavior: contain; /* the drawer's scroll ends in the drawer, not in the page behind it */
 }
 
 /* brand block — the śirorekhā: the wordmark hangs from its vermilion headstroke,
    the way Devanagari letters hang from theirs. Doubles as the catalog card's
    red top-rule. It lives here, and only here. */
 .brand { display: block; padding: 0 0.35rem; text-decoration: none; }
-.brand:hover { text-decoration: none; }
+@media (hover: hover) and (pointer: fine) { .brand:hover { text-decoration: none; } }
 .brand-name {
   font-family: var(--serif);
   font-size: 17px;
@@ -257,8 +284,8 @@ table { border-collapse: collapse; }
 }
 .nav-section[open] > .nav-summary { margin: 0; } /* the global details[open] summary rule adds a bottom margin */
 .nav-summary::-webkit-details-marker { display: none; }
-.nav-summary:hover { background: var(--surface-2); }
-.nav-summary:hover .nav-eyebrow { color: var(--ink-2); }
+@media (hover: hover) and (pointer: fine) { .nav-summary:hover { background: var(--surface-2); } }
+@media (hover: hover) and (pointer: fine) { .nav-summary:hover .nav-eyebrow { color: var(--ink-2); } }
 /* the chevron: two borders of a small square, pointing right while closed and down once open */
 .nav-summary::after {
   content: '';
@@ -289,7 +316,7 @@ table { border-collapse: collapse; }
   font-size: 13px;
   text-decoration: none;
 }
-.nav-link:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; }
+@media (hover: hover) and (pointer: fine) { .nav-link:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; } }
 .nav-link.active { background: var(--accent-tint); color: var(--accent-strong); font-weight: 600; }
 .nav-count { font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); }
 /* Unread: indigo, a working signal — vermilion stays for circulation and danger. */
@@ -312,10 +339,10 @@ section { margin-bottom: 2rem; }
 /* topbar (mobile only): the menu, the wordmark (home), and Search and Add at the right */
 .mobile-bar { display: none; }
 .mobile-brand { display: block; color: var(--ink); text-decoration: none; }
-.mobile-brand:hover { color: var(--ink); text-decoration: none; }
+@media (hover: hover) and (pointer: fine) { .mobile-brand:hover { color: var(--ink); text-decoration: none; } }
 .mobile-actions { margin-left: auto; margin-right: -10px; display: flex; align-items: center; gap: 0.15rem; }
 .mobile-action { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: var(--radius-sm); color: var(--ink-2); }
-.mobile-action:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; }
+@media (hover: hover) and (pointer: fine) { .mobile-action:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; } }
 .mobile-action[aria-current='page'] { background: var(--accent-tint); color: var(--accent-strong); }
 .icon { display: block; flex: none; }
 
@@ -339,9 +366,9 @@ section { margin-bottom: 2rem; }
   cursor: pointer;
   text-decoration: none;
   white-space: nowrap;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease, translate 100ms var(--ease-out);
 }
-.btn:hover, button:hover, [role='button']:hover { background: var(--surface-2); text-decoration: none; color: var(--ink); }
+@media (hover: hover) and (pointer: fine) { .btn:hover, button:hover, [role='button']:hover { background: var(--surface-2); text-decoration: none; color: var(--ink); } }
 .btn:disabled, button:disabled { opacity: 0.45; cursor: not-allowed; }
 /* pressed, a control settles a pixel: a touch screen has no hover to say it was hit */
 .btn:active:not(:disabled), button:active:not(:disabled), .mobile-action:active { translate: 0 1px; }
@@ -351,19 +378,19 @@ button[type='submit'], .btn-primary {
   border-color: var(--accent);
   color: var(--accent-ink);
 }
-button[type='submit']:hover, .btn-primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--accent-ink); }
+@media (hover: hover) and (pointer: fine) { button[type='submit']:hover, .btn-primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--accent-ink); } }
 /* A submit marked .btn is a secondary action: without this, button[type='submit'] outranks .btn and fills it indigo. */
 button.btn { background: var(--surface); border-color: var(--line-strong); color: var(--ink); }
-button.btn:hover { background: var(--surface-2); border-color: var(--line-strong); color: var(--ink); }
+@media (hover: hover) and (pointer: fine) { button.btn:hover { background: var(--surface-2); border-color: var(--line-strong); color: var(--ink); } }
 
 .btn-quiet, button.btn-quiet { background: transparent; border-color: transparent; color: var(--ink-2); }
-.btn-quiet:hover { background: var(--surface-2); color: var(--ink); }
+@media (hover: hover) and (pointer: fine) { .btn-quiet:hover { background: var(--surface-2); color: var(--ink); } }
 
 .btn-danger, button.btn-danger { background: transparent; border-color: var(--line-strong); color: var(--stamp); }
-.btn-danger:hover { background: var(--stamp-tint); border-color: var(--stamp); color: var(--stamp); }
+@media (hover: hover) and (pointer: fine) { .btn-danger:hover { background: var(--stamp-tint); border-color: var(--stamp); color: var(--stamp); } }
 
 button.linklike { background: none; border: none; height: auto; line-height: 1; padding: 0.32rem 0.45rem; color: var(--ink-2); font-weight: 400; font-size: 13px; justify-content: flex-start; width: 100%; border-radius: var(--radius-sm); }
-button.linklike:hover { background: var(--surface-2); color: var(--ink); }
+@media (hover: hover) and (pointer: fine) { button.linklike:hover { background: var(--surface-2); color: var(--ink); } }
 
 .inline { display: inline; }
 .inline-form { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
@@ -387,6 +414,9 @@ input, select, textarea {
   height: var(--control-h);
   line-height: normal;
   width: 100%;
+  /* never wider than what holds it: a dropdown takes its width from its longest option — a 64-character username in
+     "move to" made a read's Edit 509px wide, and the whole page scroll sideways on a phone */
+  max-width: 100%;
   margin-top: 0.3rem;
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
@@ -506,6 +536,14 @@ p.error { font-size: 12.5px; color: color-mix(in srgb, var(--stamp) 85%, var(--i
 .stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
 .stat { padding: 0.9rem 1.1rem; border-left: 1px solid var(--line); }
 .stat:first-child { border-left: none; }
+/* a tile that is a link to what it counts: the whole tile is the target; its label turns to the accent under a pointer */
+.stat > span { display: block; }
+a.stat { color: inherit; text-decoration: none; transition: background-color 120ms ease; }
+@media (hover: hover) and (pointer: fine) { a.stat:hover { background: var(--surface-2); color: inherit; text-decoration: none; } a.stat:hover .stat-label { color: var(--accent); } }
+a.stat:active { background: var(--surface-2); }
+a.stat:focus-visible { outline-offset: -2px; }
+/* a count that opens what it counts says so (§16 #137): a tile that is only a figure has no mark */
+a.stat .stat-label::after { content: ' ›'; color: var(--accent); }
 .stat-n { font-family: var(--mono); font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
 .stat-n.warn { color: var(--stamp); }
 .stat-label { font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--ink-3); margin-top: 0.1rem; }
@@ -531,8 +569,8 @@ p.error { font-size: 12.5px; color: color-mix(in srgb, var(--stamp) 85%, var(--i
 }
 .data-table td { padding: 0.45rem 0.75rem; border-bottom: 1px solid var(--line); font-size: 13px; vertical-align: middle; }
 .data-table tbody tr:last-child td { border-bottom: none; }
-.data-table tbody tr:hover { background: color-mix(in srgb, var(--accent-tint) 50%, transparent); } /* half the tint: muted text keeps 4.5:1 */
-.data-table tbody tr:hover > td:first-child { box-shadow: inset 2px 0 0 var(--accent); } /* and an indigo rule marks the row */
+@media (hover: hover) and (pointer: fine) { .data-table tbody tr:hover { background: color-mix(in srgb, var(--accent-tint) 50%, transparent); } } /* half the tint: muted text keeps 4.5:1 */
+@media (hover: hover) and (pointer: fine) { .data-table tbody tr:hover > td:first-child { box-shadow: inset 2px 0 0 var(--accent); } } /* and an indigo rule marks the row */
 .data-table td.num, .data-table td.date { font-family: var(--mono); font-size: 12px; color: var(--ink-2); white-space: nowrap; }
 .data-table .actions-cell { text-align: right; white-space: nowrap; width: 1%; }
 /* row actions stay on one line — the cell is narrow, and a wrapped pair reads as two rows */
@@ -554,9 +592,11 @@ p.error { font-size: 12.5px; color: color-mix(in srgb, var(--stamp) 85%, var(--i
   .data-table.cards table { display: block; }
   .data-table.cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .data-table.cards tbody { display: grid; gap: 0.6rem; }
+  /* a card's first line — what it is about — is its link, the whole line of it (§16 #137): a one-letter title was an 11px target */
+  .data-table.cards td:first-child > a:only-child { display: block; padding-block: 0.3rem; margin-block: -0.3rem; }
   .data-table.cards tr { display: grid; gap: 0.4rem; padding: 0.75rem 0.9rem; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); }
-  .data-table.cards tbody tr:hover { background: var(--surface); }
-  .data-table.cards tbody tr:hover > td:first-child { box-shadow: none; }
+  @media (hover: hover) and (pointer: fine) { .data-table.cards tbody tr:hover { background: var(--surface); } }
+  @media (hover: hover) and (pointer: fine) { .data-table.cards tbody tr:hover > td:first-child { box-shadow: none; } }
   .data-table.cards td,
   .data-table.cards td.num,
   .data-table.cards td.date,
@@ -593,8 +633,19 @@ p.error { font-size: 12.5px; color: color-mix(in srgb, var(--stamp) 85%, var(--i
 .cell-title .thumb { flex: none; width: 28px; height: 42px; border-radius: 3px; object-fit: cover; background: var(--surface-2); box-shadow: 0 0 0 1px var(--line); }
 .cell-title .thumb-fallback { flex: none; width: 28px; height: 42px; border-radius: 3px; background: var(--surface-2); box-shadow: 0 0 0 1px var(--line); display: flex; align-items: center; justify-content: center; font-size: 13px; }
 .cell-title .t { min-width: 0; }
+/* The title's link covers the cover beside it and the author under it (§16 #137): the whole cell opens the item, not
+   the title's letters alone — a one-letter title was an 11px target. */
+.cell-title { position: relative; }
+/* a shelf's column headers sort (§16 #137): the link keeps the header's own look, and an arrow says which way */
+.data-table th .th-sort { color: inherit; }
+.data-table th .th-plain { display: none; }
+.data-table th[aria-sort] .th-sort { color: var(--ink); }
+.data-table th[aria-sort='ascending'] .th-sort::after { content: ' ↑'; }
+.data-table th[aria-sort='descending'] .th-sort::after { content: ' ↓'; }
+@media (hover: hover) and (pointer: fine) { .data-table th .th-sort:hover { color: var(--accent); } }
+.cell-title .t a::after { content: ''; position: absolute; inset: 0; }
 .cell-title .t a { color: var(--ink); font-weight: 600; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cell-title .t a:hover { color: var(--accent); }
+@media (hover: hover) and (pointer: fine) { .cell-title .t a:hover { color: var(--accent); } }
 .cell-title .t small { color: var(--ink-2); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── pills & chips ────────────────────────────────────────────────────────── */
@@ -634,13 +685,16 @@ html[data-hide-cols~="holding"] .col-holding,
 html[data-hide-cols~="tags"] .col-tags,
 html[data-hide-cols~="acc"] .col-acc { display: none; }
 
+/* A pill that is a link (§16 #137): a status opens its shelf filtered to it, Lent opens Loans. It keeps the pill's own
+   colours; a pointer that can hover sees it answer. */
+@media (hover: hover) and (pointer: fine) { a.pill:hover { border-color: var(--accent); color: var(--accent); } a.pill.lent:hover { border-color: var(--stamp); color: var(--stamp); background: var(--stamp-tint); } a.pill.overdue:hover { border-color: var(--stamp); color: var(--surface); } }
 .pill-btn { cursor: pointer; height: auto; line-height: inherit; } /* a <button> pill sizes like any other pill, not like a 30px button */
-.pill-btn:hover { border-color: var(--accent); color: var(--accent); }
-.pill.done.pill-btn:hover { border-color: var(--accent-strong); color: var(--accent-strong); }
+@media (hover: hover) and (pointer: fine) { .pill-btn:hover { border-color: var(--accent); color: var(--accent); } }
+@media (hover: hover) and (pointer: fine) { .pill.done.pill-btn:hover { border-color: var(--accent-strong); color: var(--accent-strong); } }
 /* In a list the usual answers — unread, completed, owned — are plain words, so the pills left are the exceptions
    (§16 #132). Owned is still a button: underlined under a pointer, ringed by the keyboard's focus. */
 .item-table :is(.col-status .pill[class='pill'], .col-status .pill.done, .col-holding .pill.done) { padding-inline: 0; border-color: transparent; background: none; color: var(--ink-2); font-weight: 500; }
-.item-table .col-holding .pill.done.pill-btn:hover { color: var(--accent-strong); text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) { .item-table .col-holding .pill.done.pill-btn:hover { color: var(--accent-strong); text-decoration: underline; text-underline-offset: 3px; } }
 
 .tag {
   display: inline-block;
@@ -658,7 +712,7 @@ html[data-hide-cols~="acc"] .col-acc { display: none; }
   max-width: 100%;
   overflow-wrap: anywhere;
 }
-a.tag:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+@media (hover: hover) and (pointer: fine) { a.tag:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; } }
 .data-table .tag { white-space: nowrap; } /* in a table's column a chip stays one line: the table scrolls in its own frame */
 .tag-cloud { line-height: 2.1; }
 
@@ -674,7 +728,7 @@ a.tag:hover { border-color: var(--accent); color: var(--accent); text-decoration
 
 .item-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 1.1rem 1rem; }
 .item-card { display: flex; flex-direction: column; gap: 0.4rem; text-decoration: none; color: var(--ink); }
-.item-card:hover { text-decoration: none; color: var(--ink); }
+@media (hover: hover) and (pointer: fine) { .item-card:hover { text-decoration: none; color: var(--ink); } }
 .item-cover { aspect-ratio: 2 / 3; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-2); box-shadow: 0 0 0 1px var(--line); transition: transform 120ms ease, box-shadow 120ms ease; }
 @media (hover: hover) and (pointer: fine) {
   .item-card:hover .item-cover { transform: translateY(-2px); box-shadow: var(--shadow), 0 0 0 1px var(--line-strong); }
@@ -744,7 +798,9 @@ a.tag:hover { border-color: var(--accent); color: var(--accent); text-decoration
   text-decoration: none;
   transition: transform 120ms ease, background-color 200ms ease, color 200ms ease;
 }
-.spine:hover, .spine:focus-visible { color: var(--spine-ink); text-decoration: none; transform: translateY(-4px); }
+.spine:focus-visible { color: var(--spine-ink); text-decoration: none; transform: translateY(-4px); }
+/* the lift under a pointer only: a tapped spine would stay lifted on a phone, where a tap leaves :hover behind */
+@media (hover: hover) and (pointer: fine) { .spine:hover { color: var(--spine-ink); text-decoration: none; transform: translateY(-4px); } }
 /* a ring in two colours, so it shows against any spine and any neighbour: ink, then paper outside it */
 .spine:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; box-shadow: 0 0 0 5px var(--paper); z-index: 1; }
 .spine-title { flex: 1 1 auto; min-height: 0; max-height: 100%; writing-mode: vertical-rl; text-orientation: sideways; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; line-height: 1.25; letter-spacing: 0.01em; }
@@ -841,7 +897,7 @@ html.js .toolbar-filters:not(.open) { display: none; }
   white-space: nowrap;
   cursor: pointer;
 }
-.filter-options label:hover { border-color: var(--accent); color: var(--ink); }
+@media (hover: hover) and (pointer: fine) { .filter-options label:hover { border-color: var(--accent); color: var(--ink); } }
 .filter-options label:has(input:checked) { border-color: var(--accent); background: var(--accent-tint); color: var(--accent-strong); }
 .filter-options input[type='checkbox'] { margin: 0; }
 .filter-fields { display: grid; gap: 0.9rem; align-content: start; }
@@ -923,12 +979,12 @@ html.js .toolbar-filters:not(.open) { display: none; }
 .view-toggle a:focus-visible, .tab-bar .tab:focus-visible { outline-offset: -3px; }
 .view-toggle a + a { border-left: 1px solid var(--line-strong); }
 .view-toggle a.active { background: var(--accent-tint); color: var(--accent-strong); font-weight: 600; }
-.view-toggle a:hover { text-decoration: none; color: var(--ink); }
+@media (hover: hover) and (pointer: fine) { .view-toggle a:hover { text-decoration: none; color: var(--ink); } }
 
 .pagination { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; margin: 1rem 0; font-family: var(--mono); font-size: 11.5px; }
 /* Previous and Next: buttons to press, not words to find — the page count between them stays the registrar's mono */
 .pagination a { display: inline-flex; align-items: center; height: var(--control-h); padding: 0 0.8rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font-family: var(--sans); font-size: var(--control-text); font-weight: 600; line-height: normal; }
-.pagination a:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; }
+@media (hover: hover) and (pointer: fine) { .pagination a:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; } }
 
 /* ── item detail ──────────────────────────────────────────────────────────── */
 
@@ -953,6 +1009,10 @@ html.js .toolbar-filters:not(.open) { display: none; }
    column can shrink to the screen too */
 :is(.item-head, .item-detail-body) hgroup :is(h1, p) { overflow-wrap: anywhere; }
 :is(.item-head, .item-detail-body) hgroup p { color: var(--ink-2); font-size: 14.5px; margin: 0.15rem 0 0; }
+:is(.item-head, .item-detail-body) hgroup p.item-shelf { font-size: 10.5px; margin: 0 0 0.35rem; } /* the shelf it is on, a link back to it */
+.cover-link { display: block; cursor: zoom-in; }
+.form-end { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.props dd a.rating { text-decoration: none; }
 
 .props { display: grid; grid-template-columns: 130px minmax(0, 1fr); border-top: 1px solid var(--line); margin: 1rem 0; }
 .props dt {
@@ -973,6 +1033,10 @@ html.js .toolbar-filters:not(.open) { display: none; }
 .props-group { display: contents; }
 
 .detail-section { margin-top: 1.4rem; }
+/* What is done with an item comes first (§16 #137): its reading or its plays, then lending, under the title and
+   above the ledger's rows — on a phone that is the first screen, within a thumb's reach. */
+.item-actions { margin: 0.5rem 0 1.5rem; }
+.item-actions > :first-child { margin-top: 0; }
 /* the item page's prose — description, review, notes — keeps a reading measure on a wide screen */
 .item-detail-body .prewrap { max-width: 72ch; }
 .detail-section .eyebrow { margin-bottom: 0.35rem; }
@@ -980,7 +1044,21 @@ html.js .toolbar-filters:not(.open) { display: none; }
 /* Reading progress: indigo, because it is a working state — vermilion stays reserved
    for circulation and danger. The bar is a plain ruled trough, like a ledger column. */
 .progress-track { height: 6px; margin: 0.4rem 0 0.6rem; background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 1px; overflow: hidden; }
-.progress-fill { display: block; height: 100%; background: var(--accent); } /* an <svg>: its width is an attribute, never a style (§16 #118) */
+.progress-fill { display: block; height: 100%; background: var(--accent); transform-origin: left center; transition: transform 500ms var(--ease-out); } /* an <svg>: its width is an attribute, never a style (§16 #118) */
+/* A page just saved: the bar in the section htmx swapped in fills to where the read now is (htmx marks what it adds
+   for one frame). On a page load it is simply there. */
+.htmx-added .progress-fill { transform: scaleX(0); transition: none; }
+/* A book just finished — the one moment here that is marked: a brass rule is drawn under "Finished …", as a ledger's
+   entry is ruled off, and fades. Only in the answer to Mark as finished, under the summary of the reader whose read it was, never on a later visit;
+   with reduced motion the rule is simply there. */
+.reading-summary.just-finished { position: relative; width: fit-content; }
+.reading-summary.just-finished::after { content: ''; position: absolute; left: 0; right: 0; bottom: -3px; height: 2px; background: var(--brass); transform-origin: left center; animation: ruled-off 2200ms var(--ease-out) both; }
+@keyframes ruled-off {
+  0% { transform: scaleX(0); opacity: 1; }
+  35% { transform: scaleX(1); opacity: 1; }
+  70% { transform: scaleX(1); opacity: 1; }
+  100% { transform: scaleX(1); opacity: 0; }
+}
 .progress-log { list-style: none; padding: 0; margin: 0.7rem 0 0; display: grid; gap: 0.25rem; font-size: 13px; }
 .progress-log li { display: flex; align-items: baseline; gap: 0.6rem; }
 .progress-log li .mono:first-child { min-width: 4.5rem; }
@@ -1027,7 +1105,7 @@ html.js .toolbar-filters:not(.open) { display: none; }
   background: var(--surface);
   color: var(--ink-2);
 }
-.series-strip a.vol:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+@media (hover: hover) and (pointer: fine) { .series-strip a.vol:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; } }
 .series-strip .vol.finished { border-color: var(--accent); color: var(--accent); background: var(--accent-tint); }
 .series-strip .vol.current { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .series-strip .vol.missing { border-style: dashed; background: transparent; color: var(--ink-3); }
@@ -1060,7 +1138,7 @@ html.js .toolbar-filters:not(.open) { display: none; }
 
 /* ── add flow ─────────────────────────────────────────────────────────────── */
 
-.tab-bar { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); overflow: hidden; margin-bottom: 1.25rem; }
+.tab-bar { display: inline-flex; max-width: 100%; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); overflow: hidden; overflow-x: auto; margin-bottom: 1.25rem; } /* with text set large it scrolls in its frame, never the page */
 .tab-bar .tab { border: none; border-radius: 0; background: var(--surface); color: var(--ink-2); height: 32px; font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; }
 .tab-bar .tab + .tab { border-left: 1px solid var(--line-strong); }
 .tab-bar .tab.active { background: var(--accent-tint); color: var(--accent-strong); }
@@ -1076,7 +1154,7 @@ html.js .toolbar-filters:not(.open) { display: none; }
 .candidate-body small { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.03em; }
 /* a result the catalog already has: a pill on a line of its own, opening that item */
 .candidate-body .in-catalog { display: block; width: fit-content; margin-top: 0.35rem; text-decoration: none; }
-.candidate-body .in-catalog:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+@media (hover: hover) and (pointer: fine) { .candidate-body .in-catalog:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; } }
 .candidate-save { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.65rem; }
 #tab-search .inline-form input[type='search'] { flex: 1 1 16rem; }
 /* the typed-barcode field: its label beside it, wrapping under it on a phone */
@@ -1103,7 +1181,7 @@ html.js .toolbar-filters:not(.open) { display: none; }
 
 /* ── auth (login / setup / account) ───────────────────────────────────────── */
 
-.auth-shell { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 1.5rem; background: var(--paper); }
+.auth-shell { min-height: 100vh; min-height: 100svh; display: flex; align-items: center; justify-content: center; padding: 1.5rem; background: var(--paper); }
 .auth-card { width: 100%; max-width: 380px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 1.75rem 1.75rem 1.5rem; box-shadow: var(--shadow); }
 .auth-card .brand-name { font-size: 15px; }
 .auth-card .brand { margin-bottom: 1.25rem; padding: 0; }
@@ -1228,10 +1306,10 @@ html.js .toolbar-filters:not(.open) { display: none; }
     transform: translateX(-102%);
     /* closed, it's out of the tab order and the accessibility tree — hidden only once the slide has finished */
     visibility: hidden;
-    transition: transform 160ms ease, visibility 0s linear 160ms;
+    transition: transform 200ms var(--ease-drawer), visibility 0s linear 200ms; /* leaving: quicker than it came */
     box-shadow: var(--shadow);
   }
-  body.nav-open .sidebar { transform: translateX(0); visibility: visible; transition: transform 160ms ease, visibility 0s; }
+  body.nav-open .sidebar { transform: translateX(0); visibility: visible; transition: transform 280ms var(--ease-drawer), visibility 0s; }
   /* the drawer is tapped with a thumb: every row a 40px target, its words at a phone's reading size */
   .nav-summary { min-height: 40px; padding: 0 0.6rem; }
   .nav-eyebrow { font-size: 11px; }
@@ -1254,7 +1332,9 @@ html.js .toolbar-filters:not(.open) { display: none; }
      (the icon's lines are 16px wide: (40 − 16) / 2 = 12px of air on each side). */
   #nav-toggle { width: 40px; height: 40px; padding: 0; margin-left: -12px; color: var(--ink); }
   /* the open drawer dims the page behind it; a tap there closes it (app.js) */
-  body.nav-open::after { content: ''; position: fixed; inset: 0; background: rgba(23, 19, 16, 0.35); z-index: 35; }
+  body.nav-open::after { content: ''; position: fixed; inset: 0; background: rgba(23, 19, 16, 0.35); z-index: 35; opacity: 1; transition: opacity 200ms ease; }
+  /* the dimming comes with the drawer, not before it (where @starting-style isn't known, it simply appears) */
+  @starting-style { body.nav-open::after { opacity: 0; } }
   .mobile-bar .mobile-unread { margin-right: 0.35rem; text-decoration: none; }
   .content { padding: 1.1rem 1rem 3rem; }
   .app-status { margin-inline: 1rem; } /* the phone's 16px gutter, as the content's */
@@ -1295,7 +1375,7 @@ html.js .toolbar-filters:not(.open) { display: none; }
   .cell-title { max-width: 11rem; }
   .data-table .sub-settings select { max-width: 7.5rem; }
   /* Members: a display-name box narrow enough that Reset password and Remove stay on the phone's screen */
-  .data-table .display-name-form input { width: 6.5rem; }
+  .data-table .display-name-form input { width: min(6.5rem, 28vw); }
   .data-table .sub-settings input[type='number'] { width: 4.25rem; }
   /* columns already hidden on a phone have nothing to toggle */
   #columns-menu label:has(> [data-col='type'], > [data-col='shelf'], > [data-col='year'], > [data-col='completed'], > [data-col='tags'], > [data-col='acc']) { display: none; }
@@ -1428,7 +1508,10 @@ details.thread::after { content: none; }
 .comment-meta .inline { display: inline; margin-left: 0.45rem; }
 .comment-meta .mono { white-space: nowrap; }
 button.comment-delete, button.progress-delete { height: auto; line-height: 1; padding: 0; border: none; background: none; font-size: 11.5px; font-weight: 400; color: var(--ink-3); text-decoration: underline; text-underline-offset: 2px; }
-button.comment-delete:hover, button.progress-delete:hover { background: none; color: var(--stamp); }
+@media (hover: hover) and (pointer: fine) { button.comment-delete:hover, button.progress-delete:hover { background: none; color: var(--stamp); } }
+/* Under a finger these take a press from further out (§16 #137): a 12px-high word that deletes was too easy to miss.
+   The padding is taken back by the margin, so no row changes height. */
+@media (pointer: coarse) { button.comment-delete, button.progress-delete { padding: 0.375rem 0.75rem; margin: -0.375rem -0.75rem; } } /* 24px high: a log's rows are 25px apart, and one row's must not reach the next's */
 .comment .prewrap { margin: 0.15rem 0 0; font-size: 13px; overflow-wrap: anywhere; }
 .comment-form { display: grid; gap: 0.4rem; margin: 0.5rem 0 0.3rem; }
 .comment-form textarea { margin: 0; min-height: 3.2rem; }
@@ -1493,7 +1576,7 @@ details.recommend > summary { font-size: 12.5px; }
 .notifications { list-style: none; padding: 0; margin: 0 0 1.25rem; display: grid; gap: 0; border-top: 1px solid var(--line); }
 .notifications li { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: 0.6rem 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
 .notifications li a { position: relative; padding-left: 1rem; color: var(--ink); text-decoration: none; } /* read and unread text start at one edge */
-.notifications li a:hover { text-decoration: underline; }
+@media (hover: hover) and (pointer: fine) { .notifications li a:hover { text-decoration: underline; } }
 .notifications li.unread a::before { content: ''; position: absolute; left: 0; top: 0.55em; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .notifications li .mono { flex-shrink: 0; font-size: 11.5px; }
 
@@ -1505,8 +1588,14 @@ details.recommend > summary { font-size: 12.5px; }
 .status-pills { display: inline-flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
 .reading-summary { margin: 0 0 0.4rem; font-size: 13.5px; }
 .read-actions { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin: 0.6rem 0 0; }
+/* A read in progress (§16 #137) asks two things, each in words: where you are up to — the field, its unit and Save page
+   on one line, the hint under them — and, set apart below, whether the read is over. One primary button in the block. */
+.reading-ask, .read-close-ask { flex-basis: 100%; margin: 0; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.reading-page-form { margin-top: 0.7rem; }
+.reading-page-form > small { flex-basis: 100%; order: 1; }
+.read-actions:has(> .read-close-ask) { margin-top: 0.9rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
 .read-history-head { margin-top: 1rem; }
-.read-history { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.3rem; font-size: 13px; border-top: 1px solid var(--line); }
+.read-history { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.3rem; font-size: 13px; border-top: 1px solid var(--line); }
 .read-history > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.8rem; padding: 0.4rem 0 0; }
 .read-history > li > .mono:first-child { min-width: 2.2rem; color: var(--ink-3); }
 /* a read's Edit is a quiet link on its own line of the history, opening the form beneath it */
@@ -1514,10 +1603,10 @@ details.read-edit { border: none; background: none; padding: 0; margin: 0; }
 details.read-edit::after { content: none; }
 details.read-edit > summary { list-style: none; font-size: 11.5px; font-weight: 400; color: var(--ink-3); text-decoration: underline; text-underline-offset: 2px; }
 details.read-edit > summary::-webkit-details-marker { display: none; }
-details.read-edit > summary:hover { color: var(--accent); }
-details.read-edit[open] { flex-basis: 100%; padding: 0.3rem 0 0.5rem; }
+@media (hover: hover) and (pointer: fine) { details.read-edit > summary:hover { color: var(--accent); } }
+details.read-edit[open] { flex-basis: 100%; min-width: 0; max-width: 100%; padding: 0.3rem 0 0.5rem; } /* min-width: a flex item is otherwise as wide as its widest field */
 details.read-edit[open] > summary { margin-bottom: 0.45rem; }
-.inline-form label.read-date { gap: 0.35rem; font-size: 12px; color: var(--ink-2); } /* a read's Began and Ended, named beside each field */
+.inline-form label.read-date { gap: 0.35rem; font-size: 12px; color: var(--ink-2); max-width: 100%; flex-wrap: wrap; } /* a read's Began and Ended, named beside each field */
 /* each form an edit holds (a review's Save, then Delete, then Move) sits clear of the one above */
 details.read-edit form + form { margin-top: 0.4rem; }
 details.read-add { margin-top: 0.7rem; }
@@ -1533,7 +1622,7 @@ details.read-add { margin-top: 0.7rem; }
 .reader.reader-self { margin-top: 0.2rem; padding-top: 0; border-top: none; }
 .reader + .reader { margin-top: 1.1rem; }
 .reader-name { font-family: var(--mono); font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; color: var(--ink); margin: 0 0 0.35rem; overflow-wrap: anywhere; }
-.reader-self > .reader-name { color: var(--accent); }
+.reader-self > .reader-name { color: var(--ink); } /* as above: not a link, so not a link's colour */
 .reader .read-history { margin-top: 0.4rem; }
 .member-reviews { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.8rem; }
 .member-reviews > li { padding-top: 0.55rem; border-top: 1px solid var(--line); min-width: 0; }
@@ -1587,7 +1676,7 @@ form.search-by-reader select { width: auto; margin: 0; max-width: 100%; }
 .read-next-cover .cover-fallback { font-size: 1.8rem; }
 .read-next-body { min-width: 0; }
 .read-next-title { display: block; color: var(--ink); font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
-.read-next-title:hover { color: var(--accent); }
+@media (hover: hover) and (pointer: fine) { .read-next-title:hover { color: var(--accent); } }
 .read-next-by { margin: 0.15rem 0 0; color: var(--ink-2); font-size: 12.5px; overflow-wrap: anywhere; }
 .read-next-line { display: flex; flex-wrap: wrap; gap: 0.15rem 0.5rem; align-items: center; margin: 0.35rem 0 0; }
 .read-next .read-actions { gap: 0.5rem; margin-top: 0.8rem; }
@@ -1615,7 +1704,7 @@ form.search-by-reader select { width: auto; margin: 0; max-width: 100%; }
 .game-thumb .cover-fallback { font-size: 1.2rem; }
 .game-body { min-width: 0; }
 .game-title { display: block; color: var(--ink); font-size: 14px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
-.game-title:hover { color: var(--accent); }
+@media (hover: hover) and (pointer: fine) { .game-title:hover { color: var(--accent); } }
 .game-by { display: block; margin-top: 0.1rem; color: var(--ink-2); font-size: 12px; overflow-wrap: anywhere; }
 .game-facts { display: flex; flex-wrap: wrap; gap: 0.15rem 0.9rem; margin: 0.3rem 0 0; font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); }
 .game-facts .missing { color: var(--ink-3); font-style: italic; }
@@ -1655,6 +1744,7 @@ form.search-by-reader select { width: auto; margin: 0; max-width: 100%; }
 .pick input { margin: 0; width: 16px; height: 16px; }
 .pick-tools { display: flex; align-items: center; gap: 0.5rem 0.9rem; flex-wrap: wrap; margin: 0 0 0.75rem; }
 .pick-tools:not(:has(> :not([hidden]))) { margin: 0; }
+html:not(.js) .pick-tools:not(:has(> :not(.needs-js))) { margin: 0; } /* without script its tools are away: no gap for them */
 .pick-tools .bulk-all { margin: 0; }
 /* A cover is the thing to look at, so its checkbox waits to be wanted: with a mouse, for the pointer or the keyboard to
    reach the card, or for any other to be ticked. It fades rather than leaves, so Tab still finds it. */
@@ -1689,7 +1779,10 @@ form.search-by-reader select { width: auto; margin: 0; max-width: 100%; }
   border-left: 3px solid var(--accent);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
+  transition: opacity 160ms ease, translate 180ms var(--ease-out);
 }
+/* the bar rises into place when the first box is ticked, rather than appearing under the pointer */
+@starting-style { .bulk-bar { opacity: 0; translate: 0 6px; } }
 .bulk-status { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.6rem; min-width: 0; }
 .bulk-count { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent-strong); }
 .bulk-status small { font-family: var(--mono); font-size: 10.5px; }
@@ -1737,7 +1830,7 @@ button.bulk-clear { height: 24px; padding: 0 0.45rem; font-weight: 400; }
 .play-won { font-family: var(--mono); font-size: 11px; color: var(--ink-2); }
 /* Players and Remove keep the row's right edge, on the date's line or under a long list of names */
 .play-edit { margin-left: auto; font-size: 11.5px; color: var(--ink-3); }
-.play-edit:hover { color: var(--accent); }
+@media (hover: hover) and (pointer: fine) { .play-edit:hover { color: var(--accent); } }
 .play-who { flex: 1 1 100%; margin-top: 0.3rem; font-size: 13px; }
 .play-who > summary { cursor: pointer; width: fit-content; color: var(--ink-2); font-size: 12.5px; }
 .players-fields { margin: 0.5rem 0 0; padding: 0; border: 0; min-width: 0; }
@@ -1833,7 +1926,7 @@ details.tracklist summary .mono { font-weight: 400; font-size: 11px; }
 /* the + or ✓ takes the button's own ink: in indigo it vanished into the filled button */
 .want-toggle > span { font-family: var(--mono); color: inherit; }
 button.want-toggle.on { background: var(--accent-tint); border-color: var(--accent); color: var(--accent-strong); }
-button.want-toggle.on:hover { background: var(--accent-tint); border-color: var(--accent-strong); color: var(--accent-strong); }
+@media (hover: hover) and (pointer: fine) { button.want-toggle.on:hover { background: var(--accent-tint); border-color: var(--accent-strong); color: var(--accent-strong); } }
 .want-note { font-size: 12px; overflow-wrap: anywhere; }
 a.want-note { text-decoration: underline; text-underline-offset: 2px; }
 
@@ -1841,7 +1934,7 @@ a.want-note { text-decoration: underline; text-underline-offset: 2px; }
 .buy-links > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.8rem; min-width: 0; }
 .buy-link { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.5rem; min-width: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .buy-link small { font-size: 11px; font-weight: 400; color: var(--ink-3); }
-.buy-link:hover small { color: var(--accent); }
+@media (hover: hover) and (pointer: fine) { .buy-link:hover small { color: var(--accent); } }
 .buy-links.editable > li { padding: 0.3rem 0; border-bottom: 1px solid var(--line); }
 .buy-links.editable > li:first-child { border-top: 1px solid var(--line); }
 .buy-form input[name='label'] { flex: 0 1 11rem; min-width: 0; }
@@ -1854,7 +1947,7 @@ a.want-note { text-decoration: underline; text-underline-offset: 2px; }
 .want-cover .cover-fallback { font-size: 1.5rem; }
 .want-body { min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
 .want-title { color: var(--ink); font-weight: 600; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
-.want-title:hover { color: var(--accent); }
+@media (hover: hover) and (pointer: fine) { .want-title:hover { color: var(--accent); } }
 .want-creators { color: var(--ink-2); font-size: 12px; overflow-wrap: anywhere; }
 .want-body .mline { display: flex; flex-wrap: wrap; gap: 0.15rem 0.5rem; align-items: center; margin-top: 0.15rem; }
 .want-body .buy-links { margin-top: 0.4rem; }
@@ -1970,7 +2063,7 @@ a.want-note { text-decoration: underline; text-underline-offset: 2px; }
 .cover-photo > summary::-webkit-details-marker { display: none; }
 .cover-photo > summary::before { content: ''; flex: none; width: 5px; height: 5px; margin-left: 2px; border-right: 1.5px solid var(--ink-3); border-bottom: 1.5px solid var(--ink-3); transform: rotate(-45deg); transition: transform 120ms ease; }
 .cover-photo[open] > summary::before { transform: rotate(45deg); }
-.cover-photo > summary:hover { color: var(--ink); }
+@media (hover: hover) and (pointer: fine) { .cover-photo > summary:hover { color: var(--ink); } }
 .cover-photo[open] > summary { margin-bottom: 0.5rem; }
 .cover-photo form { display: grid; gap: 0.5rem; }
 .cover-photo label { font-size: 12.5px; margin: 0; }
@@ -2076,12 +2169,15 @@ h2.koreader-books { margin-top: 1.5rem; }
 .now-cover .cover-fallback { font-size: 1.6rem; }
 .now-body { min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
 .now-title { color: var(--ink); font-weight: 600; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
-.now-title:hover { color: var(--accent); }
+@media (hover: hover) and (pointer: fine) { .now-title:hover { color: var(--accent); } }
 .now-creators { color: var(--ink-2); font-size: 12px; overflow-wrap: anywhere; }
 .now-body .mline { display: flex; flex-wrap: wrap; gap: 0.15rem 0.6rem; align-items: baseline; margin-top: 0.15rem; }
 .now-body .mline small { font-size: 11.5px; }
 /* whose read: the working accent, a name not a state */
-.now-reader { font-weight: 600; color: var(--accent-strong); }
+.now-reader { font-weight: 600; color: var(--ink); } /* ink: a name here is a label, and the accent is a link's (§16 #137) */
+/* a long username breaks rather than push the card past a narrow phone's edge */
+.now-body .mline > .now-reader { min-width: 0; overflow-wrap: anywhere; }
+.now-idle { margin: 0.75rem 0 0; font-size: 12.5px; overflow-wrap: anywhere; }
 .now-body > p { margin: 0.35rem 0 0; font-size: 12.5px; }
 .now-body > .progress-track { margin: 0.3rem 0 0; }
 .now-action { margin-top: 0.6rem; }
@@ -2134,7 +2230,14 @@ h2.koreader-books { margin-top: 1.5rem; }
   .data-table.item-table td.col-pick { position: absolute; left: 0.75rem; top: 50%; translate: 0 -50%; }
   .item-table .col-pick input { width: 20px; height: 20px; }
   .data-table.item-table td.col-title { flex: 1 1 100%; min-width: 0; }
-  .item-table .cell-title { max-width: none; }
+  /* …and in a phone's list it covers the row: the card is the target. What else can be pressed in it — the pick box,
+     the Holding toggle — sits above the link; a status or Lent pill under it opens the item like the rest. */
+  .item-table .cell-title { max-width: none; position: static; }
+  /* a phone's list sorts from Filters: the headers are names only, so no link sits unseen in a header moved off screen */
+  .data-table.item-table th .th-sort { display: none; }
+  .data-table.item-table th .th-plain { display: inline; }
+  .data-table.item-table td.col-pick { z-index: 1; }
+  .item-table .col-holding .pill-btn { position: relative; z-index: 1; }
   .item-table .cell-title :is(.thumb, .thumb-fallback) { position: absolute; left: calc(0.75rem + var(--pick-w)); top: 0.65rem; width: var(--thumb-w); height: calc(var(--thumb-w) * 1.5); }
   .item-table .cell-title .t a { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 15px; line-height: 1.3; }
   .item-table .cell-title .t small { font-size: 13px; }
@@ -2142,7 +2245,7 @@ h2.koreader-books { margin-top: 1.5rem; }
   .item-table td.col-rating:not(:has(.rating)) { display: none; }
   .item-table td.col-holding.owned-only { display: none; } /* marked as rendered: a toggle a tap swaps in stays in sight */
   .item-table tbody tr:hover > td:first-child, .item-table tbody tr:has(.bulk-pick:checked) > td:first-child { box-shadow: none; }
-  .item-table tbody tr:hover { box-shadow: inset 2px 0 0 var(--accent); }
+  @media (hover: hover) and (pointer: fine) { .item-table tbody tr:hover { box-shadow: inset 2px 0 0 var(--accent); } }
   .item-table tbody tr:has(.bulk-pick:checked) { box-shadow: inset 3px 0 0 var(--accent); }
 
   /* the item page's head: a phone's narrower cover beside the title (the layout is the 880px rules') */
@@ -2179,7 +2282,7 @@ h2.koreader-books { margin-top: 1.5rem; }
   text-decoration: none;
   cursor: pointer;
 }
-.palette-open:hover, button.palette-open:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; }
+@media (hover: hover) and (pointer: fine) { .palette-open:hover, button.palette-open:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; } }
 .palette-open .icon { width: 15px; height: 15px; }
 .palette-kbd { margin-left: auto; padding: 0 0.3rem; border: 1px solid var(--line-strong); border-radius: 3px; font-family: var(--mono); font-size: 10.5px; line-height: 1.5; color: var(--ink-2); }
 html:not(.js) .palette-kbd { display: none; } /* no script, no shortcut: the link just goes to Search */
@@ -2222,7 +2325,7 @@ button.mobile-action { padding: 0; border: 0; background: none; }
   color: var(--ink);
   text-decoration: none;
 }
-.palette-option:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; }
+@media (hover: hover) and (pointer: fine) { .palette-option:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; } }
 /* the chosen option: a tint and a ring — never the colour alone, and the ring is what forced colours keep */
 .palette-option[aria-selected='true'] { background: var(--accent-tint); outline: 2px solid var(--accent); outline-offset: -2px; }
 .palette-icon { flex: none; width: 1.4rem; text-align: center; font-size: 14px; }

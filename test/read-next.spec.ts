@@ -127,11 +127,11 @@ describe('the Overview card', () => {
     expect(card).toContain('Just the card');
     expect(card).not.toContain('<!doctype');
     expect(card).not.toContain('class="sidebar"');
-    expect(card).not.toContain('Recently accessioned');
+    expect(card).not.toContain('Recently added');
     // and a full page without htmx, from the same URL
     const full = await (await as(asha, '/?not=1')).text();
     expect(full).toContain('<!doctype html>');
-    expect(full).toContain('Recently accessioned');
+    expect(full).toContain('Recently added');
   });
 
   it('"Another" never repeats the pick just shown while another book qualifies', async () => {

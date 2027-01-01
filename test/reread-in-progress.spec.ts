@@ -127,22 +127,23 @@ describe('the shelf’s Status filter', () => {
     const table = await html(ravi, `/libraries/${shelf.id}?status=in_progress`);
     const row = (title: string) => table.slice(table.indexOf(`title="${title}"`), table.indexOf('</tr>', table.indexOf(`title="${title}"`)));
     for (const t of ['His reread', 'Her reread']) {
-      expect(row(t)).toContain('<td class="col-status"><span class="pill rereading">Re-reading</span>');
-      expect(row(t)).not.toContain('Completed</span>');
+      // the pill opens the shelf filtered to it (§16 #137): a re-read is In progress there
+      expect(row(t)).toContain(`<td class="col-status"><a class="pill rereading" href="/libraries/${shelf.id}?status=in_progress">Re-reading</a>`);
+      expect(row(t)).not.toContain('Completed</');
     }
-    for (const t of ['His now', 'Hers now']) expect(row(t)).toContain('<span class="pill progress">In progress</span>');
+    for (const t of ['His now', 'Hers now']) expect(row(t)).toContain(`<a class="pill progress" href="/libraries/${shelf.id}?status=in_progress">In progress</a>`);
     expect(table).not.toContain('pill done">Completed'); // nothing in an In progress list looks finished
 
     // a finished book, not being read, is still Completed
     const done = await html(ravi, `/libraries/${shelf.id}?status=completed`);
     expect(table).not.toContain('title="Finished"');
-    expect(done.slice(done.indexOf('title="Finished"'))).toMatch(/^[^]*?<span class="pill done">Completed<\/span>/);
+    expect(done.slice(done.indexOf('title="Finished"'))).toMatch(/^[^]*?<a class="pill done" href="[^"]+\?status=completed">Completed<\/a>/);
 
     expect(await html(ravi, `/libraries/${shelf.id}?status=in_progress&view=grid`)).toContain('<span class="pill rereading">Re-reading</span>');
     const page = await html(ravi, `/items/${b.hisReread.id}`);
-    expect(page).toContain('<span id="item-status" class="status-pills"><span class="pill rereading">Re-reading</span></span>');
+    expect(page).toContain(`<span id="item-status" class="status-pills"><a class="pill rereading" href="/libraries/${shelf.id}?status=in_progress">Re-reading</a></span>`);
     expect(await html(ravi, `/items/${b.finished.id}`)).toContain(
-      '<span id="item-status" class="status-pills"><span class="pill done">Completed</span></span>',
+      `<span id="item-status" class="status-pills"><a class="pill done" href="/libraries/${shelf.id}?status=completed">Completed</a></span>`,
     );
   });
 

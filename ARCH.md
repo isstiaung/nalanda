@@ -327,7 +327,7 @@ request per click, by the stored release id or else the barcode, filling blanks 
 **Manual add/edit**: plain form, all media types, works from day one.
 
 **Reading again**: a finished book's page offers "Read again", which opens a new read; the
-book stays Completed, marked re-reading, until Finish or "Stop re-reading" closes it — and is
+book stays Completed, marked re-reading, until "Mark as finished" or "Stop re-reading" closes it — and is
 listed under In progress too while it's read (§16 #64). Every
 read is listed on the book's page, correctable and deletable (§16 #41). Each is its reader's:
 the buttons act on the signed-in person's own reads, another member can start their first read
@@ -644,6 +644,7 @@ GET  /year-in-review           a year's reading, mine beside the household's, an
 GET  /                         dashboard: libraries, recent adds, loans out, "Read next"
                                (?not=<id> with HX-Request → the "Read next" card alone; §16 #46)
                                (anonymous + HOME_SHARE_TOKEN set → 302 /share/<token>)
+GET  /items                    every shelf's items in one list, by holding (?owned=1|0), paged (§16 #137)
 GET  /libraries/:id            item grid/list; filter/sort/paging via htmx partials
                                (?readBy= — "Read by", never publishable; §16 #43)
 GET  /items/:id                detail  ·  GET /items/:id/edit
@@ -1031,6 +1032,7 @@ is a section of this document and "#N" another decision.
 | 134 | 2026-12-24 | [Apple's artwork is never asked for or kept; a book's details carry a credit and a link to Google Books and Open Library, and Google's logo sits beside the Add page's book results](docs/decisions/134-apple-out-google-books-credited.md) |
 | 135 | 2026-12-26 | [Search engines find the demo, by its front page alone, and never a household's library: every answer the Worker gives says noindex](docs/decisions/135-search-engines-demo-found-library-never.md) |
 | 136 | 2026-12-28 | [Cloudflare Access in front of a library is the host's choice, made in Cloudflare alone: no app code or setting, a runbook with the addresses that must stay open, and a deploy setting that drops the workers.dev and preview addresses](docs/decisions/136-cloudflare-access-is-the-hosts-choice.md) |
+| 137 | 2027-01-01 | [On a phone: what is done with an item comes first, a control says what it does, a count opens what it counts, and the page holds still](docs/decisions/137-on-a-phone-what-is-done-comes-first.md) |
 
 ## 17. Appendix: why SSR + htmx and not Next.js / Vite + React
 

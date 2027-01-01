@@ -74,7 +74,7 @@ Settled — don't re-litigate without updating ARCH.md.
   SECURITY.md; adding another means adding it to both, with its reason.
 - **Today is the device's day** (ARCH.md §16 #69). The Worker's clock is UTC; `public/app.js` writes the
   browser's IANA zone into a `tz` cookie, and `todayOf(c)` (src/views/layout.tsx) reads it, falling back to
-  UTC for a missing or unknown zone. Every date a page offers (Finish, Played, Start) or a handler fills in
+  UTC for a missing or unknown zone. Every date a page offers (Mark as finished, Log a play, Start) or a handler fills in
   when none is given (a first page's read, a loan, a return) comes from it: a route never takes a day from
   `new Date()` or lets SQL default one with `date('now')`. `todayUtc()` is for tests and for the bound on
   how late a date may be (`latestReadDate()`, tomorrow in UTC, at or after today anywhere). Stored
@@ -227,7 +227,7 @@ Settled — don't re-litigate without updating ARCH.md.
   share links, connection views — lists a re-read under In progress **and** Completed
   (`matchesStatus()` in src/lib/reads.ts, `statusWhere()` its SQL twin, ARCH.md §16 #64; never
   compare `items.status` to a filter by hand), and its status pill says "Re-reading". Each
-  person has at most one open read of an item; "Read again", Finish, Stop and Record act on the
+  person has at most one open read of an item; "Read again", Mark as finished, Stop and Save page act on the
   signed-in person's own reads, and the edit form's status
   and dates are theirs. Pages belong to their read's reader (`reading_progress.added_by`
   follows a moved read). A finished book takes no page from you until you "Read again".
@@ -289,6 +289,16 @@ Settled — don't re-litigate without updating ARCH.md.
   into a field under 16px) — set by `--control-h` and `--control-text`, never per component. A table of
   items re-lays its cells as a list at 640px and under rather than scrolling sideways; a new page
   checks it has nothing wider than 320px.
+- **Touch, loading and motion** (ARCH.md §16 #137, held by `test/touch-and-motion.spec.ts`): a `:hover`
+  rule lives inside `@media (hover: hover) and (pointer: fine)` — a touch screen leaves `:hover` on what
+  was last tapped; pressed feedback is `:active`. A full-height box is `100vh` then `100dvh`. A control
+  only a script can work carries `needs-js` and is laid out from the first paint, never `hidden` until
+  app.js shows it (that moves the page as it loads). A field is never wider than what holds it. Motion
+  uses `--ease-out` (what enters or answers a press) or `--ease-drawer`, never `transition: all`; nothing
+  a key opens animates, nothing seen on every page does, and one block has one primary button.
+- **What is done comes first** (#137): on an item's page `.item-actions` — its reading or plays, then
+  lending — opens the body, above the ledger's rows. A count that a page shows is a link to what it
+  counted (`<Stat href>`); a control's label says what it does, and a date field what it is the date of.
 
 ## Tests
 

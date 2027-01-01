@@ -145,7 +145,7 @@ describe('Lent before, on the item page', () => {
     await createLoan(env.DB, { itemId: outNow.id, borrower: 'First borrower' });
     for (const item of [never, outNow]) {
       const html = await (await get(`/items/${item.id}`, cookie)).text();
-      expect(html, item.title).toContain('<p class="eyebrow">Circulation</p>'); // the page rendered
+      expect(html, item.title).toContain('<p class="eyebrow">Lending</p>'); // the page rendered
       expect(html, item.title).not.toContain('Lent before');
       expect(html, item.title).not.toContain('lending-history');
     }

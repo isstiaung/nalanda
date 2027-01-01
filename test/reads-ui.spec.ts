@@ -103,11 +103,11 @@ describe('the Reading section', () => {
     expect(html).toContain('name="page"');
     expect(html).toContain('Stop re-reading');
     // the status above the section, swapped out of band: "Re-reading" stands in for Completed (§16 #64)
-    expect(html).toMatch(/<span id="item-status"[^>]*hx-swap-oob="true"[^>]*><span class="pill rereading">Re-reading<\/span><\/span>/);
+    expect(html).toMatch(/<span id="item-status"[^>]*hx-swap-oob="true"[^>]*><a class="pill rereading" href="\/libraries\/\d+\?status=in_progress">Re-reading<\/a><\/span>/);
     expect(await getItem(env.DB, item.id)).toMatchObject({ status: 'completed', rereading: true, completedOn: '2019-03-20' });
   });
 
-  it('gives each form’s own action the primary button, Stop the secondary one, and Delete the danger one', async () => {
+  it('gives an open read one primary button, Save page; finishing and stopping are secondary, and Delete the danger one (§16 #137)', async () => {
     const item = await finished();
     const done = await (await request(`/items/${item.id}`)).text();
     expect(done).toContain('<button type="submit">Read again</button>');
@@ -117,8 +117,12 @@ describe('the Reading section', () => {
 
     await startRead(env.DB, item.id, '2026-09-01', await user());
     const open = await (await request(`/items/${item.id}`)).text();
-    expect(open).toContain('<button type="submit">Record</button>');
-    expect(open).toContain('<button type="submit">Finish</button>');
+    expect(open).toContain('<button type="submit">Save page</button>');
+    expect(open).toMatch(/<button type="submit" class="btn">\s*Mark as finished/);
+    // each is asked in words: the page under its question, ending the read under its own, the date named in sight
+    expect(open).toMatch(/<label for="reading-page" class="reading-ask">\s*Where are you up to\?/);
+    expect(open).toContain('Finished, or stopping?');
+    expect(open).toMatch(/<label class="read-date">\s*Finished on <input type="date" name="date"/);
     expect(open).toMatch(/<button type="submit" class="btn">\s*Stop re-reading/);
   });
 

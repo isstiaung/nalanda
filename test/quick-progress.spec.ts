@@ -81,7 +81,7 @@ describe('the progress field', () => {
     const asha = await member('asha', 'admin');
     const it = await book(asha, { title: 'Countless', length: null });
     const counted = await book(asha, { title: 'Counted', length: 200 });
-    expect(await html(asha, `/items/${counted.id}`)).toContain('A page, or how far as a percentage: 212 or 47%.');
+    expect(await html(asha, `/items/${counted.id}`)).toContain('A page number, or a percentage such as 47%.');
     expect(await html(asha, `/items/${it.id}`)).toContain('A page. A percentage needs the book’s page count.');
     const swapped = await (await as(asha, `/items/${it.id}/progress`, { body: { page: '50%' }, htmx: true })).text();
     expect(swapped).toContain('role="alert"');

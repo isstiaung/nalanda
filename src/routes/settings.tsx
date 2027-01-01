@@ -378,7 +378,7 @@ const UsersPage = ({
       <section class="settings-section">
         <p class="eyebrow">{t('members.add')}</p>
         <form method="post" action="/settings/users" class="inline-form">
-          <input name="username" placeholder={t('members.username_placeholder')} aria-label={t('members.username')} maxlength={MAX_USERNAME} required />
+          <input name="username" autocapitalize="none" autocorrect="off" spellcheck={false} placeholder={t('members.username_placeholder')} aria-label={t('members.username')} maxlength={MAX_USERNAME} required />
           <select name="role" aria-label={t('members.role')}>
             <option value="member">{t('role.member')}</option>
             <option value="admin">{t('role.admin')}</option>

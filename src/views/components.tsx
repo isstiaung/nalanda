@@ -135,9 +135,15 @@ export function yearOf(published: string | null): string {
   return m ? m[0] : published;
 }
 
-export const StatusPill: FC<{ status: ItemStatus }> = ({ status }) => (
-  <span class={STATUS_PILL_CLASS[status]}>{statusLabel(useI18n(), status)}</span>
-);
+/** With `href` the pill is a link to what shares its status (§16 #137) — in the app only, never on a share page. */
+export const StatusPill: FC<{ status: ItemStatus; href?: string }> = ({ status, href }) =>
+  href ? (
+    <a class={STATUS_PILL_CLASS[status]} href={href}>
+      {statusLabel(useI18n(), status)}
+    </a>
+  ) : (
+    <span class={STATUS_PILL_CLASS[status]}>{statusLabel(useI18n(), status)}</span>
+  );
 
 /** copies = 0: in the ledger, not on the shelf — a reading-log entry. */
 export const NotOwnedPill: FC = () => <span class="pill ghost">{useI18n().t('pill.not_owned')}</span>;
@@ -283,21 +289,32 @@ export const WantedPill: FC = () => <span class="pill wanted">{useI18n().t('pill
  * so it is listed under In progress too (§16 #64), and this pill stands in for "Completed" wherever status shows — a
  * re-read in an In progress list shouldn't look finished. Shelf cards, which show no status, carry it on its own.
  */
-export const RereadingPill: FC = () => <span class="pill rereading">{useI18n().t('pill.rereading')}</span>;
+export const RereadingPill: FC<{ href?: string }> = ({ href }) =>
+  href ? (
+    <a class="pill rereading" href={href}>
+      {useI18n().t('pill.rereading')}
+    </a>
+  ) : (
+    <span class="pill rereading">{useI18n().t('pill.rereading')}</span>
+  );
 
 /** An item's status as the app shows it: its status pill, or "Re-reading" for a book being read again (§16 #64). A game
  *  or record (it takes plays, not reads) shows none: reading status means nothing there, though the column keeps its
  *  value for the export. */
-export const StatusPills: FC<{ item: Pick<Item, 'status' | 'rereading'> & { mediaType?: MediaType } }> = ({ item }) =>
-  item.mediaType && isPlayable(item.mediaType) ? null : item.rereading ? <RereadingPill /> : <StatusPill status={item.status} />;
+export const StatusPills: FC<{ item: Pick<Item, 'status' | 'rereading'> & { mediaType?: MediaType }; shelf?: number }> = ({ item, shelf }) => {
+  if (item.mediaType && isPlayable(item.mediaType)) return null;
+  // `shelf`: the pill opens that shelf filtered to its status — a re-read is In progress there (matchesStatus)
+  const href = (status: ItemStatus) => (shelf === undefined ? undefined : `/libraries/${shelf}?status=${status}`);
+  return item.rereading ? <RereadingPill href={href('in_progress')} /> : <StatusPill status={item.status} href={href(item.status)} />;
+};
 
 /**
  * The item page's status, in a span htmx can replace out of band: starting, finishing or stopping a read changes
  * it from inside the Reading section. `oob` renders it for that swap.
  */
-export const ItemStatusPills: FC<{ item: Pick<Item, 'status' | 'rereading'> & { mediaType?: MediaType }; oob?: boolean }> = ({ item, oob }) => (
+export const ItemStatusPills: FC<{ item: Pick<Item, 'status' | 'rereading' | 'libraryId'> & { mediaType?: MediaType }; oob?: boolean }> = ({ item, oob }) => (
   <span id="item-status" class="status-pills" hx-swap-oob={oob ? 'true' : undefined}>
-    <StatusPills item={item} />
+    <StatusPills item={item} shelf={item.libraryId} />
   </span>
 );
 
@@ -398,9 +415,16 @@ const CloseReadForms: FC<{ item: Item; read: ReadingRead; today: string; rereadi
   const base = `/items/${item.id}`;
   return (
     <>
+      {/* Ending a read is asked as a question of its own, below the page (§16 #137): the date says what it is the date
+          of, each button what it does, and neither is the block's primary action — saving a page is. */}
+      <p class="read-close-ask">{t('reading.close_q')}</p>
       <form method="post" action={`${base}/reads/${read.id}/finish`} class="inline-form" {...htmxTo(`${base}/reads/${read.id}/finish`)}>
-        <input type="date" name="date" value={today} aria-label={t('reading.finished_date')} class="mono" />
-        <button type="submit">{t('reading.finish')}</button>
+        <label class="read-date">
+          {t('reading.finished_date')} <input type="date" name="date" value={today} aria-label={t('reading.finished_date')} class="mono" />
+        </label>
+        <button type="submit" class="btn">
+          {t('reading.finish')}
+        </button>
       </form>
       <form method="post" action={`${base}/reads/${read.id}/stop`} class="inline-form" {...htmxTo(`${base}/reads/${read.id}/stop`)}>
         <button type="submit" class="btn">
@@ -539,7 +563,9 @@ export const ReadingSection: FC<{
   error?: string;
   // the error is about the book's missing page count: it links to the edit form, where the count is set (§16 #126)
   errorEdit?: boolean;
-}> = ({ item, reads, entries, today, viewer, people, grouped, error, errorEdit }) => {
+  // the answer to Mark as finished: whose read it was — their summary, and no one else's, is ruled off once (app.css, §16 #137)
+  justFinished?: number;
+}> = ({ item, reads, entries, today, viewer, people, grouped, error, errorEdit, justFinished }) => {
   const i18n = useI18n();
   const { t } = i18n;
   const former = t('plays.former');
@@ -563,7 +589,7 @@ export const ReadingSection: FC<{
   );
   const own = (
     <>
-      <p class={mine.length ? 'reading-summary' : 'reading-summary muted'}>{me.summary}</p>
+      <p class={mine.length ? (justFinished === viewer.id ? 'reading-summary just-finished' : 'reading-summary') : 'reading-summary muted'}>{me.summary}</p>
 
       {open && me.page ? <ProgressLine page={me.page} length={item.length} percent={me.percent} /> : null}
 
@@ -571,7 +597,11 @@ export const ReadingSection: FC<{
 
       {/* pages go to an open read; recording one on a book never started starts it (§16 #34) */}
       {open || !mine.length ? (
-        <form method="post" action={`${base}/progress`} class="inline-form" {...htmxTo(`${base}/progress`)}>
+        <form method="post" action={`${base}/progress`} class="inline-form reading-page-form" {...htmxTo(`${base}/progress`)}>
+          {/* the question, in sight (§16 #137): a placeholder alone left the field and its button to be guessed at */}
+          <label for="reading-page" class="reading-ask">
+            {t('reading.where')}
+          </label>
           {/* the id: htmx puts focus back on the page field after the section swaps (anything else, app.js) */}
           {/* a page, or a percentage of the book's page count (§16 #126): the text keyboard, since no numeric one has % */}
           <input
@@ -583,7 +613,6 @@ export const ReadingSection: FC<{
             class="mono"
             size={9}
             placeholder={t('now.page_or_percent')}
-            aria-label={t('reading.page_label')}
             aria-describedby="reading-page-hint"
             required
           />
@@ -591,7 +620,7 @@ export const ReadingSection: FC<{
           <small id="reading-page-hint" class="muted">
             {t(item.length ? 'reading.page_hint' : 'reading.page_hint_no_length')}
           </small>
-          {/* each form's own action is primary (a plain submit); Stop is secondary (.btn), Delete a danger action */}
+          {/* saving a page is the block's one primary action; ending the read is secondary (.btn), Delete a danger action */}
           <button type="submit" class={open ? undefined : 'btn'}>
             {t('now.record')}
           </button>
@@ -677,7 +706,7 @@ export const ReadingSection: FC<{
         return (
           <div class="reader">
             <p class="reader-name">{personName(people, id, former)}</p>
-            <p class="reading-summary">{them.summary}</p>
+            <p class={justFinished === id ? 'reading-summary just-finished' : 'reading-summary'}>{them.summary}</p>
             {them.open && them.page ? <ProgressLine page={them.page} length={item.length} percent={them.percent} /> : null}
             {/* an admin can take out a mistyped page of anyone's, and finish or stop their read; everyone else just sees */}
             {editable ? <PageLog item={item} entries={them.current} removable={true} /> : null}
@@ -1121,7 +1150,7 @@ export const ReviewsSection: FC<{
       ) : null}
       {!mineWritten ? (
         <p class="muted form-note">
-          <Fill text={t(reviews.length ? 'reviews.add_yours' : 'reviews.rate_it')} with={{ edit: <a href={`${base}/edit`}>{t('item.edit')}</a> }} />
+          <Fill text={t(reviews.length ? 'reviews.add_yours' : 'reviews.rate_it')} with={{ edit: <a href={`${base}/edit#rating`}>{t('item.edit')}</a> }} />
         </p>
       ) : null}
     </div>
@@ -1340,8 +1369,10 @@ export const ItemGrid: FC<{ items: Item[]; onLoanIds?: Set<number>; wantedIds?: 
   selectable ? (
     <>
       <div class="pick-tools">
-        {/* a touch screen has no hover to bring the checkboxes out: this does (app.js shows it, app.css only there) */}
-        <button type="button" class="btn pick-mode" data-pick-mode aria-pressed="false" hidden>
+        {/* a touch screen has no hover to bring the checkboxes out: this does (app.js works it, app.css shows it only there).
+            needs-js, not `hidden`: with a script the tools are in the first paint, so the covers below don't drop by
+            their height when app.js arrives (§16 #137); without one app.css keeps them away. */}
+        <button type="button" class="btn pick-mode needs-js" data-pick-mode aria-pressed="false">
           {useI18n().t('table.select_mode')}
         </button>
         <PickAll label />
@@ -1419,16 +1450,19 @@ export const PickBox: FC<{ id: number; title: string }> = ({ id, title }) => (
   <input type="checkbox" class="bulk-pick" name="id" value={String(id)} form={BULK_FORM} aria-label={useI18n().t('table.select', { title })} />
 );
 
-/** Select all on this page. It needs JavaScript, so it stays hidden until app.js shows it. */
+/** Select all on this page. It needs JavaScript: `needs-js` keeps it away without one (app.css), and in the first paint with one. */
 export const PickAll: FC<{ label?: boolean }> = ({ label }) =>
   label ? (
-    <label class="bulk-all" hidden>
+    <label class="bulk-all needs-js">
       <input type="checkbox" data-bulk-all />
       {useI18n().t('table.select_all')}
     </label>
   ) : (
-    <input type="checkbox" data-bulk-all aria-label={useI18n().t('table.select_all')} hidden />
+    <input type="checkbox" data-bulk-all aria-label={useI18n().t('table.select_all')} class="needs-js" />
   );
+
+/** The columns a shelf's table sorts by from their headers. */
+export type SortColumn = 'title' | 'completed' | 'rating';
 
 /** The default library view: a proper registry table. */
 export const ItemTable: FC<{
@@ -1440,9 +1474,26 @@ export const ItemTable: FC<{
   libraryNames?: Map<number, string>;
   /** A checkbox per row, and select-all in the header, for bulk edit (§16 #47). */
   selectable?: boolean;
-}> = ({ items, onLoanIds, wantedIds, borrowedIds, tagsMap, libraryNames, selectable }) => {
+  /** A shelf's table: the Title, Completed and Rating headers sort by their column (§16 #137) — `sort` is the order now,
+   *  `sortHref` the page in another. A phone's list shows the plain names; its sort is in Filters. */
+  sort?: string;
+  sortHref?: (sort: SortColumn) => string;
+}> = ({ items, onLoanIds, wantedIds, borrowedIds, tagsMap, libraryNames, selectable, sort, sortHref }) => {
   const i18n = useI18n();
   const { t } = i18n;
+  const heading = (column: SortColumn, label: string) =>
+    sortHref ? (
+      <>
+        <a href={sortHref(column)} class="th-sort">
+          {label}
+        </a>
+        <span class="th-plain">{label}</span>
+      </>
+    ) : (
+      label
+    );
+  // a title sorts A to Z; a rating and a finish, highest and latest first
+  const sorted = (column: SortColumn) => (sortHref && sort === column ? (column === 'title' ? 'ascending' : 'descending') : undefined);
   return (
   // item-table: on a phone each row becomes a line of the list — cover, title, then its pills under it (app.css)
   <div class={selectable ? 'data-table item-table selectable' : 'data-table item-table'}>
@@ -1454,12 +1505,18 @@ export const ItemTable: FC<{
               <PickAll />
             </th>
           ) : null}
-          <th class="col-title">{t('column.title')}</th>
+          <th class="col-title" aria-sort={sorted('title')}>
+            {heading('title', t('column.title'))}
+          </th>
           <th class="col-type">{t('column.type')}</th>
           {libraryNames ? <th class="hide-sm col-shelf">{t('column.shelf')}</th> : null}
           <th class="hide-sm col-year">{t('column.year')}</th>
-          <th class="hide-sm col-completed">{t('column.completed')}</th>
-          <th class="col-rating">{t('column.rating')}</th>
+          <th class="hide-sm col-completed" aria-sort={sorted('completed')}>
+            {heading('completed', t('column.completed'))}
+          </th>
+          <th class="col-rating" aria-sort={sorted('rating')}>
+            {heading('rating', t('column.rating'))}
+          </th>
           <th class="col-status">{t('column.status')}</th>
           <th class="col-holding">{t('column.holding')}</th>
           {tagsMap ? <th class="hide-sm col-tags">{t('column.tags')}</th> : null}
@@ -1504,8 +1561,12 @@ export const ItemTable: FC<{
             </td>
             <td class="col-rating">{item.rating ? <span class="rating">{stars(item.rating)}</span> : <span class="muted">—</span>}</td>
             <td class="col-status">
-              <StatusPills item={item} />{' '}
-              {onLoanIds?.has(item.id) ? <span class="pill lent">{t('pill.lent')}</span> : null}
+              <StatusPills item={item} shelf={item.libraryId} />{' '}
+              {onLoanIds?.has(item.id) ? (
+                <a class="pill lent" href="/loans">
+                  {t('pill.lent')}
+                </a>
+              ) : null}
             </td>
             {/* owned-only: a phone's list leaves this cell out (§16 #103) — decided here, as rendered, so a toggle
                 swapped in by a tap stays in sight with focus on it */}
@@ -1581,18 +1642,24 @@ export const GoalMeter: FC<{ count: number; target: number; year: number; today:
   );
 };
 
-export const Stat: FC<{ n: number | string; label: string; warn?: boolean; detail?: string }> = ({
-  n,
-  label,
-  warn,
-  detail,
-}) => (
-  <div class="stat">
-    <div class={warn ? 'stat-n warn' : 'stat-n'}>{typeof n === 'number' ? formatCount(n) : n}</div>
-    <div class="stat-label">{label}</div>
-    {detail ? <div class="stat-detail">{detail}</div> : null}
-  </div>
-);
+/** A count and what it counts. With `href` the whole tile is a link to what it counted (§16 #137). */
+export const Stat: FC<{ n: number | string; label: string; warn?: boolean; detail?: string; href?: string }> = ({ n, label, warn, detail, href }) => {
+  // spans, so the same three lines are valid inside a link as inside a <div>
+  const body = (
+    <>
+      <span class={warn ? 'stat-n warn' : 'stat-n'}>{typeof n === 'number' ? formatCount(n) : n}</span>
+      <span class="stat-label">{label}</span>
+      {detail ? <span class="stat-detail">{detail}</span> : null}
+    </>
+  );
+  return href ? (
+    <a class="stat" href={href}>
+      {body}
+    </a>
+  ) : (
+    <div class="stat">{body}</div>
+  );
+};
 
 /** `label` names it where no <label> wraps it (a review's own Edit form). */
 const RatingSelect: FC<{ value: number | null | undefined; label?: string }> = ({ value, label }) => (
@@ -1616,6 +1683,8 @@ export const ItemForm: FC<{
   libraries: Library[];
   action: string;
   submitLabel: string;
+  // editing: a way back to the item without saving, beside Save (§16 #137)
+  cancelHref?: string;
   item?: Item | null;
   tags?: string[];
   selectedLibraryId?: number;
@@ -1644,7 +1713,7 @@ export const ItemForm: FC<{
   customFields?: CustomField[];
   custom?: CustomValues;
   customErrorField?: number | null;
-}> = ({ libraries, action, submitLabel, item, tags, selectedLibraryId, error, errorField, coverError, photoError, coverUrl, removeCover, perMember, series, seriesNames, money, editions, language, customFields, custom, customErrorField }) => {
+}> = ({ libraries, action, submitLabel, cancelHref, item, tags, selectedLibraryId, error, errorField, coverError, photoError, coverUrl, removeCover, perMember, series, seriesNames, money, editions, language, customFields, custom, customErrorField }) => {
   const i18n = useI18n();
   const { t } = i18n;
   // a book being read again: status and dates describe its last finish, and the re-read is managed on its page
@@ -1797,7 +1866,8 @@ export const ItemForm: FC<{
           </select>
         </label>
       )}
-      <label>
+      {/* #rating: where "Rate or review it from Edit" lands (§16 #137) */}
+      <label id="rating">
         {t(perMember ? 'itemform.your_rating' : 'item.rating')}
         <RatingSelect value={item?.rating} />
       </label>
@@ -1886,10 +1956,61 @@ export const ItemForm: FC<{
         {JSON.stringify(details)}
       </textarea>
     </details>
-    <button type="submit">{submitLabel}</button>
+    {cancelHref ? (
+      <div class="form-end">
+        <button type="submit">{submitLabel}</button>
+        <a href={cancelHref} class="btn btn-quiet">
+          {t('itemform.cancel')}
+        </a>
+      </div>
+    ) : (
+      <button type="submit">{submitLabel}</button>
+    )}
   </form>
   );
 };
+
+/**
+ * Private notes, with the web addresses in them as links (§16 #137): a note often holds where something was bought
+ * or read about. Only http(s), only what parses as an address; the rest stays text, escaped as any other. In the app
+ * only — notes are never on a share page — and a link leaves with no referrer, so the site learns nothing of the page.
+ */
+/**
+ * The address at the start of a run of non-space text: a sentence's own full stop, comma or danda after it is not the
+ * address's, and neither is a closing bracket the address never opened — "(see https://x.example/a)" ends at the a,
+ * while https://en.wikipedia.org/wiki/Dune_(novel) keeps its bracket.
+ */
+export function addressIn(run: string): string {
+  const count = (s: string, ch: string) => s.split(ch).length - 1;
+  let url = run;
+  for (;;) {
+    const last = url.at(-1);
+    if (last === undefined) break;
+    if ('.,;:!?।॥。、…\'"’”»'.includes(last)) url = url.slice(0, -1);
+    else if (last === ')' && count(url, ')') > count(url, '(')) url = url.slice(0, -1);
+    else if (last === ']' && count(url, ']') > count(url, '[')) url = url.slice(0, -1);
+    else break;
+  }
+  return url;
+}
+
+export const LinkedText: FC<{ text: string }> = ({ text }) => (
+  <>
+    {text.split(/(https?:\/\/[^\s<>"']+)/).map((part, i) => {
+      if (i % 2 === 0) return part;
+      const url = addressIn(part);
+      if (!URL.canParse(url)) return part;
+      return (
+        <>
+          <a href={url} target="_blank" rel="noopener noreferrer">
+            {url}
+          </a>
+          {part.slice(url.length)}
+        </>
+      );
+    })}
+  </>
+);
 
 /**
  * The household's custom fields on the item form (§16 #95), each labelled by its name: a text input, a checkbox or a

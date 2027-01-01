@@ -64,7 +64,7 @@ describe('Played', () => {
     // the button's form carries today's date already: pressing it sends that
     const page = await html(asha, `/items/${game.id}`);
     expect(page).toContain(`name="date" value="${todayUtc()}"`);
-    expect(page).toContain('>Played</button>');
+    expect(page).toContain('>Log a play</button>');
 
     const res = await played(asha, game, todayUtc());
     expect(res.status).toBe(200);
@@ -322,12 +322,12 @@ describe('books have reads, not plays', () => {
     for (const type of ['book', 'music', 'movie', 'videogame', 'other'] as const) {
       const page = await html(asha, `/items/${(await thing(asha, type)).id}`);
       expect(page).not.toContain('id="plays"');
-      expect(page).not.toContain('>Played</button>');
+      expect(page).not.toContain('>Log a play</button>');
     }
     // negative control: the same check finds them on a game
     const page = await html(asha, `/items/${(await thing(asha, 'boardgame')).id}`);
     expect(page).toContain('id="plays"');
-    expect(page).toContain('>Played</button>');
+    expect(page).toContain('>Log a play</button>');
   });
 
   it('refuses a play of a book, in the route and in the statement', async () => {
@@ -348,7 +348,7 @@ describe('books have reads, not plays', () => {
     const page = await html(asha, `/items/${record.id}`);
     expect(page).toContain('id="plays"');
     expect(page).toContain('Played once · last on');
-    expect(page).not.toContain('>Played</button>');
+    expect(page).not.toContain('>Log a play</button>');
     expect(page).toContain('/delete"');
   });
 });

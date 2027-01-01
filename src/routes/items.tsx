@@ -105,6 +105,7 @@ import {
   Pagination,
   PlaysSection,
   PressingSwap,
+  LinkedText,
   ReadingSection,
   RecordDetails,
   ReadsByPerson,
@@ -947,6 +948,12 @@ async function itemPage(
           screen reader meet first; the grid draws it beside the cover at every width (app.css, §16 #103). */}
       <header class="item-head">
         <hgroup>
+          {/* the way back to its shelf, above the title (§16 #137): the Shelf row is far down a phone's page */}
+          {lib ? (
+            <p class="eyebrow item-shelf">
+              <a href={`/libraries/${lib.id}`}>{lib.name}</a>
+            </p>
+          ) : null}
           <h1>{item.title}</h1>
           {item.originalTitle ? <p class="original-title muted">{item.originalTitle}</p> : null}
           {item.creators ? <CreatorLinks creators={item.creators} /> : null}
@@ -972,10 +979,79 @@ async function itemPage(
         <WantBar item={item} wanters={log.want.wanters} viewer={viewer} />
       </header>
       <div class="item-detail-cover">
-        <Cover coverKey={item.coverKey} title={item.title} mediaType={item.mediaType} />
+        {/* a cover opens at its full size (§16 #137) */}
+        {item.coverKey ? (
+          <a href={`/covers/${item.coverKey}`} class="cover-link">
+            <Cover coverKey={item.coverKey} title={item.title} mediaType={item.mediaType} />
+          </a>
+        ) : (
+          <Cover coverKey={item.coverKey} title={item.title} mediaType={item.mediaType} />
+        )}
         <CoverPhotoForm itemId={item.id} hasCover={!!item.coverKey} error={c.req.query('cover') === 'refused'} />
       </div>
       <div class="item-detail-body">
+        {/* What is done with it, first (§16 #137): its reading or its plays, then lending — under the title at every
+            width, so on a phone they are on the first screen and not below the description. */}
+        <div class="item-actions">
+          {item.mediaType === 'book' ? (
+            <ReadingSection item={item} reads={log.reads} entries={log.entries} today={today} viewer={viewer} people={people} grouped={grouped} />
+          ) : null}
+          {/* a game's or record's plays (§16 #54) — and any item's that has some, from before its type changed */}
+          {isPlayable(item.mediaType) || plays.count ? (
+            <PlaysSection item={item} count={plays.count} plays={plays.plays} tally={plays.tally} today={today} viewer={viewer} people={people} />
+          ) : null}
+          <div class={loan ? 'circulation' : 'circulation free'}>
+            <p class="eyebrow">{t('item.circulation')}</p>
+            {item.copies === 0 && !loans.length ? (
+              <p class="muted">{t('item.nothing_to_lend')}</p>
+            ) : null}
+            {/* borrowed from someone not on Nalanda (§16 #82): the mirror of a loan, on an item not owned */}
+            {item.copies === 0 ? <BorrowedFrom itemId={item.id} borrows={log.borrows} today={today} /> : null}
+            {/* every open loan: with two copies out, both borrowers show, each with its own return */}
+            {loans.map((l) => (
+              <form method="post" action={`/loans/${l.id}/return`} class="inline-form">
+                <span class={isOverdue(l) ? 'error' : undefined}>
+                  {/* the sentence's order is the translation's: the borrower, the copy and the date go where it puts them */}
+                  <Fill
+                    text={t('item.lent_line')}
+                    with={{
+                      borrower: <strong>{l.borrower}</strong>,
+                      edition: l.edition ? <> ({formatName(i18n, l.edition).toLowerCase()})</> : '',
+                      date: <span class="mono">{l.loanedOn}</span>,
+                    }}
+                  />
+                  {l.dueOn ? <Fill text={t('item.lent_due')} with={{ date: <span class="mono">{l.dueOn}</span> }} /> : null}
+                  {/* said in words, not by the vermilion alone */}
+                  {isOverdue(l) ? <strong>{t('item.lent_overdue')}</strong> : null}
+                </span>
+                <button type="submit" class="btn">
+                  {t('item.mark_returned')}
+                </button>
+              </form>
+            ))}
+            {copyFree ? (
+              <form method="post" action={`/items/${item.id}/loan`} class="inline-form lend-form">
+                <input name="borrower" placeholder={t('item.borrower')} aria-label={t('item.borrower')} maxlength={MAX_LOAN_NAME} required />
+                <input name="contact" placeholder={t('item.contact')} aria-label={t('item.contact')} maxlength={MAX_LOAN_CONTACT} />
+                {/* which copy, when the item is held in more than one form (§16 #75) */}
+                {formatsOf(item).length > 1 ? (
+                  <select name="edition" aria-label={t('item.which_copy')}>
+                    <option value="">{t('item.which_copy_q')}</option>
+                    {formatsOf(item).map((code) => (
+                      <option value={code}>{formatName(i18n, code)}</option>
+                    ))}
+                  </select>
+                ) : null}
+                <label>
+                  <span class="muted">{t('item.due')}</span>
+                  <input type="date" name="dueOn" aria-label={t('item.due_date')} />
+                </label>
+                <button type="submit">{t('item.lend')}</button>
+              </form>
+            ) : null}
+          </div>
+        </div>
+
         <dl class="props">
           <dt>{t('item.accession')}</dt>
           <dd class="mono">{accNo(item.id)}</dd>
@@ -983,7 +1059,7 @@ async function itemPage(
           <dd>{lib ? <a href={`/libraries/${lib.id}`}>{lib.name}</a> : '—'}</dd>
           <dt>{t('item.type')}</dt>
           <dd>
-            {mediaLabel(i18n, item.mediaType)} <FormatPills formats={formatsOf(item)} /> <LanguagePill language={item.language} household={log.householdLanguage} />
+            {lib ? <a href={`/libraries/${lib.id}?type=${item.mediaType}`}>{mediaLabel(i18n, item.mediaType)}</a> : mediaLabel(i18n, item.mediaType)} <FormatPills formats={formatsOf(item)} /> <LanguagePill language={item.language} household={log.householdLanguage} />
           </dd>
           {editions.length ? (
             <>
@@ -1006,7 +1082,11 @@ async function itemPage(
               <dt>{t('item.status')}</dt>
               <dd>
                 <ItemStatusPills item={item} />
-                {loan ? <span class={overdue ? 'pill overdue' : 'pill lent'}>{overdue ? t('pill.overdue') : t('pill.lent')}</span> : null}
+                {loan ? (
+                  <a href="/loans" class={overdue ? 'pill overdue' : 'pill lent'}>
+                    {overdue ? t('pill.overdue') : t('pill.lent')}
+                  </a>
+                ) : null}
               </dd>
             </>
           ) : null}
@@ -1020,7 +1100,7 @@ async function itemPage(
           {item.location ? (
             <>
               <dt>{t('item.location')}</dt>
-              <dd>{item.location}</dd>
+              <dd>{lib ? <a href={`/libraries/${lib.id}?q=${encodeURIComponent(item.location)}`}>{item.location}</a> : item.location}</dd>
             </>
           ) : null}
           {/* what was paid (§16 #61): this page only — money is never on share pages or to connections */}
@@ -1053,7 +1133,13 @@ async function itemPage(
             <>
               <dt>{t('item.rating')}</dt>
               <dd>
-                <span class="rating">{stars(item.rating)}</span>
+                {grouped ? (
+                  <a href="#reviews" class="rating">
+                    {stars(item.rating)}
+                  </a>
+                ) : (
+                  <span class="rating">{stars(item.rating)}</span>
+                )}
                 {/* the household's: everyone's ratings averaged, as share pages and connections see it */}
                 {grouped && ratings > 1 ? <span class="muted rating-note"> {t('item.rating_average', { count: ratings })}</span> : null}
               </dd>
@@ -1123,11 +1209,6 @@ async function itemPage(
         {/* §16 #134: a book's details and cover, credited to where they are looked up */}
         {bookCredit(item, details, item.isbn13 ?? item.isbn10Upc) ? <BookCredit credit={bookCredit(item, details, item.isbn13 ?? item.isbn10Upc)!} /> : null}
 
-        {/* a game's or record's plays (§16 #54) — and any item's that has some, from before its type changed */}
-        {isPlayable(item.mediaType) || plays.count ? (
-          <PlaysSection item={item} count={plays.count} plays={plays.plays} tally={plays.tally} today={today} viewer={viewer} people={people} />
-        ) : null}
-
         {buyIsShown(item, log.want.wanters) || link ? (
           <BuySection itemId={item.id} links={log.want.links} error={link?.error} label={link?.label} url={link?.url} />
         ) : null}
@@ -1160,18 +1241,8 @@ async function itemPage(
           />
         ) : null}
 
-        {item.mediaType === 'book' ? (
-          <ReadingSection
-            item={item}
-            reads={log.reads}
-            entries={log.entries}
-            today={today}
-            viewer={viewer}
-            people={people}
-            grouped={grouped}
-          />
-        ) : grouped && log.reads.length && !isPlayable(item.mediaType) ? (
-          // a record's or game's reads are kept from the edit form; with more than one person, here is whose they are
+        {/* a record's or game's reads are kept from the edit form; with more than one person, here is whose they are */}
+        {item.mediaType !== 'book' && grouped && log.reads.length && !isPlayable(item.mediaType) ? (
           <ReadsByPerson item={item} reads={log.reads} viewer={viewer} people={people} today={today} />
         ) : null}
 
@@ -1180,60 +1251,11 @@ async function itemPage(
         {item.notes ? (
           <div class="detail-section">
             <p class="eyebrow">{t('item.notes')}</p>
-            <p class="prewrap">{item.notes}</p>
+            <p class="prewrap">
+              <LinkedText text={item.notes} />
+            </p>
           </div>
         ) : null}
-
-        <div class={loan ? 'circulation' : 'circulation free'}>
-          <p class="eyebrow">{t('item.circulation')}</p>
-          {item.copies === 0 && !loans.length ? (
-            <p class="muted">{t('item.nothing_to_lend')}</p>
-          ) : null}
-          {/* borrowed from someone not on Nalanda (§16 #82): the mirror of a loan, on an item not owned */}
-          {item.copies === 0 ? <BorrowedFrom itemId={item.id} borrows={log.borrows} today={today} /> : null}
-          {/* every open loan: with two copies out, both borrowers show, each with its own return */}
-          {loans.map((l) => (
-            <form method="post" action={`/loans/${l.id}/return`} class="inline-form">
-              <span class={isOverdue(l) ? 'error' : undefined}>
-                {/* the sentence's order is the translation's: the borrower, the copy and the date go where it puts them */}
-                <Fill
-                  text={t('item.lent_line')}
-                  with={{
-                    borrower: <strong>{l.borrower}</strong>,
-                    edition: l.edition ? <> ({formatName(i18n, l.edition).toLowerCase()})</> : '',
-                    date: <span class="mono">{l.loanedOn}</span>,
-                  }}
-                />
-                {l.dueOn ? <Fill text={t('item.lent_due')} with={{ date: <span class="mono">{l.dueOn}</span> }} /> : null}
-                {/* said in words, not by the vermilion alone */}
-                {isOverdue(l) ? <strong>{t('item.lent_overdue')}</strong> : null}
-              </span>
-              <button type="submit" class="btn">
-                {t('item.mark_returned')}
-              </button>
-            </form>
-          ))}
-          {copyFree ? (
-            <form method="post" action={`/items/${item.id}/loan`} class="inline-form lend-form">
-              <input name="borrower" placeholder={t('item.borrower')} aria-label={t('item.borrower')} maxlength={MAX_LOAN_NAME} required />
-              <input name="contact" placeholder={t('item.contact')} aria-label={t('item.contact')} maxlength={MAX_LOAN_CONTACT} />
-              {/* which copy, when the item is held in more than one form (§16 #75) */}
-              {formatsOf(item).length > 1 ? (
-                <select name="edition" aria-label={t('item.which_copy')}>
-                  <option value="">{t('item.which_copy_q')}</option>
-                  {formatsOf(item).map((code) => (
-                    <option value={code}>{formatName(i18n, code)}</option>
-                  ))}
-                </select>
-              ) : null}
-              <label>
-                <span class="muted">{t('item.due')}</span>
-                <input type="date" name="dueOn" aria-label={t('item.due_date')} />
-              </label>
-              <button type="submit">{t('item.lend')}</button>
-            </form>
-          ) : null}
-        </div>
 
         <LendingHistory loans={lent.loans} total={lent.total} />
         {changes ? <ItemHistory entries={changes} fields={log.customFields} /> : null}
@@ -1279,13 +1301,16 @@ items.get('/items/:id/edit', async (c) => {
       <div class="page-head">
         <div>
           <h1>{t('itemform.edit_title')}</h1>
-          <span class="sub mono">{accNo(item.id)}</span>
+          <span class="sub mono">
+            {accNo(item.id)} · <a href={`/items/${item.id}`}>{item.title}</a>
+          </span>
         </div>
       </div>
       <ItemForm
         libraries={libs}
         action={`/items/${id}`}
         submitLabel={t('itemform.save')}
+        cancelHref={`/items/${id}`}
         item={personalItem(item, log, c.get('user').id)}
         tags={tags}
         perMember={people.length > 1}
@@ -1319,7 +1344,7 @@ export type NowRefusal = 'page' | 'nolength' | 'full' | 'closed' | 'date' | 'pla
 const landing = (id: number, back: unknown, why?: NowRefusal) =>
   back === 'now' || back === 'home' ? (why ? `/now?refused=${id}&why=${why}` : back === 'now' ? '/now' : '/') : `/items/${id}`;
 
-async function readingResponse(c: Context<AppEnv>, id: number, error?: string, back?: unknown, why?: NowRefusal) {
+async function readingResponse(c: Context<AppEnv>, id: number, error?: string, back?: unknown, why?: NowRefusal, justFinished?: number) {
   if (!c.req.header('HX-Request')) return c.redirect(landing(id, back, why));
   let item: Item | null;
   let log: Awaited<ReturnType<typeof readingLog>>;
@@ -1347,6 +1372,7 @@ async function readingResponse(c: Context<AppEnv>, id: number, error?: string, b
           grouped={showsPeople(people, viewer, log)}
           error={error}
           errorEdit={why === 'nolength'}
+          justFinished={justFinished}
         />
       ) : (
         <ReadsByPerson item={item} reads={log.reads} viewer={viewer} people={people} today={todayOf(c)} error={error} />
@@ -1467,7 +1493,7 @@ for (const [action, status] of [
     const problem = readDateProblem({ status, beganOn: null, endedOn });
     if (problem) return readingResponse(c, item.id, refusalText(c.get('i18n'), problem));
     const closed = read !== 'missing' && (await closeRead(c.env.DB, item.id, read.id, status, endedOn, viewerOf(c)));
-    return readingResponse(c, item.id, closed ? undefined : c.get('i18n').t('reading.err_not_open'));
+    return readingResponse(c, item.id, closed ? undefined : c.get('i18n').t('reading.err_not_open'), undefined, undefined, closed && status === 'completed' ? (read.readerId ?? undefined) : undefined);
   });
 }
 
@@ -2055,13 +2081,16 @@ items.post('/items/:id', async (c) => {
         <div class="page-head">
           <div>
             <h1>{t('itemform.edit_title')}</h1>
-            <span class="sub mono">{accNo(existing.id)}</span>
+            <span class="sub mono">
+              {accNo(existing.id)} · <a href={`/items/${existing.id}`}>{existing.title}</a>
+            </span>
           </div>
         </div>
         <ItemForm
           libraries={libs}
           action={`/items/${id}`}
           submitLabel={t('itemform.save')}
+          cancelHref={`/items/${id}`}
           item={formItem(mine, locked ? { ...parsed.values, status: mine.status, beganOn: mine.beganOn, completedOn: mine.completedOn } : parsed.values)}
           tags={parsed.tags}
           coverUrl={parsed.coverUrl}
