@@ -976,6 +976,68 @@ async function itemPage(
         <CoverPhotoForm itemId={item.id} hasCover={!!item.coverKey} error={c.req.query('cover') === 'refused'} />
       </div>
       <div class="item-detail-body">
+        {/* What is done with it, first (§16 #137): its reading or its plays, then lending — under the title at every
+            width, so on a phone they are on the first screen and not below the description. */}
+        <div class="item-actions">
+          {item.mediaType === 'book' ? (
+            <ReadingSection item={item} reads={log.reads} entries={log.entries} today={today} viewer={viewer} people={people} grouped={grouped} />
+          ) : null}
+          {/* a game's or record's plays (§16 #54) — and any item's that has some, from before its type changed */}
+          {isPlayable(item.mediaType) || plays.count ? (
+            <PlaysSection item={item} count={plays.count} plays={plays.plays} tally={plays.tally} today={today} viewer={viewer} people={people} />
+          ) : null}
+          <div class={loan ? 'circulation' : 'circulation free'}>
+            <p class="eyebrow">{t('item.circulation')}</p>
+            {item.copies === 0 && !loans.length ? (
+              <p class="muted">{t('item.nothing_to_lend')}</p>
+            ) : null}
+            {/* borrowed from someone not on Nalanda (§16 #82): the mirror of a loan, on an item not owned */}
+            {item.copies === 0 ? <BorrowedFrom itemId={item.id} borrows={log.borrows} today={today} /> : null}
+            {/* every open loan: with two copies out, both borrowers show, each with its own return */}
+            {loans.map((l) => (
+              <form method="post" action={`/loans/${l.id}/return`} class="inline-form">
+                <span class={isOverdue(l) ? 'error' : undefined}>
+                  {/* the sentence's order is the translation's: the borrower, the copy and the date go where it puts them */}
+                  <Fill
+                    text={t('item.lent_line')}
+                    with={{
+                      borrower: <strong>{l.borrower}</strong>,
+                      edition: l.edition ? <> ({formatName(i18n, l.edition).toLowerCase()})</> : '',
+                      date: <span class="mono">{l.loanedOn}</span>,
+                    }}
+                  />
+                  {l.dueOn ? <Fill text={t('item.lent_due')} with={{ date: <span class="mono">{l.dueOn}</span> }} /> : null}
+                  {/* said in words, not by the vermilion alone */}
+                  {isOverdue(l) ? <strong>{t('item.lent_overdue')}</strong> : null}
+                </span>
+                <button type="submit" class="btn">
+                  {t('item.mark_returned')}
+                </button>
+              </form>
+            ))}
+            {copyFree ? (
+              <form method="post" action={`/items/${item.id}/loan`} class="inline-form lend-form">
+                <input name="borrower" placeholder={t('item.borrower')} aria-label={t('item.borrower')} maxlength={MAX_LOAN_NAME} required />
+                <input name="contact" placeholder={t('item.contact')} aria-label={t('item.contact')} maxlength={MAX_LOAN_CONTACT} />
+                {/* which copy, when the item is held in more than one form (§16 #75) */}
+                {formatsOf(item).length > 1 ? (
+                  <select name="edition" aria-label={t('item.which_copy')}>
+                    <option value="">{t('item.which_copy_q')}</option>
+                    {formatsOf(item).map((code) => (
+                      <option value={code}>{formatName(i18n, code)}</option>
+                    ))}
+                  </select>
+                ) : null}
+                <label>
+                  <span class="muted">{t('item.due')}</span>
+                  <input type="date" name="dueOn" aria-label={t('item.due_date')} />
+                </label>
+                <button type="submit">{t('item.lend')}</button>
+              </form>
+            ) : null}
+          </div>
+        </div>
+
         <dl class="props">
           <dt>{t('item.accession')}</dt>
           <dd class="mono">{accNo(item.id)}</dd>
@@ -1123,11 +1185,6 @@ async function itemPage(
         {/* §16 #134: a book's details and cover, credited to where they are looked up */}
         {bookCredit(item, details, item.isbn13 ?? item.isbn10Upc) ? <BookCredit credit={bookCredit(item, details, item.isbn13 ?? item.isbn10Upc)!} /> : null}
 
-        {/* a game's or record's plays (§16 #54) — and any item's that has some, from before its type changed */}
-        {isPlayable(item.mediaType) || plays.count ? (
-          <PlaysSection item={item} count={plays.count} plays={plays.plays} tally={plays.tally} today={today} viewer={viewer} people={people} />
-        ) : null}
-
         {buyIsShown(item, log.want.wanters) || link ? (
           <BuySection itemId={item.id} links={log.want.links} error={link?.error} label={link?.label} url={link?.url} />
         ) : null}
@@ -1160,18 +1217,8 @@ async function itemPage(
           />
         ) : null}
 
-        {item.mediaType === 'book' ? (
-          <ReadingSection
-            item={item}
-            reads={log.reads}
-            entries={log.entries}
-            today={today}
-            viewer={viewer}
-            people={people}
-            grouped={grouped}
-          />
-        ) : grouped && log.reads.length && !isPlayable(item.mediaType) ? (
-          // a record's or game's reads are kept from the edit form; with more than one person, here is whose they are
+        {/* a record's or game's reads are kept from the edit form; with more than one person, here is whose they are */}
+        {item.mediaType !== 'book' && grouped && log.reads.length && !isPlayable(item.mediaType) ? (
           <ReadsByPerson item={item} reads={log.reads} viewer={viewer} people={people} today={today} />
         ) : null}
 
@@ -1183,57 +1230,6 @@ async function itemPage(
             <p class="prewrap">{item.notes}</p>
           </div>
         ) : null}
-
-        <div class={loan ? 'circulation' : 'circulation free'}>
-          <p class="eyebrow">{t('item.circulation')}</p>
-          {item.copies === 0 && !loans.length ? (
-            <p class="muted">{t('item.nothing_to_lend')}</p>
-          ) : null}
-          {/* borrowed from someone not on Nalanda (§16 #82): the mirror of a loan, on an item not owned */}
-          {item.copies === 0 ? <BorrowedFrom itemId={item.id} borrows={log.borrows} today={today} /> : null}
-          {/* every open loan: with two copies out, both borrowers show, each with its own return */}
-          {loans.map((l) => (
-            <form method="post" action={`/loans/${l.id}/return`} class="inline-form">
-              <span class={isOverdue(l) ? 'error' : undefined}>
-                {/* the sentence's order is the translation's: the borrower, the copy and the date go where it puts them */}
-                <Fill
-                  text={t('item.lent_line')}
-                  with={{
-                    borrower: <strong>{l.borrower}</strong>,
-                    edition: l.edition ? <> ({formatName(i18n, l.edition).toLowerCase()})</> : '',
-                    date: <span class="mono">{l.loanedOn}</span>,
-                  }}
-                />
-                {l.dueOn ? <Fill text={t('item.lent_due')} with={{ date: <span class="mono">{l.dueOn}</span> }} /> : null}
-                {/* said in words, not by the vermilion alone */}
-                {isOverdue(l) ? <strong>{t('item.lent_overdue')}</strong> : null}
-              </span>
-              <button type="submit" class="btn">
-                {t('item.mark_returned')}
-              </button>
-            </form>
-          ))}
-          {copyFree ? (
-            <form method="post" action={`/items/${item.id}/loan`} class="inline-form lend-form">
-              <input name="borrower" placeholder={t('item.borrower')} aria-label={t('item.borrower')} maxlength={MAX_LOAN_NAME} required />
-              <input name="contact" placeholder={t('item.contact')} aria-label={t('item.contact')} maxlength={MAX_LOAN_CONTACT} />
-              {/* which copy, when the item is held in more than one form (§16 #75) */}
-              {formatsOf(item).length > 1 ? (
-                <select name="edition" aria-label={t('item.which_copy')}>
-                  <option value="">{t('item.which_copy_q')}</option>
-                  {formatsOf(item).map((code) => (
-                    <option value={code}>{formatName(i18n, code)}</option>
-                  ))}
-                </select>
-              ) : null}
-              <label>
-                <span class="muted">{t('item.due')}</span>
-                <input type="date" name="dueOn" aria-label={t('item.due_date')} />
-              </label>
-              <button type="submit">{t('item.lend')}</button>
-            </form>
-          ) : null}
-        </div>
 
         <LendingHistory loans={lent.loans} total={lent.total} />
         {changes ? <ItemHistory entries={changes} fields={log.customFields} /> : null}

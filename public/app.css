@@ -984,6 +984,10 @@ html.js .toolbar-filters:not(.open) { display: none; }
 .progress-log { list-style: none; padding: 0; margin: 0.7rem 0 0; display: grid; gap: 0.25rem; font-size: 13px; }
 .progress-log li { display: flex; align-items: baseline; gap: 0.6rem; }
 .progress-log li .mono:first-child { min-width: 4.5rem; }
+/* What is done with an item comes first (§16 #137): its reading or its plays, then lending, under the title and
+   above the ledger's rows — on a phone that is the first screen, within a thumb's reach. */
+.item-actions { margin: 0.5rem 0 1.5rem; }
+.item-actions > :first-child { margin-top: 0; }
 /* In a props row (share pages) the bar takes its own line under the figures instead of shrinking to nothing. */
 .props dd .progress-track { flex-basis: 100%; margin: 0.2rem 0 0; }
 .feed-progress { margin-top: 0.3rem; font-size: 12px; }
