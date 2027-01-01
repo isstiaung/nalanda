@@ -123,7 +123,7 @@ you straight into the edit form to set rating, review, status, and read date. If
 the book, use **Add to shelf** as usual and add the review from its Edit page.
 
 Reading one again? Its page has **Read again**: the book stays Completed, marked
-re-reading, while you record pages; **Finish** or **Stop re-reading** closes that read.
+re-reading, while you save pages; **Mark as finished** or **Stop re-reading** closes that read.
 Every read, earlier ones included, is listed on the book's page — correct, delete, or add
 a past one there.
 

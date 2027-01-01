@@ -327,7 +327,7 @@ request per click, by the stored release id or else the barcode, filling blanks 
 **Manual add/edit**: plain form, all media types, works from day one.
 
 **Reading again**: a finished book's page offers "Read again", which opens a new read; the
-book stays Completed, marked re-reading, until Finish or "Stop re-reading" closes it — and is
+book stays Completed, marked re-reading, until "Mark as finished" or "Stop re-reading" closes it — and is
 listed under In progress too while it's read (§16 #64). Every
 read is listed on the book's page, correctable and deletable (§16 #41). Each is its reader's:
 the buttons act on the signed-in person's own reads, another member can start their first read

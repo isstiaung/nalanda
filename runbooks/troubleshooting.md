@@ -62,7 +62,7 @@ time and reports "N added, M already here, P maybe already here, K not found" ([
   JSON, save, and refresh. **"Found by barcode — refresh again for the tracklist"**: a barcode search has no
   tracklist; the release id it stored fetches one on the next click.
 - **"Something went wrong — try again."** after Refresh from Discogs or Refresh from BGG (above
-  the button), or after any other in-place button — Played, Finish, the Holding toggle, Another —
+  the button), or after any other in-place button — Log a play, Mark as finished, the Holding toggle, Pick another —
   (at the bottom of the page): the server answered with an error. Look in `wrangler tail` for the
   request, then reload the page and click again. Discogs' and BGG's own refusals say so in their
   own words instead. The message at the bottom of the page is always one of a few fixed

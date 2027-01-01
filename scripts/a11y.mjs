@@ -1168,7 +1168,7 @@ async function interactions(context, ids, variant) {
       // "Who played?" (§16 #108), opened: every member's boxes and the guest rows, inside the log form
       await page.locator('#plays .play-who > summary').press('Enter');
       await axe(page, where('Play log → Who played? open'), variant.name);
-      await swapPlays('Played', () => plays.getByRole('button', { name: 'Played' }).press('Enter'));
+      await swapPlays('Played', () => plays.getByRole('button', { name: 'Log a play' }).press('Enter'));
       await swapPlays('Remove a play', () => plays.locator('.play-log button', { hasText: 'Remove' }).first().press('Enter'));
     });
 

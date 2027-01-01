@@ -122,7 +122,7 @@ describe('a page or a play from the Now page', () => {
     expect(await html(asha, `/now?refused=${shut.id}&why=closed`)).toContain('it isn’t being read now.');
     // only the fixed codes say anything, and only an item's own title is shown (negative controls)
     expect(await html(asha, `/now?refused=${it.id}&why=%3Cscript%3E`)).not.toContain('role="alert"');
-    expect(await html(asha, '/now?refused=999999&why=page')).toContain('<p class="error" role="alert">That wasn’t recorded.</p>');
+    expect(await html(asha, '/now?refused=999999&why=page')).toContain('<p class="error" role="alert">That wasn’t saved.</p>');
     expect(await html(asha, '/now')).not.toContain('role="alert"');
     // without back=now, the item page as before (negative control); and any other back is not a place to go
     expect((await as(asha, `/items/${it.id}/progress`, { body: { page: '43' } })).headers.get('location')).toBe(`/items/${it.id}`);

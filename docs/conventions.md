@@ -74,7 +74,7 @@ Settled — don't re-litigate without updating ARCH.md.
   SECURITY.md; adding another means adding it to both, with its reason.
 - **Today is the device's day** (ARCH.md §16 #69). The Worker's clock is UTC; `public/app.js` writes the
   browser's IANA zone into a `tz` cookie, and `todayOf(c)` (src/views/layout.tsx) reads it, falling back to
-  UTC for a missing or unknown zone. Every date a page offers (Finish, Played, Start) or a handler fills in
+  UTC for a missing or unknown zone. Every date a page offers (Mark as finished, Log a play, Start) or a handler fills in
   when none is given (a first page's read, a loan, a return) comes from it: a route never takes a day from
   `new Date()` or lets SQL default one with `date('now')`. `todayUtc()` is for tests and for the bound on
   how late a date may be (`latestReadDate()`, tomorrow in UTC, at or after today anywhere). Stored
@@ -227,7 +227,7 @@ Settled — don't re-litigate without updating ARCH.md.
   share links, connection views — lists a re-read under In progress **and** Completed
   (`matchesStatus()` in src/lib/reads.ts, `statusWhere()` its SQL twin, ARCH.md §16 #64; never
   compare `items.status` to a filter by hand), and its status pill says "Re-reading". Each
-  person has at most one open read of an item; "Read again", Finish, Stop and Record act on the
+  person has at most one open read of an item; "Read again", Mark as finished, Stop and Save page act on the
   signed-in person's own reads, and the edit form's status
   and dates are theirs. Pages belong to their read's reader (`reading_progress.added_by`
   follows a moved read). A finished book takes no page from you until you "Read again".
