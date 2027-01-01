@@ -32,14 +32,14 @@
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
-    "fast-xml-parser": "^5.12.0",
-    "hono": "^5.0.4"
+    "fast-xml-parser": "^5.12.2",
+    "hono": "^5.0.6"
   },
   "devDependencies": {
     "@babel/core": "^8.0.9",
     "@babel/eslint-parser": "^8.0.7",
     "@cloudflare/vitest-plugin": "^1.13.2",
-    "@cloudflare/workers-types": "^5.20261028.1",
+    "@cloudflare/workers-types": "^5.20261223.1",
     "@fontsource/eczar": "^5.3.0",
     "@fontsource/tiro-tamil": "^5.3.0",
     "axe-core": "^4.14.0",
@@ -51,7 +51,7 @@
     "qrcode-generator": "^2.0.4",
     "typescript": "^7.0.2",
     "vitest": "~5.1.2",
-    "wrangler": "^4.155.0",
+    "wrangler": "^4.177.0",
     "zxing-wasm": "^3.1.6"
   }
 }
