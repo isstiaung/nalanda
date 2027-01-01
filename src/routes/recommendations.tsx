@@ -275,9 +275,33 @@ const SENT_PILL: Record<RecommendationStatus, [string, StringKey]> = {
 
 recommendations.get('/recommendations', async (c) => {
   const ctx = await enabled(c);
-  if (!ctx) return c.notFound();
   const i18n = c.get('i18n');
   const { t } = i18n;
+  if (!ctx) {
+    // With a key but the library not yet named on Connections, the menu already offers this page (§16 #137): it says
+    // what is missing, as the Feed does, rather than answer "Not found" to its own link. Without a key it isn't there.
+    if (!(await loadIdentity(c.env.FEDERATION_PRIVATE_KEY))) return c.notFound();
+    return page(
+      c,
+      t('recommend.title'),
+      <>
+        <div class="page-head">
+          <div>
+            <h1>{t('recommend.title')}</h1>
+          </div>
+        </div>
+        <p class="muted">
+          {t('feed.not_set_up')}
+          {c.get('user').role === 'admin' ? (
+            <>
+              {' '}
+              <Fill text={t('feed.not_set_up_admin')} with={{ connections: <a href="/connections">{t('nav.connections')}</a> }} />
+            </>
+          ) : null}
+        </p>
+      </>,
+    );
+  }
   const [received, sent, shelves] = await Promise.all([
     openRecommendations(c.env.DB, RECOMMENDATIONS_SHOWN),
     sentRecommendations(c.env.DB, RECOMMENDATIONS_SHOWN),

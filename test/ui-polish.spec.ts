@@ -478,7 +478,7 @@ describe('a shelf’s Filters', () => {
     await createItem(env.DB, { libraryId: shelf.id, title: 'Piranesi', copies: 1 });
     const html = await (await plain.get(`/libraries/${shelf.id}`, await sessionCookie('member'))).text();
     expect(html).toContain('<div class="data-table item-table selectable">');
-    expect(html).toContain('<th class="col-title">Title</th>');
+    expect(html).toContain(`<th class="col-title"><a href="/libraries/${shelf.id}?sort=title" class="th-sort">Title</a><span class="th-plain">Title</span></th>`);
     expect(html).toContain('<td class="col-title"><span class="cell-title">');
   });
 
@@ -502,7 +502,9 @@ describe('a shelf’s Filters', () => {
     const css = await (await env.ASSETS.fetch('http://assets/app.css')).text();
     expect(css).toContain('.data-table.item-table thead th:not(.col-pick, .col-title) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);');
     const hiding = [...css.matchAll(/([^{}]*)\{[^}]*display:\s*none/g)].map((m) => (m[1] ?? '').trim()).filter((sel) => /item-table/.test(sel) && /\bth\b/.test(sel));
-    expect(hiding).toEqual([]);
+    // the one thing hidden in a header there is its sort link (§16 #137): the name beside it stays, and no link sits unseen
+    expect(hiding.map((sel) => sel.replace(/\/\*[\s\S]*?\*\//g, '').trim())).toEqual(['.data-table.item-table th .th-sort']);
+    expect(css).toContain('.data-table.item-table th .th-plain { display: inline; }');
   });
 });
 

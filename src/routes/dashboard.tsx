@@ -73,7 +73,8 @@ dashboard.get('/', async (c) => {
       .map((h) => mediaCount(i18n, h.mediaType, pick(h)))
       .join(' · ');
 
-  const holdingHref = (owned: '1' | '0') => (libraries.length === 1 ? `/libraries/${libraries[0]!.id}?owned=${owned}` : '#shelves');
+  // one shelf: its own page, filtered; more: the list across them all (§16 #137)
+  const holdingHref = (owned: '1' | '0') => (libraries.length === 1 ? `/libraries/${libraries[0]!.id}?owned=${owned}` : `/items?owned=${owned}`);
   const tonight = gamesOwned > 0 || recordsOwned > 0;
   const readNext = hasBooks ? (
     <section aria-labelledby="read-next-head">
@@ -118,8 +119,9 @@ dashboard.get('/', async (c) => {
       {/* what you are in the middle of comes first, then the shelves; what isn't there yet waits further down (§16 #132) */}
       {reading.length ? (
         <section aria-labelledby="reading-now-head">
+          {/* these are the viewer's own; the heading opens the household's (§16 #137) */}
           <p class="eyebrow" id="reading-now-head">
-            {t('now.reading')}
+            <a href="/now">{t('now.reading')}</a>
           </p>
           <ul class="now-list">
             {reading.map((r) => (
@@ -174,11 +176,18 @@ dashboard.get('/', async (c) => {
                           </span>
                         ) : null}
                       </td>
-                      <td class="num">{formatCount(l.itemCount)}</td>
+                      <td class="num">
+                        <a href={`/libraries/${l.id}`}>{formatCount(l.itemCount)}</a>
+                      </td>
                       <td>
-                        <span class={visibility.kind === 'private' ? 'pill' : 'pill shared'}>
-                          {visibilityLabel(i18n, visibility)}
-                        </span>
+                        {/* an admin's opens where links are managed; a member can't go there, so theirs stays a label */}
+                        {c.get('user').role === 'admin' ? (
+                          <a href="/shares" class={visibility.kind === 'private' ? 'pill' : 'pill shared'}>
+                            {visibilityLabel(i18n, visibility)}
+                          </a>
+                        ) : (
+                          <span class={visibility.kind === 'private' ? 'pill' : 'pill shared'}>{visibilityLabel(i18n, visibility)}</span>
+                        )}
                       </td>
                       {anyPaid ? <td class="num money-cell">{paidCell(l.id) || '—'}</td> : null}
                       <td class="date hide-sm">{ledgerDate(l.createdAt)}</td>
@@ -208,7 +217,9 @@ dashboard.get('/', async (c) => {
             {loans.overdue ? (
               <>
                 {' · '}
-                <span class="error">{t('overview.overdue_count', { count: formatCount(loans.overdue) })}</span>
+                <a href="/loans" class="error">
+                  {t('overview.overdue_count', { count: formatCount(loans.overdue) })}
+                </a>
               </>
             ) : null}
             {' — '}

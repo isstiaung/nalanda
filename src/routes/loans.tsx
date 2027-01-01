@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import type { FC } from 'hono/jsx';
 import {
   ACTIVE_LOANS_SHOWN,
   activeLoans,
@@ -22,6 +23,17 @@ import { MAX_LOAN_CONTACT, MAX_LOAN_NAME, MAX_LOAN_NOTE, textProblem, type TooLo
 import type { StringKey, Translator } from '../i18n';
 
 const loans = new Hono<AppEnv>();
+
+/**
+ * A borrower's contact as it was typed: an email address or a phone number opens the device's own mail or dialler
+ * (§16 #137), anything else stays text. Decided by the whole value's shape, so a note that merely holds an @ is text.
+ */
+const Contact: FC<{ value: string }> = ({ value }) => {
+  const v = value.trim();
+  if (/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(v)) return <a href={`mailto:${v}`}>{value}</a>;
+  if (/^\+?[\d\s().-]{7,20}$/.test(v) && /\d{6}/.test(v.replace(/\D/g, ''))) return <a href={`tel:${v.replace(/[^\d+]/g, '')}`}>{value}</a>;
+  return <>{value}</>;
+};
 
 /** How many returned loans the History table lists, newest first. */
 const HISTORY_SHOWN = 100;
@@ -88,7 +100,12 @@ loans.get('/loans', async (c) => {
                       <td data-label={t('item.borrower')}>
                         {l.borrower}
                         {l.edition ? <small class="muted"> · {formatName(c.get('i18n'), l.edition).toLowerCase()}</small> : null}
-                        {l.contact ? <small class="muted"> · {l.contact}</small> : null}
+                        {l.contact ? (
+                          <small class="muted">
+                            {' · '}
+                            <Contact value={l.contact} />
+                          </small>
+                        ) : null}
                       </td>
                       <td class="date hide-sm" data-label={t('loans.since')}>
                         {l.loanedOn}

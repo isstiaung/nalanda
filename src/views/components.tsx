@@ -135,9 +135,15 @@ export function yearOf(published: string | null): string {
   return m ? m[0] : published;
 }
 
-export const StatusPill: FC<{ status: ItemStatus }> = ({ status }) => (
-  <span class={STATUS_PILL_CLASS[status]}>{statusLabel(useI18n(), status)}</span>
-);
+/** With `href` the pill is a link to what shares its status (§16 #137) — in the app only, never on a share page. */
+export const StatusPill: FC<{ status: ItemStatus; href?: string }> = ({ status, href }) =>
+  href ? (
+    <a class={STATUS_PILL_CLASS[status]} href={href}>
+      {statusLabel(useI18n(), status)}
+    </a>
+  ) : (
+    <span class={STATUS_PILL_CLASS[status]}>{statusLabel(useI18n(), status)}</span>
+  );
 
 /** copies = 0: in the ledger, not on the shelf — a reading-log entry. */
 export const NotOwnedPill: FC = () => <span class="pill ghost">{useI18n().t('pill.not_owned')}</span>;
@@ -283,21 +289,32 @@ export const WantedPill: FC = () => <span class="pill wanted">{useI18n().t('pill
  * so it is listed under In progress too (§16 #64), and this pill stands in for "Completed" wherever status shows — a
  * re-read in an In progress list shouldn't look finished. Shelf cards, which show no status, carry it on its own.
  */
-export const RereadingPill: FC = () => <span class="pill rereading">{useI18n().t('pill.rereading')}</span>;
+export const RereadingPill: FC<{ href?: string }> = ({ href }) =>
+  href ? (
+    <a class="pill rereading" href={href}>
+      {useI18n().t('pill.rereading')}
+    </a>
+  ) : (
+    <span class="pill rereading">{useI18n().t('pill.rereading')}</span>
+  );
 
 /** An item's status as the app shows it: its status pill, or "Re-reading" for a book being read again (§16 #64). A game
  *  or record (it takes plays, not reads) shows none: reading status means nothing there, though the column keeps its
  *  value for the export. */
-export const StatusPills: FC<{ item: Pick<Item, 'status' | 'rereading'> & { mediaType?: MediaType } }> = ({ item }) =>
-  item.mediaType && isPlayable(item.mediaType) ? null : item.rereading ? <RereadingPill /> : <StatusPill status={item.status} />;
+export const StatusPills: FC<{ item: Pick<Item, 'status' | 'rereading'> & { mediaType?: MediaType }; shelf?: number }> = ({ item, shelf }) => {
+  if (item.mediaType && isPlayable(item.mediaType)) return null;
+  // `shelf`: the pill opens that shelf filtered to its status — a re-read is In progress there (matchesStatus)
+  const href = (status: ItemStatus) => (shelf === undefined ? undefined : `/libraries/${shelf}?status=${status}`);
+  return item.rereading ? <RereadingPill href={href('in_progress')} /> : <StatusPill status={item.status} href={href(item.status)} />;
+};
 
 /**
  * The item page's status, in a span htmx can replace out of band: starting, finishing or stopping a read changes
  * it from inside the Reading section. `oob` renders it for that swap.
  */
-export const ItemStatusPills: FC<{ item: Pick<Item, 'status' | 'rereading'> & { mediaType?: MediaType }; oob?: boolean }> = ({ item, oob }) => (
+export const ItemStatusPills: FC<{ item: Pick<Item, 'status' | 'rereading' | 'libraryId'> & { mediaType?: MediaType }; oob?: boolean }> = ({ item, oob }) => (
   <span id="item-status" class="status-pills" hx-swap-oob={oob ? 'true' : undefined}>
-    <StatusPills item={item} />
+    <StatusPills item={item} shelf={item.libraryId} />
   </span>
 );
 
@@ -1134,7 +1151,7 @@ export const ReviewsSection: FC<{
       ) : null}
       {!mineWritten ? (
         <p class="muted form-note">
-          <Fill text={t(reviews.length ? 'reviews.add_yours' : 'reviews.rate_it')} with={{ edit: <a href={`${base}/edit`}>{t('item.edit')}</a> }} />
+          <Fill text={t(reviews.length ? 'reviews.add_yours' : 'reviews.rate_it')} with={{ edit: <a href={`${base}/edit#rating`}>{t('item.edit')}</a> }} />
         </p>
       ) : null}
     </div>
@@ -1445,6 +1462,9 @@ export const PickAll: FC<{ label?: boolean }> = ({ label }) =>
     <input type="checkbox" data-bulk-all aria-label={useI18n().t('table.select_all')} class="needs-js" />
   );
 
+/** The columns a shelf's table sorts by from their headers. */
+export type SortColumn = 'title' | 'completed' | 'rating';
+
 /** The default library view: a proper registry table. */
 export const ItemTable: FC<{
   items: Item[];
@@ -1455,9 +1475,26 @@ export const ItemTable: FC<{
   libraryNames?: Map<number, string>;
   /** A checkbox per row, and select-all in the header, for bulk edit (§16 #47). */
   selectable?: boolean;
-}> = ({ items, onLoanIds, wantedIds, borrowedIds, tagsMap, libraryNames, selectable }) => {
+  /** A shelf's table: the Title, Completed and Rating headers sort by their column (§16 #137) — `sort` is the order now,
+   *  `sortHref` the page in another. A phone's list shows the plain names; its sort is in Filters. */
+  sort?: string;
+  sortHref?: (sort: SortColumn) => string;
+}> = ({ items, onLoanIds, wantedIds, borrowedIds, tagsMap, libraryNames, selectable, sort, sortHref }) => {
   const i18n = useI18n();
   const { t } = i18n;
+  const heading = (column: SortColumn, label: string) =>
+    sortHref ? (
+      <>
+        <a href={sortHref(column)} class="th-sort">
+          {label}
+        </a>
+        <span class="th-plain">{label}</span>
+      </>
+    ) : (
+      label
+    );
+  // a title sorts A to Z; a rating and a finish, highest and latest first
+  const sorted = (column: SortColumn) => (sortHref && sort === column ? (column === 'title' ? 'ascending' : 'descending') : undefined);
   return (
   // item-table: on a phone each row becomes a line of the list — cover, title, then its pills under it (app.css)
   <div class={selectable ? 'data-table item-table selectable' : 'data-table item-table'}>
@@ -1469,12 +1506,18 @@ export const ItemTable: FC<{
               <PickAll />
             </th>
           ) : null}
-          <th class="col-title">{t('column.title')}</th>
+          <th class="col-title" aria-sort={sorted('title')}>
+            {heading('title', t('column.title'))}
+          </th>
           <th class="col-type">{t('column.type')}</th>
           {libraryNames ? <th class="hide-sm col-shelf">{t('column.shelf')}</th> : null}
           <th class="hide-sm col-year">{t('column.year')}</th>
-          <th class="hide-sm col-completed">{t('column.completed')}</th>
-          <th class="col-rating">{t('column.rating')}</th>
+          <th class="hide-sm col-completed" aria-sort={sorted('completed')}>
+            {heading('completed', t('column.completed'))}
+          </th>
+          <th class="col-rating" aria-sort={sorted('rating')}>
+            {heading('rating', t('column.rating'))}
+          </th>
           <th class="col-status">{t('column.status')}</th>
           <th class="col-holding">{t('column.holding')}</th>
           {tagsMap ? <th class="hide-sm col-tags">{t('column.tags')}</th> : null}
@@ -1519,8 +1562,12 @@ export const ItemTable: FC<{
             </td>
             <td class="col-rating">{item.rating ? <span class="rating">{stars(item.rating)}</span> : <span class="muted">—</span>}</td>
             <td class="col-status">
-              <StatusPills item={item} />{' '}
-              {onLoanIds?.has(item.id) ? <span class="pill lent">{t('pill.lent')}</span> : null}
+              <StatusPills item={item} shelf={item.libraryId} />{' '}
+              {onLoanIds?.has(item.id) ? (
+                <a class="pill lent" href="/loans">
+                  {t('pill.lent')}
+                </a>
+              ) : null}
             </td>
             {/* owned-only: a phone's list leaves this cell out (§16 #103) — decided here, as rendered, so a toggle
                 swapped in by a tap stays in sight with focus on it */}
@@ -1637,6 +1684,8 @@ export const ItemForm: FC<{
   libraries: Library[];
   action: string;
   submitLabel: string;
+  // editing: a way back to the item without saving, beside Save (§16 #137)
+  cancelHref?: string;
   item?: Item | null;
   tags?: string[];
   selectedLibraryId?: number;
@@ -1665,7 +1714,7 @@ export const ItemForm: FC<{
   customFields?: CustomField[];
   custom?: CustomValues;
   customErrorField?: number | null;
-}> = ({ libraries, action, submitLabel, item, tags, selectedLibraryId, error, errorField, coverError, photoError, coverUrl, removeCover, perMember, series, seriesNames, money, editions, language, customFields, custom, customErrorField }) => {
+}> = ({ libraries, action, submitLabel, cancelHref, item, tags, selectedLibraryId, error, errorField, coverError, photoError, coverUrl, removeCover, perMember, series, seriesNames, money, editions, language, customFields, custom, customErrorField }) => {
   const i18n = useI18n();
   const { t } = i18n;
   // a book being read again: status and dates describe its last finish, and the re-read is managed on its page
@@ -1818,7 +1867,8 @@ export const ItemForm: FC<{
           </select>
         </label>
       )}
-      <label>
+      {/* #rating: where "Rate or review it from Edit" lands (§16 #137) */}
+      <label id="rating">
         {t(perMember ? 'itemform.your_rating' : 'item.rating')}
         <RatingSelect value={item?.rating} />
       </label>
@@ -1907,10 +1957,43 @@ export const ItemForm: FC<{
         {JSON.stringify(details)}
       </textarea>
     </details>
-    <button type="submit">{submitLabel}</button>
+    {cancelHref ? (
+      <div class="form-end">
+        <button type="submit">{submitLabel}</button>
+        <a href={cancelHref} class="btn btn-quiet">
+          {t('itemform.cancel')}
+        </a>
+      </div>
+    ) : (
+      <button type="submit">{submitLabel}</button>
+    )}
   </form>
   );
 };
+
+/**
+ * Private notes, with the web addresses in them as links (§16 #137): a note often holds where something was bought
+ * or read about. Only http(s), only what parses as an address; the rest stays text, escaped as any other. In the app
+ * only — notes are never on a share page — and a link leaves with no referrer, so the site learns nothing of the page.
+ */
+export const LinkedText: FC<{ text: string }> = ({ text }) => (
+  <>
+    {text.split(/(https?:\/\/[^\s<>"']+)/).map((part, i) => {
+      if (i % 2 === 0) return part;
+      // a sentence's own full stop or bracket is not the address's
+      const url = part.replace(/[.,;:!?)\]]+$/, '');
+      if (!URL.canParse(url)) return part;
+      return (
+        <>
+          <a href={url} target="_blank" rel="noopener noreferrer">
+            {url}
+          </a>
+          {part.slice(url.length)}
+        </>
+      );
+    })}
+  </>
+);
 
 /**
  * The household's custom fields on the item form (§16 #95), each labelled by its name: a text input, a checkbox or a

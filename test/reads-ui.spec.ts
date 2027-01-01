@@ -103,7 +103,7 @@ describe('the Reading section', () => {
     expect(html).toContain('name="page"');
     expect(html).toContain('Stop re-reading');
     // the status above the section, swapped out of band: "Re-reading" stands in for Completed (§16 #64)
-    expect(html).toMatch(/<span id="item-status"[^>]*hx-swap-oob="true"[^>]*><span class="pill rereading">Re-reading<\/span><\/span>/);
+    expect(html).toMatch(/<span id="item-status"[^>]*hx-swap-oob="true"[^>]*><a class="pill rereading" href="\/libraries\/\d+\?status=in_progress">Re-reading<\/a><\/span>/);
     expect(await getItem(env.DB, item.id)).toMatchObject({ status: 'completed', rereading: true, completedOn: '2019-03-20' });
   });
 

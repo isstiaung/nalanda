@@ -33,12 +33,42 @@ nouns stay: they label, they are not pressed.
 
 ## A count opens what it counts, and Now names everyone
 
-The Overview's five tiles are links (`<Stat href>`): Owned and Not owned to the shelf filtered to them (with
-more than one shelf, to the shelves' table, where each has its count), Shelves to that table, On loan and
-Overdue to Loans. Now reading & playing keeps one person's books together and, with more than one member,
+The Overview's five tiles are links (`<Stat href>`, marked with a `›` that a tile which is only a figure
+lacks): Owned and Not owned to the shelf filtered to them — with more than one shelf, to **Every shelf**
+(`GET /items?owned=1|0`), a list across them all by holding, paged, three D1 calls — Shelves to the shelves'
+table, On loan and Overdue to Loans. Now reading & playing keeps one person's books together and, with more than one member,
 names who has no book open — a member missing from the cards is one with nothing open, not one the page left
 out. (A read is its reader's: it appears under whoever pressed Start reading. An admin who started one for
 someone else moves it to them from the read's Edit.)
+
+## Nothing that looks pressable is dead (`test/no-dead-clicks.spec.ts`)
+
+A walk through every page on a phone, tapping whatever a person might (24 findings). What changed:
+
+- **A shelf's or a search's row opens its item wherever it is tapped**: the title's link covers its cell (the
+  cover and the author) and, in a phone's list, the whole card; the pick box and the Holding toggle sit above
+  it. A one-letter title had been an 11px target.
+- **A status pill opens its shelf filtered to that status** (a re-read is In progress there), **Lent and
+  Overdue open Loans**, in the table and on the item's page. In the app only: a share page's pills are spans.
+- **A shelf's Title, Completed and Rating headers sort**, keep the filters, say the direction (`aria-sort`),
+  and pressed again return to the shelf's own order. A phone's list keeps the plain names: its headers are
+  moved off screen there, and a link must not sit unseen.
+- **An item's page** has its shelf above the title, its type and location as links to the shelf filtered,
+  its stars to its reviews, its cover to the full image, and the web addresses in its private notes as links
+  (`LinkedText`: http(s) only, `rel="noopener noreferrer"`, never on a share page — notes are never there).
+- **Edit** has Cancel beside Save and the item's title in its head; "rate it from Edit" lands on the rating.
+- **Recommended** with a key but no household name yet says what is missing, as Feed does, instead of
+  answering 404 to the menu's own link.
+- The Overview's **Reading now** heading opens Now; a shelf's item count opens the shelf; an admin's
+  visibility label opens Shared links; Year in review's authors open their pages; the Quotes empty state
+  links Import / export; a borrower's email or phone on Loans opens mail or the dialler.
+- **A name that is not a link is not a link's colour** (Now's readers, "You · name" on an item).
+- The small **Remove** buttons take a press from further out under a finger, without changing a row's height.
+
+Left as they are: an author's name in a row or card (the row opens the item; the item's page links the
+author), a member's name on Members (nothing of theirs is one page), Year in review's own tiles (no list by
+year exists; they carry no `›`), a share page's head (its back link is at its foot), and the Holding pill,
+which is a one-tap toggle by an earlier decision (#13, #27).
 
 ## Rules the stylesheet now keeps (`test/touch-and-motion.spec.ts`)
 
@@ -78,5 +108,3 @@ place. Nothing a key opens animates (the palette), nothing seen on every page do
   the browser keeps the page clear of the notch itself. Turning it on means padding every edge by hand, and
   that is only provable on the hardware; it was not to hand.
 - **A floating action bar.** It would hold a second copy of forms that are now in the first screen.
-- **Owned and Not owned across shelves.** There is no list of every shelf's items by holding; with several
-  shelves the tiles go to the shelves' table. A cross-shelf list would be a page of its own.

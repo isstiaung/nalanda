@@ -151,7 +151,7 @@ describe('counts', () => {
     await book(asha);
     const page = await html(asha, '/');
     expect(page).toContain('<span class="stat-n">1</span>'); // a stat's figure, in the mono stat style
-    expect(page).toMatch(/<td class="num">1<\/td>/);
+    expect(page).toMatch(/<td class="num"><a href="\/libraries\/\d+">1<\/a><\/td>/);
   });
 });
 

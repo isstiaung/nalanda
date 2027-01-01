@@ -83,7 +83,7 @@ describe('the loan counts past the 200 the Loans page lists', () => {
     const overview = squash(await (await as(admin, '/')).text());
     expect(overview).toMatch(/<span class="stat-n">206<\/span>\s*<span class="stat-label">On loan<\/span>/);
     expect(overview).toMatch(/<span class="stat-n warn">205<\/span>\s*<span class="stat-label">Overdue<\/span>/);
-    expect(overview).toContain('206 items out · <span class="error">205 overdue</span>');
+    expect(overview).toContain('206 items out · <a href="/loans" class="error">205 overdue</a>');
     const loans = squash(await (await as(admin, '/loans')).text());
     expect(loans).toContain('206 OUT · 0 RETURNED');
     expect(loans).toContain('<p class="eyebrow">Out now · newest 200</p>');
@@ -107,7 +107,7 @@ describe('the loan counts past the 200 the Loans page lists', () => {
     const overview = squash(await (await as(admin, '/')).text());
     expect(overview).toMatch(/<span class="stat-n">1<\/span>\s*<span class="stat-label">On loan<\/span>/);
     expect(overview).toMatch(/<span class="stat-n warn">1<\/span>\s*<span class="stat-label">Overdue<\/span>/);
-    expect(overview).toContain('1 item out · <span class="error">1 overdue</span>');
+    expect(overview).toContain('1 item out · <a href="/loans" class="error">1 overdue</a>');
   });
 });
 

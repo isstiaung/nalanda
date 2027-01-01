@@ -115,7 +115,9 @@ const AuthorsAndTags: FC<{ col: Column; year: number }> = ({ col, year }) => {
         <ol class="yr-list">
           {s.authors.map((a) => (
             <li>
-              <span class="yr-name">{a.name}</span>
+              <a href={`/creators/${encodeURIComponent(a.name)}`} class="yr-name">
+                {a.name}
+              </a>
               <span class="yr-count">
                 {counted(i18n, 'media.book_count', a.books)}
                 {a.finishes > a.books ? ` · ${counted(i18n, 'share.year_finishes', a.finishes)}` : ''}

@@ -105,6 +105,7 @@ import {
   Pagination,
   PlaysSection,
   PressingSwap,
+  LinkedText,
   ReadingSection,
   RecordDetails,
   ReadsByPerson,
@@ -947,6 +948,12 @@ async function itemPage(
           screen reader meet first; the grid draws it beside the cover at every width (app.css, §16 #103). */}
       <header class="item-head">
         <hgroup>
+          {/* the way back to its shelf, above the title (§16 #137): the Shelf row is far down a phone's page */}
+          {lib ? (
+            <p class="eyebrow item-shelf">
+              <a href={`/libraries/${lib.id}`}>{lib.name}</a>
+            </p>
+          ) : null}
           <h1>{item.title}</h1>
           {item.originalTitle ? <p class="original-title muted">{item.originalTitle}</p> : null}
           {item.creators ? <CreatorLinks creators={item.creators} /> : null}
@@ -972,7 +979,14 @@ async function itemPage(
         <WantBar item={item} wanters={log.want.wanters} viewer={viewer} />
       </header>
       <div class="item-detail-cover">
-        <Cover coverKey={item.coverKey} title={item.title} mediaType={item.mediaType} />
+        {/* a cover opens at its full size (§16 #137) */}
+        {item.coverKey ? (
+          <a href={`/covers/${item.coverKey}`} class="cover-link">
+            <Cover coverKey={item.coverKey} title={item.title} mediaType={item.mediaType} />
+          </a>
+        ) : (
+          <Cover coverKey={item.coverKey} title={item.title} mediaType={item.mediaType} />
+        )}
         <CoverPhotoForm itemId={item.id} hasCover={!!item.coverKey} error={c.req.query('cover') === 'refused'} />
       </div>
       <div class="item-detail-body">
@@ -1045,7 +1059,7 @@ async function itemPage(
           <dd>{lib ? <a href={`/libraries/${lib.id}`}>{lib.name}</a> : '—'}</dd>
           <dt>{t('item.type')}</dt>
           <dd>
-            {mediaLabel(i18n, item.mediaType)} <FormatPills formats={formatsOf(item)} /> <LanguagePill language={item.language} household={log.householdLanguage} />
+            {lib ? <a href={`/libraries/${lib.id}?type=${item.mediaType}`}>{mediaLabel(i18n, item.mediaType)}</a> : mediaLabel(i18n, item.mediaType)} <FormatPills formats={formatsOf(item)} /> <LanguagePill language={item.language} household={log.householdLanguage} />
           </dd>
           {editions.length ? (
             <>
@@ -1068,7 +1082,11 @@ async function itemPage(
               <dt>{t('item.status')}</dt>
               <dd>
                 <ItemStatusPills item={item} />
-                {loan ? <span class={overdue ? 'pill overdue' : 'pill lent'}>{overdue ? t('pill.overdue') : t('pill.lent')}</span> : null}
+                {loan ? (
+                  <a href="/loans" class={overdue ? 'pill overdue' : 'pill lent'}>
+                    {overdue ? t('pill.overdue') : t('pill.lent')}
+                  </a>
+                ) : null}
               </dd>
             </>
           ) : null}
@@ -1082,7 +1100,7 @@ async function itemPage(
           {item.location ? (
             <>
               <dt>{t('item.location')}</dt>
-              <dd>{item.location}</dd>
+              <dd>{lib ? <a href={`/libraries/${lib.id}?q=${encodeURIComponent(item.location)}`}>{item.location}</a> : item.location}</dd>
             </>
           ) : null}
           {/* what was paid (§16 #61): this page only — money is never on share pages or to connections */}
@@ -1115,7 +1133,13 @@ async function itemPage(
             <>
               <dt>{t('item.rating')}</dt>
               <dd>
-                <span class="rating">{stars(item.rating)}</span>
+                {grouped ? (
+                  <a href="#reviews" class="rating">
+                    {stars(item.rating)}
+                  </a>
+                ) : (
+                  <span class="rating">{stars(item.rating)}</span>
+                )}
                 {/* the household's: everyone's ratings averaged, as share pages and connections see it */}
                 {grouped && ratings > 1 ? <span class="muted rating-note"> {t('item.rating_average', { count: ratings })}</span> : null}
               </dd>
@@ -1227,7 +1251,9 @@ async function itemPage(
         {item.notes ? (
           <div class="detail-section">
             <p class="eyebrow">{t('item.notes')}</p>
-            <p class="prewrap">{item.notes}</p>
+            <p class="prewrap">
+              <LinkedText text={item.notes} />
+            </p>
           </div>
         ) : null}
 
@@ -1275,13 +1301,16 @@ items.get('/items/:id/edit', async (c) => {
       <div class="page-head">
         <div>
           <h1>{t('itemform.edit_title')}</h1>
-          <span class="sub mono">{accNo(item.id)}</span>
+          <span class="sub mono">
+            {accNo(item.id)} · <a href={`/items/${item.id}`}>{item.title}</a>
+          </span>
         </div>
       </div>
       <ItemForm
         libraries={libs}
         action={`/items/${id}`}
         submitLabel={t('itemform.save')}
+        cancelHref={`/items/${id}`}
         item={personalItem(item, log, c.get('user').id)}
         tags={tags}
         perMember={people.length > 1}
@@ -2052,13 +2081,16 @@ items.post('/items/:id', async (c) => {
         <div class="page-head">
           <div>
             <h1>{t('itemform.edit_title')}</h1>
-            <span class="sub mono">{accNo(existing.id)}</span>
+            <span class="sub mono">
+              {accNo(existing.id)} · <a href={`/items/${existing.id}`}>{existing.title}</a>
+            </span>
           </div>
         </div>
         <ItemForm
           libraries={libs}
           action={`/items/${id}`}
           submitLabel={t('itemform.save')}
+          cancelHref={`/items/${id}`}
           item={formItem(mine, locked ? { ...parsed.values, status: mine.status, beganOn: mine.beganOn, completedOn: mine.completedOn } : parsed.values)}
           tags={parsed.tags}
           coverUrl={parsed.coverUrl}

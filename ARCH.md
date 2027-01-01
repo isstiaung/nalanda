@@ -644,6 +644,7 @@ GET  /year-in-review           a year's reading, mine beside the household's, an
 GET  /                         dashboard: libraries, recent adds, loans out, "Read next"
                                (?not=<id> with HX-Request → the "Read next" card alone; §16 #46)
                                (anonymous + HOME_SHARE_TOKEN set → 302 /share/<token>)
+GET  /items                    every shelf's items in one list, by holding (?owned=1|0), paged (§16 #137)
 GET  /libraries/:id            item grid/list; filter/sort/paging via htmx partials
                                (?readBy= — "Read by", never publishable; §16 #43)
 GET  /items/:id                detail  ·  GET /items/:id/edit

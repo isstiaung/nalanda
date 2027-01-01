@@ -14,13 +14,20 @@ for what a host must do; link runbooks as ../runbooks/…); a release commit ren
 - **Plainer words:** Circulation is **Lending**, with **Borrower's name** and **Due back**; a game's or
   record's Played button is **Log a play**; **Pick another**; **Recently added**.
 - **Now reading & playing** keeps each person's books together and names the members with no book open.
-- **The Overview's counts are links** to what they count.
+- **The Overview's counts are links** to what they count. With more than one shelf, Owned and Not owned open
+  **Every shelf**, a new list across all of them.
+- **Fewer dead ends.** A row on a shelf or in Search opens its item wherever it is tapped; a status opens the
+  shelf filtered to it and Lent opens Loans; a shelf's Title, Completed and Rating headers sort; an item's
+  page links its shelf (above the title), type, location, cover and the web addresses in its private notes;
+  Edit has Cancel; Year in review's authors and the Overview's Reading now heading are links.
 - A little motion: the progress bar fills when a page is saved, a rule is drawn under "Finished …" when a
   book is marked finished, and the phone's drawer opens and closes on a gentler curve. Reduced motion still
   removes all of it.
 
 ### Fixed
 
+- **Recommended** no longer answers "Not found" from its own menu link on a library whose connections are not
+  set up yet; it says what is missing.
 - Pages no longer shift as they load: the title font has stand-ins with its own proportions, and a shelf's
   Select tools are laid out from the start.
 - On a touch screen a tapped row, button or spine no longer keeps its hover look, the drawer's last link is
