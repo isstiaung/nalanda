@@ -14,6 +14,14 @@
    the brand's नालन्दा. Tamil, which Eczar has no glyphs for, falls through --serif to Tiro Tamil, declared for Tamil's
    range alone — so a Latin heading never reaches it (ARCH.md §16 #93). The ranges are the subsets' own, from the
    packages' CSS. */
+/* Eczar's stand-ins while it loads (§16 #137). Eczar is drawn narrow and tall — a wide ascent and descent, for its
+   Devanagari — so a title set first in a system serif changed width and line box when Eczar arrived: every title
+   nudged, and a long one re-wrapped and moved the buttons under it. These are the system serifs a device has, given
+   Eczar's measure (size-adjust: the ratio of a sample of titles' widths at 600, a title's weight) and its ascent and descent (114.3% and
+   63.4% of the em, divided by the size-adjust, which scales them). Each is a family of its own: one that a device
+   lacks is passed over for the next name in --serif. */
+@font-face { font-family: 'Eczar Fallback Iowan'; src: local('Iowan Old Style Bold'), local('IowanOldStyle-Bold'), local('Iowan Old Style'); font-weight: 400 700; size-adjust: 94.6%; ascent-override: 120.8%; descent-override: 67%; line-gap-override: 0%; }
+@font-face { font-family: 'Eczar Fallback Georgia'; src: local('Georgia Bold'), local('Georgia-Bold'), local('Georgia'); font-weight: 400 700; size-adjust: 89%; ascent-override: 128.4%; descent-override: 71.2%; line-gap-override: 0%; }
 @font-face {
   font-family: 'Eczar';
   font-style: normal;
@@ -88,7 +96,7 @@
   --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
   /* the display stack — kept equal to SERIF_STACK in src/views/layout.tsx, which puts a household's own display font
      in front of it on the pages in that font's language (§16 #96); test/display-font.spec.ts holds the two equal */
-  --serif: 'Eczar', 'Tiro Tamil', 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, ui-serif, serif;
+  --serif: 'Eczar', 'Tiro Tamil', 'Eczar Fallback Iowan', 'Eczar Fallback Georgia', 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, ui-serif, serif;
 
   --radius: 7px;
   --radius-sm: 5px;
@@ -135,6 +143,9 @@
 
 /* display rules on .btn/.tab etc. must never defeat the hidden attribute */
 [hidden] { display: none !important; }
+/* What only a script can work is not shown without one. boot.js sets <html class="js"> before the first paint, so with
+   a script these are laid out from the start: shown later by app.js, they pushed what was under them down as it loaded. */
+html:not(.js) .needs-js { display: none !important; }
 
 /* a tap flashes in the working accent's tint, not the browser's own blue-grey */
 html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: var(--accent-tint); }

@@ -20,7 +20,7 @@ type NavLibrary = Library & { itemCount: number };
  * a household's display font goes in front of it (§16 #96). test/display-font.spec.ts holds the two equal; change
  * them together.
  */
-export const SERIF_STACK = "'Eczar', 'Tiro Tamil', 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, ui-serif, serif";
+export const SERIF_STACK = "'Eczar', 'Tiro Tamil', 'Eczar Fallback Iowan', 'Eczar Fallback Georgia', 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, ui-serif, serif";
 
 /**
  * The rules a household's display font adds (§16 #96): the face, from /fonts/<key>, and `--serif` with it in front —

@@ -722,7 +722,7 @@ describe('a shelf of covers, and what waits to be wanted (ARCH.md §16 #128)', (
     expect(await at('')).not.toContain('Save this view as');
     expect(await at('?view=grid')).not.toContain('Save this view as'); // how it is shown is no view to save
     expect(await at('?status=not_started')).toContain('Save this view as');
-    expect(await at('?view=grid')).toMatch(/<button type="button" class="btn pick-mode" data-pick-mode="[^"]*" aria-pressed="false" hidden="">/);
+    expect(await at('?view=grid')).toMatch(/<button type="button" class="btn pick-mode needs-js" data-pick-mode="[^"]*" aria-pressed="false">/);
   });
 
   it('gives a book never started one primary action: Start reading, before the page field', async () => {

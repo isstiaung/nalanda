@@ -1351,8 +1351,10 @@ export const ItemGrid: FC<{ items: Item[]; onLoanIds?: Set<number>; wantedIds?: 
   selectable ? (
     <>
       <div class="pick-tools">
-        {/* a touch screen has no hover to bring the checkboxes out: this does (app.js shows it, app.css only there) */}
-        <button type="button" class="btn pick-mode" data-pick-mode aria-pressed="false" hidden>
+        {/* a touch screen has no hover to bring the checkboxes out: this does (app.js works it, app.css shows it only there).
+            needs-js, not `hidden`: with a script the tools are in the first paint, so the covers below don't drop by
+            their height when app.js arrives (§16 #137); without one app.css keeps them away. */}
+        <button type="button" class="btn pick-mode needs-js" data-pick-mode aria-pressed="false">
           {useI18n().t('table.select_mode')}
         </button>
         <PickAll label />
@@ -1430,15 +1432,15 @@ export const PickBox: FC<{ id: number; title: string }> = ({ id, title }) => (
   <input type="checkbox" class="bulk-pick" name="id" value={String(id)} form={BULK_FORM} aria-label={useI18n().t('table.select', { title })} />
 );
 
-/** Select all on this page. It needs JavaScript, so it stays hidden until app.js shows it. */
+/** Select all on this page. It needs JavaScript: `needs-js` keeps it away without one (app.css), and in the first paint with one. */
 export const PickAll: FC<{ label?: boolean }> = ({ label }) =>
   label ? (
-    <label class="bulk-all" hidden>
+    <label class="bulk-all needs-js">
       <input type="checkbox" data-bulk-all />
       {useI18n().t('table.select_all')}
     </label>
   ) : (
-    <input type="checkbox" data-bulk-all aria-label={useI18n().t('table.select_all')} hidden />
+    <input type="checkbox" data-bulk-all aria-label={useI18n().t('table.select_all')} class="needs-js" />
   );
 
 /** The default library view: a proper registry table. */
