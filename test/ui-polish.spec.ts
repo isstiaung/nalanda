@@ -92,13 +92,13 @@ describe('primary and secondary buttons', () => {
     expect(loans).toMatch(/<button type="submit" class="btn">\s*Mark returned/);
   });
 
-  it('makes each settings form’s one action primary too — Record, Rename, and the Save buttons', async () => {
+  it('makes each settings form’s one action primary too — Save page, Rename, and the Save buttons', async () => {
     const shelf = await createLibrary(env.DB, 'Books');
     const book = await createItem(env.DB, { libraryId: shelf.id, title: 'A book', mediaType: 'book', copies: 1 });
     const admin = await sessionCookie('admin');
-    // Record is the reading section's action once a read is open; before that, Start reading is (§16 #128)
+    // Save page is the reading section's action once a read is open; before that, Start reading is (§16 #128)
     expect((await plain.postForm(`/items/${book.id}/reads/start`, {}, admin)).status).toBeLessThan(400);
-    expect(await (await plain.get(`/items/${book.id}`, admin)).text()).toMatch(/<button type="submit">\s*Record\s*<\/button>/);
+    expect(await (await plain.get(`/items/${book.id}`, admin)).text()).toMatch(/<button type="submit">\s*Save page\s*<\/button>/);
     const shelfPage = await (await plain.get(`/libraries/${shelf.id}`, admin)).text();
     expect(shelfPage).toContain('<button type="submit">Rename</button>');
     expect(shelfPage).toContain('<button type="submit">Apply</button>'); // the Filters panel's one action (§16 #103)
@@ -730,7 +730,7 @@ describe('a shelf of covers, and what waits to be wanted (ARCH.md §16 #128)', (
     const book = await createItem(env.DB, { libraryId: shelf.id, title: 'One', copies: 1 });
     const html = await (await plain.get(`/items/${book.id}`, await sessionCookie('member'))).text();
     expect(html).toContain('<button type="submit">Start reading</button>');
-    expect(html).toMatch(/<button type="submit" class="btn">\s*Record/);
+    expect(html).toMatch(/<button type="submit" class="btn">\s*Save page/);
     expect(html).toContain('class="btn want-toggle"');
     expect(html.indexOf('Start reading')).toBeLessThan(html.indexOf('id="reading-page"'));
   });

@@ -1028,7 +1028,7 @@ async function interactions(context, ids, variant) {
       });
       await swap('Record a page', async () => {
         await reading.getByLabel('Page reached').fill('150');
-        await reading.getByRole('button', { name: 'Record' }).press('Enter');
+        await reading.getByRole('button', { name: 'Save page' }).press('Enter');
       });
       // a percentage of its 387 pages, which the server records as a page (§16 #126)
       await swap('Record a percentage', async () => {
@@ -1049,7 +1049,7 @@ async function interactions(context, ids, variant) {
       // the past read just added, deleted (hx-confirm, accepted above) — the last line of the viewer's history
       await own().locator('.read-history > li', { hasText: '2015-05-01' }).locator('summary').press('Enter');
       await swap('Delete a read', () => own().locator('.read-history details[open] button', { hasText: 'Delete this read' }).press('Enter'));
-      await swap('Finish', () => reading.getByRole('button', { name: 'Finish' }).first().press('Enter'));
+      await swap('Finish', () => reading.getByRole('button', { name: 'Mark as finished' }).first().press('Enter'));
       await swap('Read again', () => reading.getByRole('button', { name: /Read again/ }).press('Enter'));
       await swap('Stop', () => reading.getByRole('button', { name: /Stop/ }).first().press('Enter'));
       // an admin moves a finished read of theirs to another member

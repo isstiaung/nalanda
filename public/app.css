@@ -1529,6 +1529,12 @@ details.read-add { margin-top: 0.7rem; }
 .read-count { font-size: 11px; }
 
 /* ── each member's reading and reviews (ARCH.md §16 #43) ─────────────────────
+/* A read in progress (§16 #137) asks two things, each in words: where you are up to — the field, its unit and Save page
+   on one line, the hint under them — and, set apart below, whether the read is over. One primary button in the block. */
+.reading-ask, .read-close-ask { flex-basis: 100%; margin: 0; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.reading-page-form { margin-top: 0.7rem; }
+.reading-page-form > small { flex-basis: 100%; order: 1; }
+.read-actions:has(> .read-close-ask) { margin-top: 0.9rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
    A book's page names people once the household has more than one: each reader's
    reads under their name, and everyone's rating and review. Existing tokens only —
    a person is an eyebrow-weight mono name over a hairline, like the ledger's other

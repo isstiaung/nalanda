@@ -398,9 +398,16 @@ const CloseReadForms: FC<{ item: Item; read: ReadingRead; today: string; rereadi
   const base = `/items/${item.id}`;
   return (
     <>
+      {/* Ending a read is asked as a question of its own, below the page (§16 #137): the date says what it is the date
+          of, each button what it does, and neither is the block's primary action — saving a page is. */}
+      <p class="read-close-ask">{t('reading.close_q')}</p>
       <form method="post" action={`${base}/reads/${read.id}/finish`} class="inline-form" {...htmxTo(`${base}/reads/${read.id}/finish`)}>
-        <input type="date" name="date" value={today} aria-label={t('reading.finished_date')} class="mono" />
-        <button type="submit">{t('reading.finish')}</button>
+        <label class="read-date">
+          {t('reading.finished_date')} <input type="date" name="date" value={today} aria-label={t('reading.finished_date')} class="mono" />
+        </label>
+        <button type="submit" class="btn">
+          {t('reading.finish')}
+        </button>
       </form>
       <form method="post" action={`${base}/reads/${read.id}/stop`} class="inline-form" {...htmxTo(`${base}/reads/${read.id}/stop`)}>
         <button type="submit" class="btn">
@@ -571,7 +578,11 @@ export const ReadingSection: FC<{
 
       {/* pages go to an open read; recording one on a book never started starts it (§16 #34) */}
       {open || !mine.length ? (
-        <form method="post" action={`${base}/progress`} class="inline-form" {...htmxTo(`${base}/progress`)}>
+        <form method="post" action={`${base}/progress`} class="inline-form reading-page-form" {...htmxTo(`${base}/progress`)}>
+          {/* the question, in sight (§16 #137): a placeholder alone left the field and its button to be guessed at */}
+          <label for="reading-page" class="reading-ask">
+            {t('reading.where')}
+          </label>
           {/* the id: htmx puts focus back on the page field after the section swaps (anything else, app.js) */}
           {/* a page, or a percentage of the book's page count (§16 #126): the text keyboard, since no numeric one has % */}
           <input
@@ -591,7 +602,7 @@ export const ReadingSection: FC<{
           <small id="reading-page-hint" class="muted">
             {t(item.length ? 'reading.page_hint' : 'reading.page_hint_no_length')}
           </small>
-          {/* each form's own action is primary (a plain submit); Stop is secondary (.btn), Delete a danger action */}
+          {/* saving a page is the block's one primary action; ending the read is secondary (.btn), Delete a danger action */}
           <button type="submit" class={open ? undefined : 'btn'}>
             {t('now.record')}
           </button>
