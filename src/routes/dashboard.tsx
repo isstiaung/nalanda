@@ -73,6 +73,7 @@ dashboard.get('/', async (c) => {
       .map((h) => mediaCount(i18n, h.mediaType, pick(h)))
       .join(' · ');
 
+  const holdingHref = (owned: '1' | '0') => (libraries.length === 1 ? `/libraries/${libraries[0]!.id}?owned=${owned}` : '#shelves');
   const tonight = gamesOwned > 0 || recordsOwned > 0;
   const readNext = hasBooks ? (
     <section aria-labelledby="read-next-head">
@@ -104,11 +105,13 @@ dashboard.get('/', async (c) => {
 
       <section>
         <div class="stat-row">
-          <Stat n={owned} label={t('overview.owned')} detail={typeLine((h) => h.owned)} />
-          {notOwned > 0 ? <Stat n={notOwned} label={t('overview.not_owned')} detail={typeLine((h) => h.notOwned)} /> : null}
-          <Stat n={libraries.length} label={t('overview.shelves')} />
-          <Stat n={loans.open} label={t('overview.on_loan')} />
-          <Stat n={loans.overdue} label={t('overview.overdue')} warn={loans.overdue > 0} />
+          {/* each count opens what it counted (§16 #137): a holding its shelf, filtered — with more than one shelf, the
+              shelves' table below, where each has its own count — and the loans the Loans page */}
+          <Stat n={owned} label={t('overview.owned')} detail={typeLine((h) => h.owned)} href={holdingHref('1')} />
+          {notOwned > 0 ? <Stat n={notOwned} label={t('overview.not_owned')} detail={typeLine((h) => h.notOwned)} href={holdingHref('0')} /> : null}
+          <Stat n={libraries.length} label={t('overview.shelves')} href="#shelves" />
+          <Stat n={loans.open} label={t('overview.on_loan')} href="/loans" />
+          <Stat n={loans.overdue} label={t('overview.overdue')} warn={loans.overdue > 0} href="/loans" />
         </div>
       </section>
 
@@ -138,7 +141,7 @@ dashboard.get('/', async (c) => {
 
       {reading.length ? null : readNext}
 
-      <section>
+      <section id="shelves">
         <p class="eyebrow">{t('overview.shelves')}</p>
         {libraries.length ? (
           <div class="data-table">

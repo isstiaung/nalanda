@@ -81,8 +81,8 @@ describe('the loan counts past the 200 the Loans page lists', () => {
     await env.DB.prepare(`INSERT INTO loans (item_id, borrower, loaned_on, due_on) VALUES ${late}`).run();
     await env.DB.prepare(`INSERT INTO loans (item_id, borrower, loaned_on, due_on) VALUES (?1, 'On time', '2026-01-01', ?2)`).bind(item.id, dayOffset(30)).run();
     const overview = squash(await (await as(admin, '/')).text());
-    expect(overview).toMatch(/<div class="stat-n">206<\/div>\s*<div class="stat-label">On loan<\/div>/);
-    expect(overview).toMatch(/<div class="stat-n warn">205<\/div>\s*<div class="stat-label">Overdue<\/div>/);
+    expect(overview).toMatch(/<span class="stat-n">206<\/span>\s*<span class="stat-label">On loan<\/span>/);
+    expect(overview).toMatch(/<span class="stat-n warn">205<\/span>\s*<span class="stat-label">Overdue<\/span>/);
     expect(overview).toContain('206 items out · <span class="error">205 overdue</span>');
     const loans = squash(await (await as(admin, '/loans')).text());
     expect(loans).toContain('206 OUT · 0 RETURNED');
@@ -94,7 +94,7 @@ describe('the loan counts past the 200 the Loans page lists', () => {
     const after = squash(await (await as(admin, '/loans')).text());
     expect(after).toContain('205 OUT · 1 RETURNED');
     expect(after).toContain('<p class="eyebrow">Out now · newest 200</p>');
-    expect(await (await as(admin, '/')).text()).toMatch(/<div class="stat-n warn">204<\/div>\s*<div class="stat-label">Overdue<\/div>/);
+    expect(await (await as(admin, '/')).text()).toMatch(/<span class="stat-n warn">204<\/span>\s*<span class="stat-label">Overdue<\/span>/);
   });
 
   it('say nothing of a cap while the table lists everything', async () => {
@@ -105,8 +105,8 @@ describe('the loan counts past the 200 the Loans page lists', () => {
     expect(loans).toContain('1 OUT · 0 RETURNED');
     expect(loans).toContain('<p class="eyebrow">Out now</p>');
     const overview = squash(await (await as(admin, '/')).text());
-    expect(overview).toMatch(/<div class="stat-n">1<\/div>\s*<div class="stat-label">On loan<\/div>/);
-    expect(overview).toMatch(/<div class="stat-n warn">1<\/div>\s*<div class="stat-label">Overdue<\/div>/);
+    expect(overview).toMatch(/<span class="stat-n">1<\/span>\s*<span class="stat-label">On loan<\/span>/);
+    expect(overview).toMatch(/<span class="stat-n warn">1<\/span>\s*<span class="stat-label">Overdue<\/span>/);
     expect(overview).toContain('1 item out · <span class="error">1 overdue</span>');
   });
 });

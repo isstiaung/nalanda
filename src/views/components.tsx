@@ -1592,18 +1592,24 @@ export const GoalMeter: FC<{ count: number; target: number; year: number; today:
   );
 };
 
-export const Stat: FC<{ n: number | string; label: string; warn?: boolean; detail?: string }> = ({
-  n,
-  label,
-  warn,
-  detail,
-}) => (
-  <div class="stat">
-    <div class={warn ? 'stat-n warn' : 'stat-n'}>{typeof n === 'number' ? formatCount(n) : n}</div>
-    <div class="stat-label">{label}</div>
-    {detail ? <div class="stat-detail">{detail}</div> : null}
-  </div>
-);
+/** A count and what it counts. With `href` the whole tile is a link to what it counted (§16 #137). */
+export const Stat: FC<{ n: number | string; label: string; warn?: boolean; detail?: string; href?: string }> = ({ n, label, warn, detail, href }) => {
+  // spans, so the same three lines are valid inside a link as inside a <div>
+  const body = (
+    <>
+      <span class={warn ? 'stat-n warn' : 'stat-n'}>{typeof n === 'number' ? formatCount(n) : n}</span>
+      <span class="stat-label">{label}</span>
+      {detail ? <span class="stat-detail">{detail}</span> : null}
+    </>
+  );
+  return href ? (
+    <a class="stat" href={href}>
+      {body}
+    </a>
+  ) : (
+    <div class="stat">{body}</div>
+  );
+};
 
 /** `label` names it where no <label> wraps it (a review's own Edit form). */
 const RatingSelect: FC<{ value: number | null | undefined; label?: string }> = ({ value, label }) => (
