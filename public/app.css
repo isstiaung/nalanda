@@ -396,6 +396,9 @@ textarea { height: auto; padding: 0.5rem 0.6rem; line-height: 1.5; resize: verti
 select:not([multiple]) {
   -webkit-appearance: none;
   appearance: none;
+  /* never wider than what holds it: a dropdown takes its width from its longest option — a 64-character username in
+     "move to" made a read's Edit 509px wide, and the whole page scroll sideways on a phone */
+  max-width: 100%;
   padding-right: calc(1rem + 10px);
   background-image: var(--chevron);
   background-repeat: no-repeat;
@@ -1070,7 +1073,7 @@ html.js .toolbar-filters:not(.open) { display: none; }
 
 /* ── add flow ─────────────────────────────────────────────────────────────── */
 
-.tab-bar { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); overflow: hidden; margin-bottom: 1.25rem; }
+.tab-bar { display: inline-flex; max-width: 100%; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); overflow: hidden; overflow-x: auto; margin-bottom: 1.25rem; } /* with text set large it scrolls in its frame, never the page */
 .tab-bar .tab { border: none; border-radius: 0; background: var(--surface); color: var(--ink-2); height: 32px; font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; }
 .tab-bar .tab + .tab { border-left: 1px solid var(--line-strong); }
 .tab-bar .tab.active { background: var(--accent-tint); color: var(--accent-strong); }
@@ -1305,7 +1308,7 @@ html.js .toolbar-filters:not(.open) { display: none; }
   .cell-title { max-width: 11rem; }
   .data-table .sub-settings select { max-width: 7.5rem; }
   /* Members: a display-name box narrow enough that Reset password and Remove stay on the phone's screen */
-  .data-table .display-name-form input { width: 6.5rem; }
+  .data-table .display-name-form input { width: min(6.5rem, 28vw); }
   .data-table .sub-settings input[type='number'] { width: 4.25rem; }
   /* columns already hidden on a phone have nothing to toggle */
   #columns-menu label:has(> [data-col='type'], > [data-col='shelf'], > [data-col='year'], > [data-col='completed'], > [data-col='tags'], > [data-col='acc']) { display: none; }
@@ -1516,7 +1519,7 @@ details.recommend > summary { font-size: 12.5px; }
 .reading-summary { margin: 0 0 0.4rem; font-size: 13.5px; }
 .read-actions { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin: 0.6rem 0 0; }
 .read-history-head { margin-top: 1rem; }
-.read-history { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.3rem; font-size: 13px; border-top: 1px solid var(--line); }
+.read-history { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.3rem; font-size: 13px; border-top: 1px solid var(--line); }
 .read-history > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.8rem; padding: 0.4rem 0 0; }
 .read-history > li > .mono:first-child { min-width: 2.2rem; color: var(--ink-3); }
 /* a read's Edit is a quiet link on its own line of the history, opening the form beneath it */
@@ -1524,10 +1527,10 @@ details.read-edit { border: none; background: none; padding: 0; margin: 0; }
 details.read-edit::after { content: none; }
 details.read-edit > summary { list-style: none; font-size: 11.5px; font-weight: 400; color: var(--ink-3); text-decoration: underline; text-underline-offset: 2px; }
 details.read-edit > summary::-webkit-details-marker { display: none; }
-details.read-edit > summary:hover { color: var(--accent); }
-details.read-edit[open] { flex-basis: 100%; padding: 0.3rem 0 0.5rem; }
+@media (hover: hover) and (pointer: fine) { details.read-edit > summary:hover { color: var(--accent); } }
+details.read-edit[open] { flex-basis: 100%; min-width: 0; max-width: 100%; padding: 0.3rem 0 0.5rem; } /* min-width: a flex item is otherwise as wide as its widest field */
 details.read-edit[open] > summary { margin-bottom: 0.45rem; }
-.inline-form label.read-date { gap: 0.35rem; font-size: 12px; color: var(--ink-2); } /* a read's Began and Ended, named beside each field */
+.inline-form label.read-date { gap: 0.35rem; font-size: 12px; color: var(--ink-2); max-width: 100%; flex-wrap: wrap; } /* a read's Began and Ended, named beside each field */
 /* each form an edit holds (a review's Save, then Delete, then Move) sits clear of the one above */
 details.read-edit form + form { margin-top: 0.4rem; }
 details.read-add { margin-top: 0.7rem; }
